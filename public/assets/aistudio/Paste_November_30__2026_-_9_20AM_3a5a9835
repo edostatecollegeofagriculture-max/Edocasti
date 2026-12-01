@@ -1,0 +1,467 @@
+EDOCASTI BUG FIX – Super Admin Confirm Score Override Button Remains Disabled
+Problem
+In Super Admin → Super Admin Global CRUD → Results → Edit published result → Super Admin Audited Score Override modal, the Super Admin cannot activate the Confirm Score Override button.
+The override modal is displaying:
+•	Published Academic Result Warning.
+•	Confirmation checkbox: “I confirm I am intentionally modifying a published result record.”
+•	CA Score input.
+•	Exam Score input.
+•	Current Score preview.
+•	New Computed Score preview.
+•	Override Justification / Audit Reason field.
+•	Cancel button.
+•	Confirm Score Override button.
+Despite interacting with the form, the Confirm Score Override button remains disabled or does not become enabled as expected.
+1. Investigate the Button Activation Logic
+Inspect the actual React/frontend state, form validation logic, event handlers, conditional rendering and backend payload requirements responsible for enabling the Confirm Score Override button.
+Identify which condition is preventing activation.
+Check for issues such as:
+•	Confirmation checkbox state not correctly connected to component state.
+•	Justification text state not updating correctly.
+•	Minimum justification length validation not matching the displayed requirement.
+•	Score input values being strings instead of validated numeric values.
+•	CA or Exam values not correctly updating the preview state.
+•	Validation requiring a score change even when the form allows unchanged values.
+•	Incorrect published-result status detection.
+•	Form state being stale or disconnected.
+•	Button disabled condition containing an incorrect boolean expression.
+•	Validation errors not displayed to the user.
+•	Form submit event not firing.
+•	Frontend and backend validation rules not matching.
+•	Incorrect result ID or override payload construction.
+Do not simply force the button to always be enabled.
+2. Correctly Define the Button Activation Conditions
+The Confirm Score Override button should become enabled when all applicable requirements are satisfied:
+•	The CA score is a valid numeric value within the configured CA maximum.
+•	The examination score is a valid numeric value within the configured examination maximum.
+•	The confirmation checkbox is checked.
+•	The justification field contains a valid reason meeting the minimum length requirement.
+•	No validation errors remain.
+•	The form is not currently submitting.
+The disabled state should update immediately as the user interacts with the form.
+If any requirement is missing, clearly indicate what is missing instead of silently keeping the button disabled.
+3. Justification Validation
+The justification field must correctly validate the required minimum length.
+•	Trim leading and trailing whitespace before validation.
+•	Validate against the actual displayed minimum length.
+•	Show a helpful validation message when the reason is too short.
+•	Update validation dynamically as the user types.
+•	Ensure the validated text is the same text sent to the backend.
+Do not introduce hidden additional justification requirements that are not explained in the interface.
+4. Score Validation
+Validate CA and Exam scores using the official configured assessment maxima.
+For example, if the course uses:
+•	CA maximum: 40.
+•	Exam maximum: 60.
+Then:
+•	CA must be between 0 and 40.
+•	Exam must be between 0 and 60.
+•	Total must be computed from the validated score values.
+•	Scores must not exceed their configured maxima.
+Ensure numeric inputs are parsed and handled consistently.
+Do not permit invalid, negative, NaN or out-of-range values.
+5. Investigate Grade-Point Preview Inconsistency
+The screenshot displays:
+Current Score:
+87 / 100 · A (5.00)
+New Computed Score:
+87 / 100 · A (4.00) · PASS
+The same total score is showing inconsistent grade points.
+Investigate the official grading calculation and preview implementation.
+•	Use the same official grading service/rules for both current and newly computed scores.
+•	Do not create a separate frontend grading algorithm that disagrees with the backend.
+•	Ensure grade, grade point and classification are consistent with the configured institutional grading scale.
+•	Investigate whether the current score preview is using stale data, a different grading scale or an incorrect calculation.
+•	Do not assume which value is correct until the official grading configuration is verified.
+6. Improve Button Feedback
+When the button is disabled:
+•	Make the disabled state visually clear.
+•	Display a brief explanation of why the button is disabled.
+•	Ensure the button becomes enabled immediately once all valid conditions are satisfied.
+•	Prevent double submissions.
+•	Show a loading state while the override request is processing.
+•	Handle backend errors visibly.
+•	Do not close the modal on a failed save.
+7. Backend Integration
+Once the form is valid and submitted:
+•	Send the correct result record ID.
+•	Send the updated CA and Exam scores.
+•	Send the required administrative justification.
+•	Send the appropriate Super Admin override authorization context through the existing secure mechanism.
+•	Validate all requirements on the backend.
+•	Preserve published-result history.
+•	Preserve the audit trail.
+•	Recalculate totals, grades, grade points and applicable GPA values using authoritative backend rules.
+•	Refresh the relevant result record after successful saving.
+The frontend button activation must not bypass backend validation or security.
+8. Security & Audit Preservation
+•	Only SUPER_ADMIN may execute the published score override.
+•	Preserve mandatory justification.
+•	Preserve previous score values.
+•	Preserve published-result metadata.
+•	Preserve the SUPER_ADMIN_RESULT_OVERRIDE audit event.
+•	Prevent unauthorized users from accessing the override endpoint.
+•	Do not weaken normal Lecturer, HOD or Exam Officer score-editing restrictions.
+9. Scope
+Fix the existing Super Admin Audited Score Override modal and its related frontend/backend validation logic.
+•	Do not reset the database.
+•	Do not alter unrelated academic records.
+•	Do not change published-result protections for other roles.
+•	Do not remove the confirmation checkbox.
+•	Do not remove the mandatory justification.
+•	Do not bypass audit logging.
+•	Do not make the confirmation button permanently enabled.
+Expected Result
+The Super Admin Audited Score Override form must correctly track its checkbox, score inputs and justification state.
+Once all required conditions are satisfied, Confirm Score Override should become enabled and successfully submit the authorized override request, subject to backend validation.
+Also correct the inconsistent grade-point preview so the displayed current and newly computed grade information follows the same official grading rules.
+2. EDOCASTI – Automatic Graduation Status, Graduate List & Non-Graduating List
+Objective
+Fix and enhance the Registrar → Academic Progression & Graduation Standing and Registrar → Transcripts & Certificates modules so that students who have successfully fulfilled all applicable ND I and ND II compulsory academic requirements are automatically assessed for graduation, graduated when eligible under institutional rules, and enlisted in the Graduate List.
+Students who have not fulfilled graduation requirements must be listed separately in a Non-Graduating List, with clear explanations of their outstanding requirements.
+Currently, TEST APPLICANT (EDOCASTI/ND/2025/0101) has passed all 12 compulsory ND I and ND II courses, has 12/12 compulsory course clearance and a CGPA of 4.92, but attempting to generate a Final Diploma Certificate returns:
+Final certificate can only be issued to graduated students.
+The graduation-status synchronization is not working correctly or has not completed.
+1. Automatic Graduation Eligibility Assessment
+Implement a reliable graduation eligibility assessment using the institution's authoritative academic progression and graduation rules.
+Assess each ND student against the actual requirements for graduation, including:
+•	Required compulsory ND I courses passed.
+•	Required compulsory ND II courses passed.
+•	Required published and finalized results.
+•	Applicable programme completion requirements.
+•	Applicable institutional graduation requirements.
+•	Any other existing mandatory graduation criteria configured by the institution.
+Do not use CGPA alone to determine graduation eligibility.
+Do not assume that passing 12 courses automatically qualifies every student if additional requirements exist in the institution's configured rules.
+Use the actual programme/course records, official grading rules, published results, compulsory-course configuration and graduation requirements.
+2. Automatic Graduation Status Transition
+When a student satisfies all applicable graduation requirements and has completed the required ND programme stages:
+•	Automatically update the student's academic status to GRADUATED.
+•	Set the graduation eligibility/completion state consistently across the backend.
+•	Record the graduation date.
+•	Record the applicable graduating programme and qualification.
+•	Record the academic session of graduation using the authoritative graduation-session logic.
+•	Record the final academic classification using the existing official classification rules, where applicable.
+•	Create or update the student's graduation record without creating duplicate graduation records.
+•	Automatically include the student in the Graduate List.
+This graduation status transition must be performed through a reliable backend process, not just a frontend display change.
+Graduation should occur only when all applicable requirements are satisfied.
+Do not require the Registrar to manually click Advance from ND II to a separate stage merely to make a fully qualified student eligible for graduation, unless the existing institutional policy explicitly requires a formal authorized graduation decision.
+Where a formal Registrar/Senate approval is required by configured policy, the system must clearly distinguish automatic academic eligibility from the formal approval that finalizes graduation.
+3. Graduate List
+Create or enhance the Registrar → Academic Progression & Graduation Standing interface to include a dedicated Graduate List.
+The list must display students who have officially attained the GRADUATED status.
+Include:
+•	Full Name.
+•	Matriculation Number.
+•	Department.
+•	Programme.
+•	Qualification.
+•	Final academic stage.
+•	Graduation session.
+•	Graduation date.
+•	CGPA.
+•	Final classification, where applicable.
+•	Graduation status.
+•	Certificate/document issuance status.
+Provide filters for:
+•	Academic session.
+•	Department.
+•	Programme.
+•	Qualification.
+•	Graduation status.
+•	Certificate issuance status.
+Allow the Registrar to view a graduate's complete graduation assessment and academic history.
+The Graduate List must be derived from authoritative graduation records/statuses, not merely from a frontend filter of students with 12/12 courses.
+4. Non-Graduating List
+Create a separate Non-Graduating List for students who have not yet met graduation requirements.
+Display:
+•	Full Name.
+•	Matriculation Number.
+•	Department.
+•	Programme.
+•	Current academic stage.
+•	Academic status.
+•	Compulsory course clearance.
+•	CGPA.
+•	Graduation eligibility.
+•	Outstanding requirements.
+•	Reason graduation has not been achieved.
+Clearly identify the actual outstanding requirement(s) for each student.
+Examples of status/reasons may include:
+•	Outstanding compulsory course.
+•	Failed compulsory course.
+•	Awaiting result publication.
+•	Result under review.
+•	Incomplete programme requirements.
+•	Awaiting required formal graduation approval.
+•	Other institution-configured graduation requirements.
+Do not falsely label a student as having failed a course if their result is pending or unpublished.
+The Non-Graduating List must update dynamically as academic records change.
+Students who subsequently fulfill all requirements must automatically move out of the Non-Graduating List and into the Graduate List, once graduation is finalized according to the institution's policy.
+5. Fix the Certificate Generation Error
+Investigate the existing certificate-generation error:
+Final certificate can only be issued to graduated students.
+Inspect:
+•	Graduation eligibility calculation.
+•	Student academic status.
+•	Registrar progression records.
+•	Graduation records.
+•	Backend certificate-generation validation.
+•	Student status synchronization.
+•	Graduation session mapping.
+•	Programme completion logic.
+•	The relationship between the Academic Progression module and the Transcripts & Certificates module.
+Ensure that eligible and officially graduated students are recognized by the certificate-generation endpoint.
+Do not bypass the certificate eligibility check simply to make the certificate button work.
+Instead, ensure the student is correctly assessed, graduated and recognized by the authoritative graduation service before the certificate is issued.
+Once a student is officially graduated, the Registrar should be able to generate their Final Diploma Certificate, subject to the existing document-generation, fee and institutional authorization requirements.
+Transcripts should remain available according to their existing eligibility rules, independently of final certificate eligibility where applicable.
+6. Test Against TEST APPLICANT
+Use the existing test student record:
+•	Name: TEST APPLICANT.
+•	Matriculation Number: EDOCASTI/ND/2025/0101.
+•	Programme: Agricultutral Technology.
+•	Department: General Agriculture.
+•	Qualification: ND.
+•	Current stage: ND II.
+•	Compulsory ND I & ND II clearance: 12/12.
+•	CGPA: 4.92.
+•	Academic results: verify all relevant results are published and finalized.
+Reassess this student's actual records against the official graduation rules.
+If the student meets all applicable graduation requirements:
+1.	Update the student to GRADUATED.
+2.	Record the graduation information.
+3.	Enlist the student in the Graduate List.
+4.	Remove the student from the active Non-Graduating List.
+5.	Make the student eligible for Final Diploma Certificate generation, subject to other existing document requirements.
+6.	Refresh the Student Portal Academic Journey to display the graduation milestone and status.
+7.	Refresh the Registrar progression and graduation lists.
+If the student does not meet an additional requirement, do not force graduation. Display the actual requirement preventing graduation.
+7. Student Portal Academic Journey Synchronization
+Once graduation is officially finalized:
+•	Update the student's current academic status to GRADUATED.
+•	Display ND I → ND II → GRADUATED, where applicable.
+•	Display graduation session and graduation date.
+•	Display the final classification, where applicable.
+•	Display graduation status and completion information.
+•	Preserve the historical ND I and ND II progression records.
+•	Preserve all course registrations and published results.
+•	Do not overwrite historical progression records.
+Ensure the Academic Journey reflects the authoritative graduation record.
+8. Dynamic Reassessment
+Graduation assessment should automatically be refreshed when relevant academic records change, including:
+•	A result is published.
+•	A result is corrected by authorized personnel.
+•	A compulsory-course clearance changes.
+•	A required academic record is finalized.
+•	A graduation approval is recorded.
+•	A relevant institutional requirement is updated.
+Use a reliable backend mechanism to reassess affected students.
+Ensure the process is idempotent and does not create duplicate graduation records, duplicate timeline events or duplicate certificate eligibility records.
+9. Backend Security, Audit & Data Integrity
+•	Graduation eligibility must be calculated on the backend.
+•	Only authorized roles should be able to finalize formal graduation decisions where institutional policy requires approval.
+•	Do not allow students to alter their graduation status.
+•	Preserve academic result records.
+•	Preserve progression history.
+•	Preserve graduation audit records.
+•	Record graduation status changes, their causes and the relevant system/officer.
+•	Prevent duplicate graduation processing.
+•	Do not fabricate course results, academic history or graduation dates.
+•	Do not reset the database.
+•	Use transactional updates where appropriate.
+10. UI/UX
+Within Registrar → Academic Progression & Graduation Standing, organize the relevant views into clearly distinguishable sections or tabs:
+•	Progression Roster.
+•	Graduation Eligibility.
+•	Graduate List.
+•	Non-Graduating List.
+The Graduate List and Non-Graduating List must be easy to navigate, searchable and filterable.
+Display summary statistics such as:
+•	Total Graduates.
+•	Total Graduation-Eligible Students.
+•	Total Non-Graduating Students.
+•	Students with Outstanding Compulsory Courses.
+•	Students Awaiting Results.
+•	Students Awaiting Formal Graduation Approval, where applicable.
+Use the existing EDOCASTI design system.
+11. Scope & Preservation
+•	Do not reset the database.
+•	Do not delete academic records.
+•	Do not alter published results unnecessarily.
+•	Do not change grading rules without authorization.
+•	Preserve existing Registrar progression workflows.
+•	Preserve the 3-year extension policy.
+•	Preserve existing certificate-generation and document-fee mechanisms.
+•	Preserve transcript generation.
+•	Avoid duplicate graduate records.
+•	Reuse existing graduation, progression and academic clearance services wherever possible.
+Expected Result
+Students who fulfill all applicable ND I and ND II graduation requirements are correctly assessed and automatically graduated when permitted by institutional policy, and are enlisted in the Graduate List.
+Students who have not fulfilled the requirements are listed in the Non-Graduating List with clear, accurate explanations.
+The Registrar can identify graduates and non-graduates without manually cross-checking individual course results.
+The Final Diploma Certificate generation workflow recognizes students who have officially graduated, resolving the current eligibility synchronization error.
+Fundamental rule: Academic clearance, graduation eligibility, formal graduation status and certificate issuance must be synchronized, distinct and governed by the institution's authoritative backend rules.
+3. EDOCASTI – Fix Transcript Generation Payment Gate, Fee Reconciliation & Bursary Clearance
+Investigate and permanently fix the Registrar's transcript generation error:
+Error displayed:
+Cannot generate transcript: 1 unpaid fee item(s).
+The student has already made the necessary payments. However, the student's Bursary dashboard currently displays:
+•	Verified Paid: ₦50,000
+•	Approved Waivers: ₦0
+•	Total Outstanding: ₦0
+•	Status: FULLY SETTLED
+•	All Applicable Fees Cleared
+•	ID Card Clearance: Cleared
+•	Admission Acceptance Fee: ₦50,000 paid
+•	Verified payment transaction: EDOCASTI-TX-735833 – ₦50,000 – Remita
+•	Another payment record exists: EDOCASTI-TX-133299 – School fees – Remita – ₦250,000.
+Yet, when the Registrar attempts to generate an Official Academic Transcript for:
+TEST APPLICANT
+Matriculation No.: EDOCASTI/ND/2025/0101
+Programme: Agricultural Technology
+Department: General Agriculture
+Level: ND II
+CGPA: 4.92
+The portal reports one unpaid fee item and prevents transcript generation.
+1. Investigate the actual source of the payment-gate error
+Do not simply hide the error or disable payment validation.
+Trace the entire transcript generation payment-validation flow from:
+•	Registrar transcript generation form.
+•	Transcript processing fee configuration.
+•	Document-generation invoice creation.
+•	Fee-item eligibility and applicability calculations.
+•	Student fee ledger.
+•	Verified Remita payment transactions.
+•	Payment allocation and reconciliation.
+•	Consolidated invoice calculations.
+•	Payment gate validation service.
+•	Transcript issuance API and database records.
+Identify the exact fee item being counted as unpaid.
+Display or log the actual unpaid fee item's ID, description, amount, academic session, student, invoice reference and balance during investigation.
+Determine why the transcript generation payment gate sees an outstanding fee when the student's actual Bursary clearance indicates zero outstanding.
+2. Establish a single authoritative fee-balance calculation
+The portal must have a consistent, authoritative financial calculation across:
+•	Student Bursary dashboard.
+•	Student Fee Invoices & Bursary Clearance.
+•	Registrar transcript generation.
+•	Final certificate generation.
+•	Student ID Card clearance.
+•	Payment receipts.
+•	Fee-item payment status.
+•	Consolidated invoice balances.
+The payment gate must use the authoritative backend fee ledger, not a stale UI value, cached invoice, duplicated invoice, incorrect student mapping or outdated payment snapshot.
+Reconcile applicable fee items using:
+•	Applicable fees.
+•	Verified payments.
+•	Payment allocations.
+•	Approved waivers.
+•	Refunds where applicable.
+•	Outstanding balances.
+•	Document-specific processing fees.
+Ensure a payment is never counted twice, and that payments are allocated to the correct student and fee item.
+3. Investigate the conflicting invoice and payment records
+The student dashboard also contains the following invoice record:
+INV/2025/91572 – ND I Academic Session Consolidated Fees – ₦300,000 – PARTIAL
+The student payment history contains:
+•	EDOCASTI-TX-735833 – Admission Acceptance Fee – ₦50,000 – Remita.
+•	EDOCASTI-TX-133299 – School fees – ₦250,000 – Remita.
+Investigate whether these payments should have been allocated to this consolidated invoice, whether the invoice status is stale, and whether the invoice is incorrectly included in transcript eligibility.
+Do not assume that the displayed PARTIAL status means the student owes money. Reconcile the invoice against the actual verified transactions and allocation records.
+The combined payment amounts shown are ₦300,000, but only reconcile them against applicable charges if the actual payment records, invoice associations and allocation rules confirm this.
+Do not fabricate payment allocations or mark invoices paid without verified financial evidence.
+4. Separate document processing fees from unrelated student fees
+Transcript generation should enforce the legitimate transcript processing fee configured by the institution.
+The payment gate must distinguish:
+•	General student fees.
+•	Historical academic session fees.
+•	Acceptance fees.
+•	Tuition.
+•	Registration fees.
+•	Outstanding compulsory charges.
+•	Transcript processing fees.
+•	Certificate processing fees.
+•	Other document-specific charges.
+Do not block transcript generation because of an unrelated, duplicate, historical or incorrectly associated fee item.
+If transcript processing requires a separate fee:
+1.	Create or retrieve the appropriate transcript processing invoice.
+2.	Ensure it belongs to the correct student and document request.
+3.	Prevent duplicate invoices for the same request.
+4.	Allow payment through the configured payment gateway.
+5.	Verify payment from authoritative transaction records.
+6.	Unlock transcript issuance when the processing fee is legitimately cleared.
+If the institutional policy requires additional clearance, enforce the actual configured requirements transparently.
+5. Fix the transcript generation workflow
+When the Registrar submits the transcript generation form:
+•	Validate the matriculated student's actual identity.
+•	Validate the student's academic records.
+•	Validate the document request.
+•	Validate the applicable payment requirements using the authoritative backend ledger.
+•	Do not use stale frontend fee balances.
+•	Do not count duplicate charges.
+•	Do not count already-paid or waived items as outstanding.
+•	Do not create duplicate invoices on repeated submissions.
+•	Return meaningful errors identifying the actual outstanding requirement.
+•	Ensure payment verification updates the transcript eligibility state correctly.
+If all legitimate requirements are satisfied, the Registrar must be able to generate the transcript successfully.
+6. Repair existing inconsistencies for the test student
+Reassess TEST APPLICANT:
+Matriculation No.: EDOCASTI/ND/2025/0101
+Use the actual database records to investigate and reconcile:
+•	Verified payments.
+•	Fee allocations.
+•	Applicable charges.
+•	Invoice balances.
+•	Waivers.
+•	Document processing fee requirements.
+•	Transcript generation eligibility.
+Fix the underlying inconsistency only where verified records support the correction.
+Do not fabricate payments, delete financial records, alter payment references, or automatically waive charges without authorization.
+Preserve the complete financial audit trail.
+7. Improve the Registrar UI
+When transcript generation is blocked, show the actual reason instead of a generic message.
+For example:
+•	Transcript processing fee: ₦X – PAID.
+•	Outstanding applicable fee: [actual fee description] – ₦X.
+•	Payment verification pending: [actual fee description].
+•	No outstanding applicable fees – Ready for issuance.
+Make payment-gate status refresh after verified payments and approved waivers.
+Do not allow the error notification to be obscured by fixed portal footers, modals or other UI elements.
+8. Security and financial integrity
+•	Backend enforcement is mandatory.
+•	Never trust client-side payment statuses.
+•	Verify payment records against the authoritative transaction records.
+•	Preserve transaction references and receipts.
+•	Prevent duplicate payments and duplicate document invoices.
+•	Maintain audit logs for reconciliation and administrative corrections.
+•	Use transactional operations where financial reconciliation requires them.
+•	Do not weaken payment controls to make transcript generation work.
+9. Regression testing
+Test the following cases:
+1.	Student with verified and correctly allocated payments and zero outstanding balance can generate the transcript if all other requirements are satisfied.
+2.	Student with a genuinely outstanding compulsory fee is correctly blocked.
+3.	Student with a paid transcript processing fee can generate the transcript.
+4.	Student with a pending payment verification is not falsely marked paid.
+5.	Student with approved waivers is calculated correctly.
+6.	Duplicate invoices do not double-count balances.
+7.	Consolidated invoices and individual fee ledgers reconcile correctly.
+8.	A payment to one fee item does not incorrectly pay another fee item.
+9.	Repeated transcript generation requests do not create duplicate invoices or documents.
+10.	Student Bursary dashboard and Registrar transcript payment gate report the same authoritative financial status.
+11.	Historical invoice status is correctly reconciled against verified payment allocations.
+12.	Certificate-generation payment validation remains consistent with the same financial integrity rules.
+10. Implementation requirements
+Inspect the existing architecture and implement the fix in the actual frontend, backend, payment-validation services, invoice logic and database logic as required.
+Do not merely change the displayed error message.
+Do not reset the database, erase student records, fabricate payment data or bypass payment validation.
+Deliver a summary of:
+•	Root cause.
+•	Files/components/services modified.
+•	Reconciliation performed for the test student.
+•	Payment-validation logic corrected.
+•	Tests performed and results.
+•	Any genuine outstanding payment requirement that still exists.
+The goal is to ensure EDOCASTI's transcript issuance workflow correctly recognizes verified payments and legitimate fee clearance, while maintaining strict financial integrity.
+
+

@@ -1,0 +1,1465 @@
+
+1.	Fix: Remove the Semester Field from Create New Programmes
+In the existing EDOCASTI portal, update the Create New Programmes form so that it no longer includes a Semester field.
+1. Remove the Semester Field
+•	Remove the semester dropdown (First Semester / Second Semester) from the Create New Programmes form.
+•	The programme creation form should no longer ask the administrator to select a semester.
+•	Remove any semester-related validation that makes semester selection mandatory when creating or editing a programme.
+2. Updated Form Fields
+The Create New Programmes form should contain only the appropriate programme-level fields:
+•	Department – dropdown populated from existing departments.
+•	Programme Code – code field.
+•	Programme Name – name field.
+•	Qualification – ND, HND, Certificate, or other existing supported qualification options.
+•	Duration (Years) – duration field.
+•	Description – optional description field.
+The form should follow this order:
+1.	Department
+2.	Programme Code
+3.	Programme Name
+4.	Qualification
+5.	Duration (Years)
+6.	Description
+Then the Cancel and Save Programme buttons.
+3. Backend and Database
+•	Ensure the programme creation API/backend no longer requires a semester value.
+•	If the programme database model contains a semester field, do not unnecessarily delete or migrate existing records unless the field is genuinely obsolete and safely removable.
+•	Ensure programme creation and editing work correctly without sending a semester value.
+•	Update API validation, payloads, schemas and frontend types where necessary so the semester field is not treated as a required programme attribute.
+•	Preserve existing programmes and their data.
+4. Preserve Academic Structure
+Semester selection should remain where it legitimately belongs, such as:
+•	Course management and course assignment.
+•	Student course registration.
+•	Semester-based academic results.
+•	Semester-specific academic records.
+Do not remove semester functionality from these other areas.
+5. UI and Functionality
+•	Maintain the existing form styling, spacing, responsiveness and modal layout.
+•	Ensure the form opens, validates, saves and closes correctly.
+•	Ensure editing existing programmes works without requiring semester selection.
+•	Do not introduce dummy data or break existing programme records.
+Scope
+Apply this change only to the existing Create New Programmes / Edit Programme workflow and its associated backend handling. Do not redesign the programme management page or alter unrelated academic workflows.
+2. Add a Seed Button for General Agriculture & Agricultural Technology Demo Data
+In the existing EDOCASTI Super Admin portal, add a dedicated button to seed the following specific Department, Programme and Course records into the database.
+The purpose is to quickly populate the portal with this exact academic structure for testing and demonstration.
+1. Add a Seed Button
+Add a clearly labelled button in the existing Super Admin database/demo seed controls:
+Seed General Agriculture – Agricultural Technology
+•	Make the button accessible to Super Admin only.
+•	Use the existing seed/demo workflow infrastructure where available.
+•	Show a confirmation modal before running the seed operation.
+•	Clearly display what the seed operation will create.
+Confirmation text:
+This operation will create or verify the General Agriculture department, Agricultural Technology programme, and its 12 ND courses. Existing matching records will not be duplicated.
+Buttons:
+•	Cancel
+•	Confirm Seed
+2. Department to Seed
+Create the following department if it does not already exist:
+•	Department Name: General Agriculture
+•	Department Code: ECASTI-GA
+•	Description: Agricultutral Technology is an aspect of Agriculture that deals with all aspect of agriculture.
+Ensure the department is correctly saved and available in department listings and dropdowns.
+3. Programme to Seed
+Create the following programme under the General Agriculture department:
+•	Programme Code: ECASTI-AT
+•	Programme Name: Agricultutral Technology
+•	Department: General Agriculture (ECASTI-GA)
+•	Description: Agricultutral Technology is an aspect of Agriculture that deals with agricultural products enhancement.
+Ensure the programme is correctly linked to the department using the actual department ID.
+Do not assign a semester to the programme.
+4. Seed the 12 Courses
+Create the following courses under the Agricultural Technology programme, using the actual programme ID and the correct academic level and semester fields supported by the existing course model.
+ND I – First Semester
+1.	ND I First Simester Course 1
+2.	ND I First Simester Course 2
+3.	ND I First Simester Course 3
+ND I – Second Semester
+1.	ND I Second Simester Course 1
+2.	ND I Second Simester Course 2
+3.	ND I Second Simester Course 3
+ND II – First Semester
+1.	ND II First Simester Course 1
+2.	ND II First Simester Course 2
+3.	ND II First Simister Course 3
+ND II – Second Semester
+1.	ND II Second Simester Course 1
+2.	ND II Second Simester Course 2
+3.	ND II Second Simester Course 3
+Each course must be associated with:
+•	Department: General Agriculture (ECASTI-GA)
+•	Programme: Agricultural Technology (ECASTI-AT)
+•	Appropriate ND level (ND I or ND II)
+•	Appropriate semester (First Semester or Second Semester)
+Use the existing course schema and course creation logic.
+5. Course Codes
+If the existing course model requires a course code, generate deterministic, unique course codes for these seeded courses using an appropriate naming convention, for example:
+•	ECASTI-AT-NDI-FS-01
+•	ECASTI-AT-NDI-FS-02
+•	ECASTI-AT-NDI-FS-03
+•	ECASTI-AT-NDI-SS-01
+•	ECASTI-AT-NDI-SS-02
+•	ECASTI-AT-NDI-SS-03
+•	ECASTI-AT-NDII-FS-01
+•	ECASTI-AT-NDII-FS-02
+•	ECASTI-AT-NDII-FS-03
+•	ECASTI-AT-NDII-SS-01
+•	ECASTI-AT-NDII-SS-02
+•	ECASTI-AT-NDII-SS-03
+Avoid conflicts with existing course codes.
+6. Duplicate Prevention and Safe Seeding
+The seed button must be idempotent.
+When clicked repeatedly:
+•	Do not create duplicate departments.
+•	Do not create duplicate programmes.
+•	Do not create duplicate courses.
+•	Identify existing records using stable identifiers such as department code, programme code and course code.
+•	If a matching record already exists, reuse it rather than creating another.
+•	Ensure all courses are linked to the correct department and programme.
+•	If an existing record is incomplete, safely fill missing required fields where appropriate without overwriting unrelated user data.
+Use backend-side duplicate checks, not only frontend checks.
+7. Transaction and Error Handling
+•	Use the existing seed service or backend seeding mechanism.
+•	If practical, perform the seed in a transaction to avoid partially seeded data.
+•	If an operation fails, display a meaningful error.
+•	Report which records were created, already existed, or failed.
+•	Do not falsely report success if the database operation fails.
+8. Seed Result Summary
+After the seed operation completes, display a summary such as:
+•	Department: General Agriculture – Created / Already Exists
+•	Programme: Agricultural Technology – Created / Already Exists
+•	ND I First Semester: 3 courses
+•	ND I Second Semester: 3 courses
+•	ND II First Semester: 3 courses
+•	ND II Second Semester: 3 courses
+•	Total Courses: 12
+Provide a success notification when the operation completes successfully.
+9. UI Requirements
+•	Integrate the button into the existing Super Admin seed/demo controls.
+•	Maintain the existing portal design, spacing and responsive layout.
+•	Provide a loading state while seeding is in progress.
+•	Disable the button during execution to prevent accidental duplicate requests.
+•	Require Super Admin authorization on the backend as well.
+•	Keep the seed operation separate from existing seed buttons so administrators can run this specific seed independently.
+10. Scope
+Implement this feature within the existing EDOCASTI portal and its current database/backend architecture.
+Do not reset the database.
+Do not delete existing departments, programmes, students, courses, registrations, results or other records.
+This should be a targeted seed operation for General Agriculture, the Agricultural Technology programme and its 12 ND courses only.
+3. Feature: Applicant Custom Document Upload in Online Screening Form
+Enhance the existing EDOCASTI Online Admission & Screening Form so applicants can upload additional supporting documents of their choice by clicking a button, entering the document name and selecting a file.
+This feature should integrate into the existing admission application workflow for ND and HND applicants without disrupting the existing passport photo, biodata, programme selection, or O-Level examination records.
+1. Add a New Supporting Documents Section
+On the existing Online Screening Form, add a new section:
+4. Additional Supporting Documents
+Description:
+"Upload any additional documents required to support your admission application. You can specify the document name before uploading it."
+Include a button:
++ Add Supporting Document
+Place this section after the O-Level Examination Records section and before the Submit Admission Application Online button.
+2. Add Supporting Document Upload Interface
+When an applicant clicks + Add Supporting Document, dynamically display a new document entry.
+Each entry should contain:
+•	Document Name – a text input where the applicant specifies what the document is, for example:
+o	Birth Certificate
+o	Local Government Certificate of Origin
+o	JAMB Result
+o	Testimonial
+o	Medical Certificate
+o	Other Supporting Document
+•	Upload File – a file upload button that allows the applicant to select a document from their device.
+•	Remove – a button/icon allowing the applicant to remove an added document entry before submission.
+Example interface:
+<escape>[Additional Supporting Documents]
+Document Name: [Birth Certificate ]
+File: [Choose File] No file selected
+[Remove]
+•	Add Supporting Document</escape>
+Applicants should be able to add multiple supporting documents.
+3. Supported File Types
+Allow appropriate document formats, such as:
+•	PDF (.pdf)
+•	JPEG (.jpg, .jpeg)
+•	PNG (.png)
+If the existing upload infrastructure safely supports additional formats, follow its existing policy.
+Display a helpful note:
+"Accepted formats: PDF, JPG and PNG. Upload clear, readable documents."
+Apply reasonable file-size limits using the existing application upload policy, or establish an appropriate configurable limit if none exists.
+4. Document Name Validation
+•	Document name must not be empty if the applicant has added a document entry.
+•	Trim leading and trailing spaces.
+•	Prevent submission of incomplete document entries.
+•	Validate that a file has been selected.
+•	Display clear validation messages.
+•	Allow applicants to edit document names before submission.
+•	Do not force applicants to upload additional documents if the section is optional.
+5. File Upload Handling
+Integrate the upload functionality with the existing backend upload infrastructure.
+•	Upload files securely to the existing storage provider.
+•	Do not store file contents directly in database fields if the existing architecture uses file/object storage.
+•	Store document metadata in the application database.
+•	Associate each uploaded document with the correct applicant and admission application.
+•	Store metadata such as:
+o	Document name supplied by applicant.
+o	Original filename.
+o	File URL or storage key.
+o	MIME type.
+o	File size.
+o	Upload timestamp.
+o	Applicant ID.
+o	Admission application ID, where available.
+•	Ensure the upload process supports the existing application submission workflow.
+•	If files are uploaded before the admission application record is created, securely associate them with the application after successful submission.
+•	Handle failed uploads gracefully.
+•	Do not falsely indicate that a document has been uploaded when the upload fails.
+6. Applicant Experience
+•	Display the uploaded file name after successful selection/upload.
+•	Provide a way to replace a selected file.
+•	Provide a remove option for each document.
+•	Support multiple independent document entries.
+•	Maintain responsive styling on mobile and desktop.
+•	Show uploading/loading states where appropriate.
+•	Preserve the applicant's existing form data when adding or removing document entries.
+•	Avoid refreshing or resetting the entire application form when a document is added.
+7. Admission Registry & Exam Officer Visibility
+Ensure uploaded supporting documents become visible in the appropriate administrative application-review interface, particularly the Admissions Registry and Exam Officer applicant profile/screening interface.
+For each applicant, administrators should be able to:
+•	See the list of applicant-uploaded supporting documents.
+•	See the applicant-provided document name.
+•	See the original filename.
+•	Preview supported documents where appropriate.
+•	Download documents securely where permitted.
+•	Identify missing or unreadable files.
+•	Access documents without exposing them publicly.
+Integrate the documents into the existing applicant profile and screening review workflow rather than creating a separate disconnected document system.
+8. Security Requirements
+•	Validate file types on both frontend and backend.
+•	Validate file sizes on both frontend and backend.
+•	Do not trust the file extension alone.
+•	Restrict upload access to authorized applicants and administrators.
+•	Prevent applicants from accessing another applicant's uploaded documents.
+•	Use secure file storage and appropriately protected access URLs.
+•	Protect against malicious file uploads.
+•	Ensure document access is subject to the portal's existing authentication and authorization policies.
+9. Application Submission
+When an applicant submits the online admission application:
+•	Ensure all completed supporting document entries are properly associated with the application.
+•	Ensure incomplete document entries cannot be silently submitted.
+•	Preserve the existing passport photo submission logic.
+•	Preserve the existing O-Level subject and grade submission logic.
+•	Preserve the existing programme selection and biodata fields.
+•	Do not make additional supporting documents mandatory for applicants unless the existing admission rules explicitly require them.
+10. Scope & Implementation
+Implement this feature within the existing EDOCASTI online admission application form and its associated backend upload/application APIs.
+Reuse the existing document storage infrastructure, application records, authentication, validation and UI components wherever possible.
+Do not redesign the entire screening form.
+Do not break existing admission submissions or existing uploaded documents.
+The feature must work for actual applicant submissions, not just a frontend mockup.
+4. Fix: Applicant Profile Modal Close Button Hidden Behind Header
+In the EDOCASTI Admissions Committee Screening Portal, fix the layout of the View Full Profile / Applicant Screening Details modal. The top "✕ Close" button is currently partially hidden or cut off by the portal's fixed header when the applicant profile opens.
+1. Fix Modal Positioning
+•	Ensure the applicant profile modal is positioned correctly within the visible viewport.
+•	The modal must not extend underneath or behind the fixed/sticky global portal header.
+•	Account for the actual header height when positioning the modal.
+•	Center the modal within the available visible screen area below the header, rather than centering it across the entire viewport if that causes overlap.
+•	Use responsive positioning that works on desktop, tablet and mobile.
+2. Make the Close Button Always Visible
+•	Ensure the top-right ✕ Close button is completely visible when the modal opens.
+•	The button must not be clipped by the modal container, page header or any parent element with restrictive overflow.
+•	Maintain sufficient padding between the modal's top edge and the close button.
+•	Ensure the button remains accessible even when the modal content is long.
+3. Modal Height and Scrolling
+•	Limit the modal height to the available viewport height below the global header.
+•	The modal content should scroll vertically when it exceeds the available height.
+•	Prefer keeping the modal header/title and close button sticky within the modal while the applicant information body scrolls.
+•	The bottom action buttons, including Screen / Grant Admission, Reject Application, and Close, should remain accessible, preferably in a sticky footer if the existing design supports it.
+•	Avoid clipping the modal content.
+4. Layering (Z-Index)
+•	Correct the modal stacking order so it displays above the portal header, navigation and page content.
+•	Use an appropriate modal overlay and z-index hierarchy.
+•	Avoid unnecessary extreme z-index values that could interfere with other portal elements.
+•	Ensure the overlay properly covers the background without causing the modal itself to be clipped.
+5. Responsive Behaviour
+On mobile and smaller screens:
+•	Modal should fit within the available screen height and width.
+•	The close button should remain visible.
+•	Scrolling should work naturally inside the modal.
+•	Prevent horizontal overflow.
+•	Ensure buttons remain tappable.
+6. Preserve Existing Functionality
+•	Keep all applicant profile information, O-Level records, uploaded credentials, screening notes, audit history and admission decision actions intact.
+•	Do not change admission processing logic, application data, API endpoints or authorization.
+•	Do not redesign the Admissions Committee Screening Portal.
+•	Fix the modal positioning, visibility, overflow and scrolling issue only.
+Expected Result
+When an Exam Officer or Admissions Officer clicks View Full Profile, the applicant profile modal should open fully within the visible screen area, with the top close button clearly visible and usable without needing to scroll or fight with the global header.
+5. Fix Duplicate Fee Assessment and Inflated Student Outstanding Balance
+Investigate and fix the fee calculation and student ledger reconciliation in the existing EDOCASTI portal.
+1. Identified Problem
+In Super Admin → Bursary Fee Schedules, the following fee items exist for ND I, General Agriculture, 2025/2026:
+Fee Item	Amount
+Acceptance Fee	₦50,000
+Departmental Registration	₦10,000
+School fees	₦320,000
+Total	₦380,000
+However, the Student Portal → Student Fee Invoices & Bursary Clearance displays:
+Fee Item	Amount
+Admission Acceptance Fee	₦50,000
+School fees	₦320,000
+Departmental Registration	₦10,000
+ND I Academic Session Consolidated Fees	₦380,000
+Total displayed outstanding	₦760,000
+The ND I Academic Session Consolidated Fees invoice appears to represent the same ₦380,000 assessment already covered by the three individual fee schedules.
+This causes the student to be charged twice for the same underlying fees.
+2. Investigate the Fee Assessment Architecture
+Trace the complete flow of fee data from:
+•	Bursary Fee Schedules.
+•	Programme Fee Schedules.
+•	Admission Fee Activations.
+•	Fee catalog.
+•	Student fee ledger.
+•	Individual fee invoices.
+•	Consolidated invoices.
+•	Payment allocation.
+•	Waivers and exemptions.
+•	Student Portal outstanding balance calculation.
+Identify exactly why the same assessment is being included more than once.
+Do not simply hide the extra invoice in the frontend. Fix the underlying backend assessment, ledger or calculation logic.
+3. Establish a Single Source of Truth
+Implement a consistent fee-assessment model.
+Each assessed fee must have a unique identity and must only contribute to the student's outstanding balance once.
+If consolidated invoices are intended to group existing fee items:
+•	The consolidated invoice must reference the existing individual fee items.
+•	It must not create a second independent financial obligation for the same amounts.
+•	The consolidated invoice should act as a payment grouping or settlement mechanism, not an additional fee assessment.
+If consolidated invoices are intended to create new assessments, ensure that the underlying fee schedules are not simultaneously counted as independent payable obligations.
+Use the existing architecture and choose the correct approach without unnecessarily redesigning the payment system.
+4. Correct Outstanding Balance Calculation
+The student outstanding balance should be calculated from unique assessed obligations:
+Outstanding = Total Unique Assessed Fees − Verified Payments − Approved Waivers
+Only valid assessed obligations should contribute to the total.
+Ensure:
+•	Consolidated invoice totals do not duplicate underlying assessed fee items.
+•	Paid fee items are excluded from outstanding balances.
+•	Approved waivers are applied correctly.
+•	Partial payments are correctly allocated.
+•	Cancelled invoices are excluded.
+•	Duplicate assessment records are not counted.
+•	The calculation is consistent across all student-facing and administrative pages.
+5. Repair Existing Duplicate Records Safely
+Investigate existing student records affected by duplicate assessments.
+For the affected TEST APPLICANT New student:
+•	Matriculation Number: EDOCASTI/ND/2025/0101
+•	Programme: Agricultutral Technology
+•	Department: General Agriculture
+•	Level: ND I
+•	Session: 2025/2026
+Reconcile the existing records so the student does not owe duplicate charges for the same fees.
+Expected assessment based on the three schedules currently displayed:
+•	Acceptance Fee: ₦50,000
+•	Departmental Registration: ₦10,000
+•	School fees: ₦320,000
+Expected total assessed: ₦380,000, assuming these are the only applicable fee obligations and no other legitimate fees have been assessed.
+Do not delete genuine invoices, payment records, receipts or financial history indiscriminately.
+If duplicate invoice records exist, safely mark, void or reconcile them using the existing financial record-management conventions, preserving audit history.
+Do not silently erase financial records.
+6. Consolidated Payment Must Work Correctly
+Ensure the consolidated payment functionality:
+•	Displays the correct outstanding total.
+•	Groups the actual outstanding fee items.
+•	Does not charge the student twice.
+•	Allocates verified payments to the appropriate fee items.
+•	Recalculates the outstanding balance immediately after verified payment.
+•	Prevents duplicate payment allocations.
+•	Prevents concurrent payment processing from producing incorrect balances.
+•	Uses verified payment gateway responses before marking fees paid.
+7. Super Admin and Bursary Visibility
+Ensure Bursary and Super Admin can clearly distinguish:
+•	Fee schedules.
+•	Actual assessed student charges.
+•	Individual invoices.
+•	Consolidated settlement invoices.
+•	Payments.
+•	Waivers.
+•	Outstanding balances.
+•	Duplicate or reconciled assessments.
+Where a consolidated invoice groups other fees, clearly indicate that it is a settlement/grouping invoice rather than an additional charge.
+8. Validation Across the Portal
+Validate that the corrected calculation is consistent in:
+•	Student Portal → Bursary Fees & Payments.
+•	Consolidated payment section.
+•	Individual fee breakdown.
+•	Outstanding fees list.
+•	Student invoice list.
+•	Bursary payment management.
+•	Student ID Card clearance.
+•	Any fee-clearance-dependent academic workflow.
+All pages must use the same authoritative balance calculation.
+9. Security and Financial Integrity
+•	Enforce balance calculations server-side.
+•	Do not trust client-calculated balances.
+•	Prevent duplicate assessments through backend constraints or idempotent assessment logic.
+•	Preserve verified payments.
+•	Preserve approved waivers.
+•	Maintain financial audit trails.
+•	Ensure students cannot manipulate invoice amounts or payment allocations.
+10. Scope
+Fix the existing EDOCASTI fee assessment, invoicing, consolidated payment and student balance reconciliation workflow.
+Do not reset the database.
+Do not delete valid fee schedules.
+Do not invent additional fees.
+Do not modify unrelated academic, admissions, registration or results workflows.
+The goal is for each student to owe the correct amount once, regardless of how individual fees and consolidated invoices are displayed.
+6. Portal-Wide Fix: Character Encoding, Mojibake & Special Symbols
+Investigate and permanently fix the character encoding issues throughout the existing EDOCASTI portal. Special characters, currency symbols, close icons, separators and other Unicode characters are currently rendering incorrectly in various parts of the interface.
+1. Identified Rendering Issues
+Examples of the problems currently appearing:
+•	HOD Â· Departmental Academic Workflow instead of HOD · Departmental Academic Workflow
+•	ND I Â· 2025/2026 instead of ND I · 2025/2026
+•	âœ• instead of ✕
+•	Amount (â‚¦) instead of Amount (₦)
+•	â€” instead of —
+•	âœ“ instead of ✓
+•	Other incorrectly rendered special characters, punctuation, currency symbols and icons.
+These issues appear across multiple modules, including academic workflows, departmental registration reviews, fee management, admissions, modals, tables, buttons, dashboards and other parts of the portal.
+2. Investigate the Root Cause
+Do not simply replace individual symbols in the UI.
+Investigate the underlying character encoding problems across the application, including:
+•	Source files and their encoding.
+•	HTML document encoding.
+•	API request and response encoding.
+•	Backend serialization and deserialization.
+•	Database encoding and stored text.
+•	Imported or seeded records.
+•	PDF generation and receipt rendering.
+•	Email templates where applicable.
+•	Frontend components and UI labels.
+•	Icon and symbol rendering.
+•	Any transformations that convert UTF-8 text into incorrectly decoded characters.
+Determine whether the issue is caused by UTF-8 being decoded incorrectly, double-encoded text, incorrect file encoding, database encoding, or another underlying problem.
+Fix the root cause wherever possible.
+3. Standardize UTF-8 Encoding
+Ensure the application consistently uses UTF-8 encoding.
+Frontend
+•	Ensure the HTML document declares UTF-8 encoding.
+•	Use the correct UTF-8 charset declaration in the document head.
+•	Ensure source files are saved in UTF-8.
+•	Ensure frontend rendering does not unnecessarily decode, encode or transform Unicode text.
+•	Correct any middleware or rendering logic that corrupts text.
+Backend and APIs
+•	Ensure API responses and request bodies correctly handle UTF-8.
+•	Ensure JSON responses are serialized and decoded correctly.
+•	Avoid double-encoding or incorrect character decoding.
+•	Preserve Unicode characters in validation, storage and responses.
+Database
+•	Inspect database encoding and text columns.
+•	Ensure stored text can correctly preserve Unicode.
+•	Investigate any existing corrupted records.
+•	Safely repair corrupted records where their original text can be reliably determined.
+•	Do not blindly convert or re-encode all database records, as this may corrupt correctly stored data.
+4. Fix the Special Characters Throughout the Portal
+Review the entire application for corrupted character sequences, including but not limited to:
+•	Â
+•	â€™
+•	â€œ
+•	â€
+•	â€”
+•	â€“
+•	âœ
+•	â‚
+•	Ã
+•	Other recognizable mojibake sequences.
+Correct affected text in:
+•	Global header and navigation.
+•	Sidebar navigation.
+•	Dashboard titles and descriptions.
+•	Departmental academic workflows.
+•	Course registration.
+•	Registration review modals.
+•	Result approvals and moderation.
+•	Admissions and screening.
+•	Applicant profiles.
+•	Bursary fee schedules.
+•	Student invoices and payments.
+•	Currency displays.
+•	Waivers and receipts.
+•	Student ID cards.
+•	Academic transcripts and certificates.
+•	Buttons, badges, status labels and tooltips.
+•	Confirmation and rejection dialogs.
+•	Footer content.
+•	Page Builder-generated content.
+•	Seeded demonstration data.
+5. Correct Currency Rendering
+Standardize the Nigerian Naira currency symbol throughout the portal.
+The currency must display correctly:
+₦
+Examples:
+•	₦50,000
+•	₦320,000
+•	₦380,000
+•	₦760,000
+Ensure currency formatting is consistent across student portals, administrative dashboards, fee schedules, invoices, payment confirmations, receipts and financial reports.
+Do not alter the actual numeric financial amounts while fixing character encoding.
+6. Correct Icons and UI Symbols
+Ensure common UI symbols render correctly, including:
+•	Close: ✕
+•	Checkmark: ✓
+•	Bullet/separator: ·
+•	Dash: —
+•	Arrow symbols where used.
+•	Other Unicode symbols used throughout the portal.
+Where an icon is better implemented using an existing icon library, prefer the appropriate icon component instead of relying on potentially inconsistent text glyphs.
+Ensure icons are visible, properly aligned and accessible.
+Do not replace working icons unnecessarily.
+7. Inspect Seed Data and Stored Content
+Review seed scripts, demo records, static content, database records and CMS-generated content for corrupted characters.
+•	Fix corrupted text in seed files.
+•	Ensure new seeded records are saved correctly.
+•	Ensure repeated seed operations do not create duplicate records.
+•	Preserve existing database records.
+•	Correct corrupted stored text only where the intended text can be confidently identified.
+•	Avoid introducing corruption during data repair.
+8. Prevent Recurrence
+Implement safeguards to prevent future encoding problems:
+•	Establish UTF-8 as the standard encoding throughout the application.
+•	Ensure source files, frontend rendering, backend APIs and database interactions consistently use UTF-8.
+•	Avoid unnecessary manual encoding conversions.
+•	Add tests covering representative Unicode characters, particularly ₦, ✓, ✕, ·, — and common Nigerian names.
+•	Add tests for API round-tripping Unicode text.
+•	Where feasible, detect recognizable mojibake patterns in development or automated tests.
+9. Validation
+After implementation, verify the following examples render correctly:
+Incorrect	Correct
+HOD Â· Departmental Academic Workflow	HOD · Departmental Academic Workflow
+ND I Â· 2025/2026	ND I · 2025/2026
+âœ•	✕
+â‚¦	₦
+â€”	—
+âœ“	✓
+Test representative screens across different roles, including Super Admin, HOD, Registrar, Exam Officer, Bursary, Lecturer and Student.
+Verify both existing stored text and newly created content.
+10. Scope
+Treat this as a portal-wide encoding integrity fix, not an isolated UI patch.
+Fix the underlying encoding issues and affected text throughout the existing EDOCASTI application while preserving all existing functionality, records, workflows, permissions, styling and financial data.
+Do not reset the database.
+Do not redesign the portal.
+Do not make unrelated functional changes.
+The expected result is that all text, currency symbols, punctuation, icons and Unicode characters render correctly and consistently throughout EDOCASTI.
+7. Feature: Automatically Update Public Info Header Academic Semester After Registrar Progression
+Enhance the existing EDOCASTI portal so that when the Registrar advances students through the Academic Progression & Graduation Standing workflow, the institution's active academic session/semester displayed in the Public Info page header is correctly updated when the academic period changes.
+1. Current Problem
+The public-facing portal header currently displays a fixed or outdated academic period, for example:
+Session: 2025/2026 · First Semester
+Meanwhile, the Registrar has already advanced students through the Academic Progression workflow, and the progression history indicates a new academic session, such as:
+ND I → ND II
+Session: 2026/2027 · Decided by Registrar
+The public header should not continue showing First Semester or an outdated session when the institution's academic calendar has moved to another semester or session.
+2. Dynamic Institutional Academic Period
+Make the academic session and semester displayed in the Public Info header dynamically read from the institution's authoritative academic-period settings or existing academic calendar configuration.
+The header must display the current institutional academic period, for example:
+•	Session: 2025/2026 · First Semester
+•	Session: 2025/2026 · Second Semester
+•	Session: 2026/2027 · First Semester
+These values must come from actual persisted academic-period configuration, not hardcoded frontend text.
+3. Registrar Advancement and Academic Period Transition
+When the Registrar performs an individual or bulk advancement in:
+Registrar → Academic Progression & Graduation Standing
+ensure the academic progression workflow correctly handles the academic period.
+If the advancement operation represents the completion of the current academic session and transition to the next session, the institutional academic-period configuration should transition accordingly, based on the existing progression rules and academic calendar.
+For example:
+•	Current institutional period: 2025/2026 · First Semester
+•	After the institution's configured progression/semester transition: 2025/2026 · Second Semester
+Or, where the full academic session has been completed and the configured progression rules indicate a new session:
+•	Current session: 2025/2026
+•	Next session: 2026/2027
+Do not assume that every individual student advancement automatically changes the entire institution's semester.
+The institution-wide academic period must only change when the advancement operation is associated with an actual institutional semester/session transition, or when an authorized Registrar explicitly changes the active academic period through the existing academic calendar mechanism.
+Individual student advancement must not unexpectedly change the academic period for every other student.
+4. Academic Period Management
+If the portal already has an academic session/semester configuration, reuse it as the single source of truth.
+If it does not exist, implement a simple persistent institutional academic-period configuration within the existing administrative architecture.
+The configuration should support:
+•	Academic Session (e.g. 2025/2026).
+•	Active Semester (First Semester or Second Semester).
+•	Active/inactive academic periods if supported by the existing architecture.
+•	Authorized Registrar or Super Admin control over transitions.
+•	Persisted changes.
+•	Audit history recording previous and new academic periods, date, and responsible administrator.
+Do not introduce unnecessary duplicate academic-calendar systems.
+5. Public Info Header Update
+Update the existing Public Info header so the session and semester are dynamically fetched from the active institutional academic-period configuration.
+Ensure:
+•	The displayed academic session is accurate.
+•	The displayed semester is accurate.
+•	The header updates when the active academic period is changed.
+•	The updated information persists after refresh.
+•	The change is visible to visitors, applicants, students and staff where the same institutional header is reused.
+•	No manual frontend hardcoding is required.
+Example:
+<escape>Session: 2025/2026 · Second Semester</escape>
+6. Synchronization
+Ensure the academic-period data is correctly synchronized across relevant portal components where the institutional academic period is displayed or used, including:
+•	Public Info header.
+•	Student Portal header.
+•	Staff portal header.
+•	Registrar workspace.
+•	HOD workspace.
+•	Lecturer workspace.
+•	Course registration.
+•	Results workflows.
+•	Academic session/semester selectors where they depend on the active period.
+Do not force unrelated historical records to change their original session or semester.
+Historical course registrations, results, fee records and progression history must retain their original academic periods.
+7. Safety and Permissions
+•	Only authorized Registrar and Super Admin users may change the institutional academic period.
+•	Enforce permissions on the backend.
+•	Prevent unauthorized users from changing the academic period.
+•	Preserve audit history.
+•	Prevent accidental semester transitions from individual student advancement actions unless the institutional transition has explicitly been triggered or configured.
+8. UI Requirements
+•	Maintain the existing EDOCASTI design.
+•	Do not redesign the header.
+•	Keep the session/semester display in the same location.
+•	Ensure the displayed academic period is refreshed from actual data.
+•	Maintain responsiveness on desktop and mobile.
+•	Handle missing academic-period configuration gracefully.
+9. Scope
+Implement this feature within the existing EDOCASTI academic progression and institutional academic-period management workflow.
+Do not reset the database.
+Do not alter historical academic records.
+Do not automatically change the institution's semester simply because one student is promoted.
+The goal is for the Public Info header to always display the correct active institutional academic session and semester, and for authorized academic-period transitions to be reflected throughout the portal.
+8. Critical Fix: Student Advancement Must Not Auto-Approve New Level Course Registrations
+Investigate and fix the student course registration lifecycle in the EDOCASTI portal. Currently, after the Registrar advances a student from ND I to ND II, the student's ND II First Semester and Second Semester course registrations appear in the Student Portal as APPROVED BY HOD, even though these ND II registrations were never submitted by the student and never reviewed or approved by the HOD.
+This is a workflow integrity issue. Advancement must not automatically approve, submit or fabricate course-registration approval records for the student's new academic level.
+1. Identified Problem
+The student originally registered for ND I courses for both semesters, and those registrations were submitted and approved by the HOD.
+After Registrar advancement from ND I to ND II, the student now sees:
+•	ND II First Semester courses — APPROVED BY HOD.
+•	ND II Second Semester courses — APPROVED BY HOD.
+However, the student has not yet registered for these ND II courses, and the HOD has not reviewed them.
+Meanwhile, the HOD registration approval dashboard shows the student's earlier ND I registrations as approved, with no pending ND II registrations awaiting approval.
+This suggests that the system may be incorrectly reusing, copying, inheriting or generating approved registration records during academic progression.
+2. Investigate the Root Cause
+Trace the entire lifecycle of course registrations, including:
+•	Registrar individual advancement.
+•	Registrar bulk advancement.
+•	Student academic-level changes.
+•	Course registration record creation.
+•	Registration submission.
+•	HOD approval.
+•	Registration status mapping.
+•	Student Portal course registration display.
+•	Academic session and semester mapping.
+•	Course registration queries and filtering.
+•	Database relationships between students, registrations, courses, sessions, levels and semesters.
+Identify why ND II courses are appearing as approved without a genuine submission and HOD approval.
+Do not fix this by simply hiding the approved status in the frontend. Correct the underlying registration records and workflow logic.
+3. Advancement Must Not Create Approved Registrations
+When the Registrar advances a student from ND I to ND II:
+•	Update the student's academic level and progression records according to the existing progression rules.
+•	Do not automatically create approved course-registration records for ND II.
+•	Do not copy ND I HOD approval statuses into ND II registrations.
+•	Do not mark ND II courses as submitted.
+•	Do not mark ND II courses as approved.
+•	Do not fabricate registration submissions.
+•	Do not generate fake approval dates, approving HOD identities or approval history.
+•	Do not treat ND II courses as registered simply because the student has been advanced to ND II.
+Advancement establishes the student's new academic level. It does not replace the student registration process.
+4. Correct Course Registration Workflow for the New Level
+After a student is advanced to ND II, the student's ND II course registration workflow should follow the existing proper process.
+Step 1: Student Views Available ND II Courses
+The student should be able to view the courses available for their current academic level and selected semester.
+The student must not see newly generated ND II registration records falsely marked as submitted or approved.
+Step 2: Student Selects Courses
+The student should be able to select the appropriate ND II First Semester or Second Semester courses according to the existing course-registration rules.
+Ensure the available courses are correctly filtered by:
+•	Student's current level.
+•	Programme.
+•	Department.
+•	Academic session.
+•	Semester.
+•	Existing course-registration rules.
+Step 3: Student Submits Registration
+When the student submits the selected ND II courses:
+•	Persist the actual course selections.
+•	Create or update the appropriate registration record.
+•	Set the registration status to the correct pending HOD review status.
+•	Record the actual submission date.
+•	Prevent duplicate submissions.
+•	Ensure the student can view the submitted registration status.
+Step 4: HOD Reviews the Submission
+The registration must appear in the HOD → HOD Registration Approval dashboard as pending review.
+The HOD should be able to:
+•	Review the student's actual selected courses.
+•	Verify course units and registration details.
+•	Approve the registration.
+•	Reject the registration with the existing mandatory comment requirement, where applicable.
+Only after the HOD performs an actual approval action should the registration become approved.
+Step 5: Student Sees Approval
+The student should only see:
+APPROVED BY HOD
+when the corresponding registration record has genuinely been submitted and approved by an authorized HOD.
+Before submission, display an appropriate state such as:
+•	Not Submitted.
+•	Draft.
+•	Awaiting Submission.
+After submission:
+•	Pending HOD Approval.
+After genuine approval:
+•	Approved by HOD.
+After rejection:
+•	Rejected, with the HOD's reason displayed where appropriate.
+Use the existing registration status model if it already supports these states.
+5. First and Second Semester Must Be Independent
+ND II First Semester and ND II Second Semester must have separate registration records and independent approval workflows.
+For example:
+•	ND II First Semester registration: Not Submitted.
+•	ND II Second Semester registration: Not Submitted.
+If the student submits ND II First Semester courses and the HOD approves them, that must not automatically approve ND II Second Semester.
+Each semester must maintain its own:
+•	Course selections.
+•	Submission status.
+•	Submission date.
+•	Approval status.
+•	HOD decision.
+•	Rejection comments.
+•	Registration history.
+Do not allow one semester's approval to leak into the other semester.
+6. Correct Existing Erroneous ND II Records
+Investigate and reconcile the existing records for the affected student:
+•	Student: TEST APPLICANT
+•	Matriculation Number: EDOCASTI/ND/2025/0101
+•	Programme: Agricultutral Technology
+•	Department: General Agriculture
+•	Current Level: ND II
+The current Student Portal displays:
+•	ND II First Semester: APPROVED BY HOD.
+•	ND II Second Semester: APPROVED BY HOD.
+Determine whether these approval statuses represent genuine submissions and approvals or were created/inherited incorrectly during advancement.
+If the ND II approval records were generated without a genuine submission and approval:
+•	Safely correct their status to the appropriate registration state.
+•	Remove the false approval association where necessary.
+•	Restore the student's ability to submit ND II course registrations.
+•	Ensure the HOD dashboard can receive and review genuine ND II submissions.
+•	Preserve legitimate ND I approval records.
+•	Preserve legitimate published results.
+•	Preserve valid progression history.
+•	Preserve legitimate audit records.
+•	Do not delete legitimate courses or programme records.
+Do not blindly reset registration records if they contain legitimate submissions or approvals. Reconcile based on the actual audit trail and record history.
+7. HOD Dashboard Correction
+Ensure the HOD → HOD Registration Approval dashboard only displays registrations that have actually been submitted and are eligible for HOD review.
+•	Newly advanced students with no submitted registrations must not appear as approved registrations.
+•	Pending submissions must appear as pending.
+•	Approved registrations must represent actual HOD approval actions.
+•	Rejected registrations must remain identifiable.
+•	Semester and session filters must correctly isolate registration records.
+•	Bulk approval must only operate on genuinely submitted, eligible pending registrations.
+•	Do not include unsubmitted registrations in bulk approval.
+•	Do not count nonexistent or automatically generated registration records as approved.
+8. Registrar Progression Integrity
+Keep the Registrar's Academic Progression & Graduation Standing workflow intact.
+Advancement should continue to:
+•	Move eligible students to the appropriate next academic level.
+•	Maintain compulsory course clearance and progression rules.
+•	Maintain progression history.
+•	Preserve previous-level academic records.
+•	Preserve previous-level course registration approvals.
+•	Preserve published results.
+•	Maintain existing graduation and extension policies.
+However, advancement must never bypass the new level's student course registration and HOD approval workflow.
+9. Backend Validation and Authorization
+Implement the corrections on the backend, not only in the frontend.
+•	Enforce registration status transitions.
+•	Prevent unsubmitted registrations from being approved.
+•	Prevent unauthorized approval actions.
+•	Prevent duplicate registrations.
+•	Prevent approval of registrations belonging to another department where department authorization applies.
+•	Ensure each semester's registration is independently validated.
+•	Ensure the approval status is based on persisted workflow records.
+•	Prevent advancement logic from setting registration approval statuses.
+10. Audit Trail
+Ensure registration history correctly records genuine actions:
+•	Registration created.
+•	Courses selected.
+•	Registration submitted by student.
+•	HOD review.
+•	HOD approval.
+•	HOD rejection.
+•	Resubmission, where supported.
+Record actual actor, action, timestamp and applicable comment.
+Do not generate false approval-history events during advancement.
+11. Testing
+Test the complete workflow using a representative student:
+1.	Student completes ND I First Semester registration.
+2.	Student submits ND I First Semester registration.
+3.	HOD approves ND I First Semester.
+4.	Student completes ND I Second Semester registration.
+5.	Student submits ND I Second Semester registration.
+6.	HOD approves ND I Second Semester.
+7.	Registrar advances student from ND I to ND II.
+8.	Student opens ND II First Semester registration.
+9.	Verify ND II registration is not falsely approved.
+10.	Student submits ND II First Semester registration.
+11.	Verify HOD receives it as pending.
+12.	HOD reviews and approves ND II First Semester.
+13.	Verify the Student Portal reflects the actual approval.
+14.	Verify ND II Second Semester remains independent and unapproved until submitted and reviewed.
+Also test bulk advancement to ensure it does not bypass this workflow for any student.
+12. Scope
+Fix the student progression-to-course-registration transition and its associated Student Portal and HOD approval workflows.
+Do not reset the database.
+Do not delete legitimate academic records.
+Do not modify published results or genuine ND I approval records.
+Do not bypass the Registrar's progression policies.
+The goal is to ensure that academic advancement moves the student to the new level, while course registration, submission and HOD approval remain genuine, independent and properly enforced workflow steps.
+9. EDOCASTI – Convert the Edit User Role Field into a Dropdown
+Objective
+In the Super Admin → Super Admin Global CRUD → Users section, update the Edit User modal so that the role field is a dropdown (select control) containing the valid roles supported by the portal, rather than a plain text input.
+1. Replace the Role Text Field
+In the existing Edit users Record modal:
+•	Replace the editable plain-text role input with a dropdown/select control.
+•	Label it clearly: Role.
+•	The dropdown must display the user's currently assigned role as the selected option when the modal opens.
+•	Populate the dropdown with the actual valid roles supported by the EDOCASTI system and backend RBAC.
+Include the system's supported roles, such as:
+•	SUPER_ADMIN
+•	INSTITUTION_ADMIN
+•	RECTOR
+•	REGISTRAR
+•	ADMISSIONS_OFFICER
+•	HOD
+•	EXAM_OFFICER
+•	LECTURER
+•	BURSAR
+•	STUDENT
+If additional legitimate roles exist in the application's role definitions, include them rather than omitting them. Do not invent unsupported roles.
+2. Role Selection & Saving
+•	Allow Super Admin to select a different role from the dropdown.
+•	When Save users is clicked, persist the selected role through the existing user-update API/backend.
+•	Ensure the saved role is not reverted when the modal closes, the page refreshes, or the user record is reopened.
+•	Ensure the selected role is correctly saved to the database and reflected in the users table.
+•	Do not merely change the role label in the frontend.
+3. UI/UX
+•	Use a native or existing styled dropdown consistent with the portal's current form design.
+•	Maintain the existing modal layout and responsive behavior.
+•	Ensure the selected role is visually clear.
+•	Keep all other user fields unchanged, including:
+o	Email
+o	Full Name
+o	Phone
+o	Is Active
+o	Is Locked
+o	Created At
+o	Last Login
+•	The Role dropdown should be properly aligned with the other form fields.
+•	Preserve existing Save and Cancel actions.
+4. Security & Role-Based Access Control
+•	Only authorized Super Admin users should be able to modify user roles.
+•	Validate role values on the backend against the official role enum/permissions system.
+•	Do not rely on frontend dropdown restrictions alone.
+•	Handle role changes safely, including permission refresh/re-authentication where required.
+•	Prevent accidental removal or demotion of the last active Super Admin account.
+5. Existing Users Table
+After a successful update:
+•	Refresh or update the corresponding user row immediately.
+•	Show the updated role beside the user's name/email in the table.
+•	Ensure the Act As User functionality continues to work according to existing permissions.
+•	Maintain existing filtering and wildcard-search behavior.
+6. Feedback
+•	Display a success notification when a role update is successfully saved.
+•	Display a clear error notification if the backend rejects the update.
+•	Prevent duplicate submissions while saving.
+•	Close the modal only after a successful save, unless the existing workflow intentionally keeps it open.
+7. Scope & Preservation
+•	Implement this specifically within the existing Super Admin user-editing workflow.
+•	Do not redesign the entire Super Admin dashboard.
+•	Do not alter other user data, academic records, registrations, results, fees, or applications.
+•	Do not reset or reseed the database.
+•	Reuse the existing RBAC logic, API endpoints, validation, and UI components wherever possible.
+Expected Result
+When Super Admin clicks Edit on any user, the Role field is a functional dropdown showing the user's current role. Super Admin can select another valid role, save the record, and see the persisted change immediately in the users table and throughout the portal's permission system.
+10. EDOCASTI BUG FIX – Lecturer Cannot Enter Scores for ND II Courses Unless Assigned an ND I First Semester Course
+Problem Description
+Investigate and fix a bug in the Lecturer Portal → Continuous Assessment & Examination Marks.
+Currently, when a lecturer is assigned to an ND II course but is not assigned to any ND I First Semester course, the lecturer can see the ND II course in the Course dropdown but cannot access its student grade roster or enter scores.
+The screenshot shows:
+•	The lecturer is acting as Engr. Joy Akhere.
+•	An ND II First Semester course is selected in the Course dropdown.
+•	The grade roster shows 0 Students.
+•	The lecturer can see the course in the dropdown but cannot properly access the roster for score entry.
+The suspected issue is that the roster query, student eligibility logic, course assignment lookup, level filtering, semester filtering, or registration lookup is incorrectly dependent on an ND I First Semester course assignment.
+1. Investigate the Root Cause
+Inspect the complete lecturer score-entry workflow, including:
+•	Lecturer course assignments.
+•	Course-to-lecturer mapping.
+•	Course IDs and course codes.
+•	Programme and department associations.
+•	ND I / ND II level handling.
+•	First Semester / Second Semester handling.
+•	Student course registration records.
+•	HOD registration approval status.
+•	Lecturer roster-fetching API/query.
+•	CA and examination score-entry authorization.
+•	Academic session filtering.
+•	Any hardcoded ND I, First Semester, or first-course assumptions.
+Identify the actual root cause before implementing the fix.
+Do not simply hide the 0 Students message or fabricate roster data.
+2. Make Each Lecturer Assignment Independently Functional
+A lecturer must be able to access and enter scores for any course officially assigned to that lecturer, regardless of whether the lecturer has other courses assigned.
+For example:
+•	Lecturer A assigned to ND I First Semester courses → can enter scores for eligible registered students in those courses.
+•	Lecturer B assigned only to ND II First Semester courses → can enter scores for eligible registered students in those courses.
+•	Lecturer C assigned only to ND II Second Semester courses → can enter scores for eligible registered students in those courses.
+•	Lecturer D assigned to ND I and ND II courses across both semesters → can access each assigned course independently.
+An assignment to ND I must never be a prerequisite for accessing ND II courses.
+3. Correct Student Roster Retrieval
+When a lecturer selects a course from the dropdown:
+•	Retrieve students registered for that exact course.
+•	Match the course using the correct database course ID or reliable course identifier.
+•	Respect the selected academic session.
+•	Respect the course's actual academic level and semester.
+•	Retrieve only students whose registration for that course qualifies for score entry according to the existing academic workflow.
+•	Respect the institution's registration approval rules, including HOD approval where required.
+•	Do not use unrelated courses to determine whether students should appear.
+•	Do not assume that ND I students are the only valid students.
+•	Do not assume First Semester is the only valid semester.
+•	Do not infer student eligibility from another course's registration or approval.
+The roster must be independently generated for each selected course.
+4. Fix Lecturer Authorization
+Ensure that the backend score-entry endpoints authorize the lecturer based on the actual lecturer-to-course assignment for the selected course.
+•	A lecturer assigned to the selected course must be authorized to access that course's eligible roster.
+•	A lecturer not assigned to that course must not be able to access or modify its scores.
+•	Do not require assignment to any other course to establish authorization.
+•	Do not rely solely on frontend dropdown visibility.
+•	Preserve existing role-based permissions and impersonation safeguards.
+5. Fix the Course Dropdown and Roster Synchronization
+Ensure the course dropdown and the roster query use consistent assignment data.
+•	Every course assigned to the lecturer should appear.
+•	Selecting any assigned course should trigger the correct roster request.
+•	Changing courses must clear stale roster data and fetch the newly selected course's roster.
+•	Handle loading, empty roster, error, and successful roster states correctly.
+•	Do not display students from the previously selected course.
+•	Do not show 0 students merely because another semester or academic level has no assignments.
+6. Score Entry Must Work Independently
+For a properly assigned course with eligible students:
+•	Allow CA score entry within the configured CA maximum.
+•	Allow examination score entry within the configured examination maximum.
+•	Validate scores against the institution's grading rules.
+•	Save and update scores through the backend.
+•	Preserve existing HOD result approval and Exam Officer moderation/publication workflow.
+•	Prevent unauthorized score changes.
+•	Do not bypass existing result submission or approval requirements.
+7. Test All Academic Levels and Semesters
+Test the corrected implementation using independent lecturer assignments:
+Scenario	Expected Result
+Lecturer assigned only to ND I First Semester	Roster loads and score entry works
+Lecturer assigned only to ND I Second Semester	Roster loads and score entry works
+Lecturer assigned only to ND II First Semester	Roster loads and score entry works
+Lecturer assigned only to ND II Second Semester	Roster loads and score entry works
+Lecturer assigned to ND II but not ND I	ND II works independently
+Lecturer assigned to Second Semester but not First Semester	Second Semester works independently
+Lecturer assigned to multiple levels and semesters	Each course loads its own correct roster
+Lecturer not assigned to selected course	Access denied by backend
+Assigned course has no eligible registrations	Correct empty-roster message displayed
+8. Existing Data & Regression Protection
+•	Do not reset the database.
+•	Do not recreate lecturer assignments unnecessarily.
+•	Do not modify students' registrations or HOD approvals to artificially fix the problem.
+•	Do not modify published results.
+•	Preserve existing course assignments and result records.
+•	Fix the underlying logic in the relevant API, query, authorization, or mapping layer.
+•	Ensure the fix works for all lecturers and programmes, not only the lecturer in the screenshot.
+Expected Outcome
+A lecturer assigned exclusively to an ND II course must be able to select that course, load the correct eligible student roster, enter CA and examination scores, and submit scores through the normal approval workflow without needing any ND I course assignment whatsoever.
+Fundamental rule: Lecturer access to a course's roster and scores must be determined by that specific course assignment and its eligible registrations, not by the lecturer's assignment to unrelated courses.
+11. EDOCASTI – Organize Student Academic Results by Level (ND I / ND II) and Semester
+Objective
+Improve the Student Portal → My Academic Results & Course Movement page so academic results are clearly categorized by academic level and semester.
+Currently, results are grouped by semester, but ND I and ND II courses are mixed together under the same semester. This makes the academic history difficult to navigate and understand.
+Implement a structured academic results view organized by:
+1.	Academic Level – ND I and ND II.
+2.	Semester within each level – First Semester and Second Semester.
+1. New Results Organization
+Organize academic results using this hierarchy:
+•	ND I
+o	First Semester
+o	Second Semester
+•	ND II
+o	First Semester
+o	Second Semester
+Each level should have its own clearly separated section, with semester subsections within that level.
+Example:
+ND I – 2025/2026 Session
+•	First Semester
+•	Second Semester
+ND II – 2025/2026 Session
+•	First Semester
+•	Second Semester
+Do not mix ND I and ND II courses in the same semester section.
+2. Academic Level Selector
+Add a clearly visible Academic Level selector to the My Academic Results & Course Movement page:
+•	ND I
+•	ND II
+The selected level should control which courses, results, GPA, credits and semester sections are displayed.
+If the student has academic records across multiple levels, allow switching between levels without losing the session or semester context unnecessarily.
+If useful within the existing design, support an All Levels view as an overview, but the primary display must be properly grouped by level.
+3. Semester Organization Within Each Level
+Within each selected level, organize the results into:
+•	First Semester
+•	Second Semester
+Each semester should display its own:
+•	Academic Session
+•	Semester GPA
+•	Total credit units earned
+•	Course result table
+•	Print Semester Slip action
+Ensure First Semester and Second Semester GPA calculations are independent and based only on the applicable courses for that level, semester and session.
+4. Course Result Table
+For each level and semester, retain the existing result table structure:
+•	Course Code
+•	Course Title
+•	Course Movement (Lecturer → HOD → Exam Officer)
+•	CA
+•	Exam
+•	Total
+•	Grade
+•	Grade Point
+Preserve the result publication rules.
+Numeric marks, grades, grade points and publication details must remain governed by the existing approved and published result workflow.
+5. Session Filtering
+Preserve the existing Session selector.
+Results must be filtered correctly using the combination of:
+•	Academic Level
+•	Academic Session
+•	Semester
+Ensure that selecting a session does not cause ND I courses to appear inside ND II or vice versa.
+Support historical academic sessions where available.
+6. Search and Grade Filters
+Preserve the existing wildcard search and grade filtering functionality.
+Ensure searches and grade filters operate within the selected level/session/semester context or within the All Levels view if that view is supported.
+7. GPA and Credit Calculation
+Calculate GPA independently for each academic level, semester and session.
+•	ND I First Semester GPA must only use ND I First Semester records.
+•	ND I Second Semester GPA must only use ND I Second Semester records.
+•	ND II First Semester GPA must only use ND II First Semester records.
+•	ND II Second Semester GPA must only use ND II Second Semester records.
+Credit units must also be calculated from the actual courses belonging to the respective grouping.
+Do not allow ND I course results to affect ND II semester GPA, and do not allow one semester's results to affect another semester's GPA.
+If a semester has no published results, show an appropriate empty or pending state rather than inventing a GPA.
+8. Printing Semester Slips
+Each semester section must have an independent Print Semester Slip button.
+The printed slip should clearly identify:
+•	Student Full Name
+•	Matriculation Number
+•	Programme
+•	Department
+•	Academic Level
+•	Academic Session
+•	Semester
+•	Courses
+•	Scores
+•	Grades
+•	Grade Points
+•	Semester GPA
+•	Credits
+Ensure printing ND II First Semester does not accidentally include ND I First Semester courses or Second Semester courses.
+9. Data Mapping & Backend Requirements
+Use the actual stored course and academic record data.
+Determine academic level and semester from reliable course/registration/result fields and relationships.
+Do not classify courses using fragile text-prefix assumptions such as course names beginning with ND I or ND II.
+Use authoritative database fields, course IDs, programme relationships, level fields and semester fields wherever available.
+If the current database or API does not expose the required fields reliably, fix the underlying data mapping/API rather than relying on frontend text parsing.
+10. UI/UX
+Make the page clean and intuitive.
+Suggested layout:
+Academic Level: [ND I ▼]
+Session: [2025/2026 ▼]
+________________________________________
+ND I – First Semester
+Semester GPA | Credit Units
+[Print First Semester Slip]
+Course Result Table
+________________________________________
+ND I – Second Semester
+Semester GPA | Credit Units
+[Print Second Semester Slip]
+Course Result Table
+When ND II is selected, the equivalent ND II semester sections should be displayed.
+Use the existing portal styling and responsive design.
+11. Preserve Existing Functionality
+•	Preserve the existing Course Movement tracking.
+•	Preserve Lecturer, HOD and Exam Officer workflow visibility.
+•	Preserve publication restrictions.
+•	Preserve session selection.
+•	Preserve search and grade filters.
+•	Preserve printing functionality, updating it to respect the new grouping.
+•	Do not reset the database.
+•	Do not modify existing published scores or grades.
+•	Do not fabricate academic records.
+•	Do not change the result approval or moderation workflow.
+Expected Outcome
+The Student Portal's My Academic Results & Course Movement page should clearly organize academic history by academic level and semester:
+ND I → First Semester / Second Semester
+ND II → First Semester / Second Semester
+Every course, GPA, credit total, course movement and printed semester slip must belong to the correct level, semester and academic session.
+The student should be able to easily distinguish their ND I academic record from their ND II academic record.
+12. EDOCASTI UI FIX – Progression Validation Message Hidden Behind Portal Footer
+Problem
+In Registrar → Academic Progression & Graduation Standing, when the Registrar attempts to advance a student who still has outstanding compulsory courses, the validation/error message is displayed but is partially hidden behind the portal footer.
+Example:
+•	Student: TEST APPLICANT
+•	Matriculation Number: EDOCASTI/ND/2025/0101
+•	Current Stage: ND II
+•	Compulsory ND I & ND II courses passed: 11/12
+•	Outstanding compulsory courses: 1
+When advancement is attempted without meeting the required compulsory course clearance, the system displays a validation message, but the message is obscured by the footer or bottom page layout.
+1. Fix Validation Message Visibility
+Investigate the positioning and rendering of validation messages in the Registrar Academic Progression module.
+Ensure that progression validation/error messages are always fully visible and are not obscured by:
+•	Fixed portal footer
+•	Sticky footer
+•	Sticky navigation elements
+•	Modal overflow
+•	Bottom page containers
+•	Z-index conflicts
+2. Display Errors Inside the Advancement Modal
+Where advancement is performed through the Advance Student modal, display progression validation errors inside the modal itself, preferably:
+•	Directly above the action buttons, or
+•	In a dedicated validation message area near the top of the modal.
+The error message must remain visible without the user having to scroll to the bottom of the entire portal page.
+For example, when a student has an outstanding compulsory course, display a clearly styled warning:
+Advancement blocked
+This student has outstanding compulsory courses and does not yet meet the required progression clearance criteria.
+The student has passed 11 of 12 compulsory ND I and ND II courses. Advancement cannot proceed until the applicable progression requirements are satisfied.
+Use the actual backend validation response and actual student clearance data. Do not hardcode this example message or student count.
+3. Proper Error Styling
+Use a visually clear validation state:
+•	Warning/error background
+•	Appropriate icon
+•	Readable text contrast
+•	Responsive text wrapping
+•	Adequate padding and spacing
+•	Proper border or visual separation
+Ensure the message is not clipped or truncated.
+4. Modal Layout & Scrolling
+Review the Advance Student modal layout:
+•	Ensure the modal is constrained to the visible viewport height.
+•	Allow the modal body to scroll independently if its content exceeds available space.
+•	Keep important validation messages visible.
+•	Keep the Cancel and Confirm Advance actions accessible.
+•	Ensure modal content does not extend underneath the fixed portal footer.
+•	Account for the portal header and other fixed elements when calculating modal placement.
+•	Avoid unnecessary page-level scrolling when the modal is active.
+5. Footer & Z-Index Correction
+Investigate whether the portal footer or other fixed elements are incorrectly layered above the modal or notification components.
+•	Correct the modal stacking context and z-index.
+•	Ensure the footer cannot obscure modal content.
+•	Avoid arbitrary excessive z-index values that create other stacking problems.
+•	Fix the underlying layout or stacking issue rather than adding random offsets.
+6. Backend Validation Must Remain Intact
+This is a UI visibility fix, not a progression-rule modification.
+•	Preserve compulsory course clearance requirements.
+•	Preserve ND I and ND II progression rules.
+•	Preserve outstanding-course checks.
+•	Preserve graduation eligibility logic.
+•	Preserve the 3-year extension policy.
+•	Preserve automatic Third Class graduation rules.
+•	Preserve individual and bulk advancement safeguards.
+•	Do not bypass or weaken backend validation.
+•	Do not automatically advance students who fail eligibility checks.
+7. Scope
+Implement the fix within the existing Registrar → Academic Progression & Graduation Standing workflow.
+Do not:
+•	Reset the database.
+•	Change academic progression policies.
+•	Alter student academic records.
+•	Remove validation checks.
+•	Modify unrelated portal pages.
+Expected Result
+When the Registrar attempts to advance a student who still has outstanding compulsory courses, the system displays a fully visible, clearly readable validation message inside the advancement modal or an appropriate notification layer.
+The error must never be hidden behind the portal footer, clipped by the modal, or pushed outside the visible screen area.
+13. EDOCASTI – Add Progression Status Feedback & Outstanding Requirements to My Academic Journey
+Objective
+Enhance Student Portal → Academic Journey → My Academic Journey so that students can clearly understand their current academic progression status, what they have completed, what remains outstanding, and why they may not yet be eligible for further advancement or graduation.
+Currently, the page displays progression history, such as ND I → ND II and the Registrar's advancement decision, but it does not adequately communicate the student's current eligibility, outstanding compulsory courses, or next progression/graduation requirements.
+1. Add a Current Progression Assessment Panel
+At the top of the My Academic Journey page, above the progression history timeline, add a clearly visible Current Progression Assessment panel.
+The panel must dynamically show the student's:
+•	Current academic level/stage.
+•	Academic status (ACTIVE, EXTENSION, GRADUATED, etc.).
+•	Progression eligibility.
+•	Graduation eligibility.
+•	Compulsory courses passed.
+•	Compulsory courses outstanding.
+•	Requirements remaining before the next progression milestone.
+Use actual student records and the authoritative backend progression/clearance logic.
+2. Display Outstanding Compulsory Courses
+If the student has outstanding compulsory courses, clearly display:
+•	Number of outstanding compulsory courses.
+•	Course code.
+•	Course title.
+•	Academic level.
+•	Semester.
+•	Current clearance/result status.
+•	Reason the course is outstanding, based on the actual record.
+For example, if a student has passed 11 out of 12 compulsory ND I and ND II courses, display:
+Compulsory Course Clearance: 11/12 Passed
+Outstanding Requirement: 1 Compulsory Course
+List the actual outstanding course using the real course records. Do not fabricate the course name, grade or result.
+If a result is awaiting publication, approval, correction or another workflow action, distinguish that status appropriately instead of falsely describing the course as failed.
+3. Explain Why Progression or Graduation Is Blocked
+Provide clear, student-friendly feedback when the student cannot progress to the next milestone.
+Examples of feedback states:
+•	Progression Requirements Not Yet Met – one or more compulsory academic requirements remain outstanding.
+•	Awaiting Result Publication – an applicable course result has not yet been finalized and published.
+•	Eligible for Next Stage – all applicable requirements for the next progression milestone have been satisfied.
+•	Eligible for Graduation Review – the student meets the applicable academic requirements and is ready for the authorized graduation review.
+•	Graduation Requirements Not Yet Met – one or more academic or institutional requirements remain outstanding.
+These messages must be driven by the actual backend progression assessment, not hardcoded text or GPA assumptions.
+4. Add a Requirements Checklist
+Display a structured checklist of progression/graduation requirements relevant to the student's current stage.
+For example:
+•	ND I compulsory courses – completed or outstanding.
+•	ND II compulsory courses – completed or outstanding.
+•	Required published results – completed or pending.
+•	Academic progression requirements – completed or pending.
+•	Extension requirements, where applicable.
+•	Graduation eligibility – eligible or not yet eligible.
+Each requirement should have an appropriate status indicator:
+•	Completed.
+•	Pending.
+•	Outstanding.
+•	Awaiting verification.
+•	Not applicable.
+Only display requirements applicable to that student's programme and progression rules.
+5. Progression Timeline Enhancement
+Preserve the existing progression history timeline, but enhance it to communicate the student's academic journey more clearly.
+Display:
+•	Previous academic stage.
+•	New academic stage.
+•	Progression decision.
+•	Academic session.
+•	Decision date.
+•	Registrar/officer responsible.
+•	Decision notes where available.
+•	Status of the current stage.
+The existing record, such as:
+ND I → ND II
+PROMOTED_TO_ND_II
+2026/2027 · 29 Nov 2026
+Decided by: Barr. Itohan Edokpayi (REGISTRAR)
+should remain visible and accurate.
+Do not rewrite historical progression records.
+6. Student Guidance & Next Steps
+Where requirements remain outstanding, provide meaningful guidance explaining what the student should do next.
+Examples:
+•	Complete or resolve the outstanding compulsory course requirement.
+•	Await publication of an outstanding result.
+•	Contact the department for academic clarification where applicable.
+•	Contact the Registrar for progression policy clarification where applicable.
+Only provide guidance relevant to the actual outstanding requirement.
+Do not create fake actions, fake contact details, or misleading assurances.
+7. Dynamic Status Updates
+The progression assessment must update when relevant academic records change, including:
+•	Published results.
+•	Approved result corrections.
+•	Course clearance changes.
+•	Authorized progression decisions.
+•	Academic status changes.
+•	Graduation assessment updates.
+Students should not need to rely on an outdated cached progression assessment.
+The backend should remain the authoritative source of eligibility.
+8. Security & Data Integrity
+•	Students must only see their own academic progression and requirements.
+•	Do not allow students to modify progression status or clearance.
+•	Eligibility calculations must come from the backend progression rules.
+•	Preserve existing Registrar authorization and progression decision workflow.
+•	Do not fabricate progression milestones.
+•	Do not automatically mark students as eligible or graduated through frontend logic.
+•	Preserve the 3-year extension and applicable graduation policy.
+9. UI/UX
+Use the existing EDOCASTI Student Portal design.
+Suggested page structure:
+My Academic Journey
+Current Stage: ND II
+________________________________________
+Current Progression Assessment
+[Current academic status]
+[Progression eligibility]
+[Graduation eligibility]
+[Compulsory course clearance summary]
+________________________________________
+Outstanding Requirements
+[List of outstanding requirements, if any]
+________________________________________
+Requirements Checklist
+[Requirement statuses]
+________________________________________
+Progression History
+[Existing academic progression timeline]
+Ensure the panel is responsive, readable, and accessible.
+10. Scope & Preservation
+Implement this enhancement within the existing Student Portal → Academic Journey page.
+•	Do not reset the database.
+•	Do not alter published grades or scores.
+•	Do not rewrite historical progression records.
+•	Do not modify Registrar progression rules.
+•	Do not bypass compulsory course clearance.
+•	Preserve existing progression history.
+•	Reuse existing backend eligibility, course clearance and progression services wherever possible.
+Expected Result
+The student should be able to open My Academic Journey and immediately understand:
+1.	Their current academic stage.
+2.	Their progression status.
+3.	Whether they are eligible for the next stage or graduation review.
+4.	Which compulsory courses or requirements remain outstanding.
+5.	Why advancement or graduation is currently blocked.
+6.	What they need to do next.
+7.	Their full, accurate historical progression timeline.
+The Academic Journey page should function as a meaningful academic progression feedback page, not just a historical timeline of Registrar decisions.
+14. EDOCASTI – Super Admin Override for Editing Published Student Results
+Objective
+Implement a privileged result-editing capability that allows SUPER_ADMIN to edit student CA scores, examination scores and other permitted result fields even when the results have already passed HOD approval, Exam Officer moderation and publication.
+Currently, published results are protected by the normal academic workflow. Super Admin should have an authorized administrative override to correct published result records without compromising academic data integrity, student GPA calculations or the result audit history.
+1. Super Admin Result Editing Access
+Allow users with the SUPER_ADMIN role to edit individual student results across the portal, including results with statuses such as:
+•	Submitted.
+•	HOD Approved.
+•	Moderated.
+•	Published.
+Super Admin should not be restricted by the normal lecturer score-entry or published-result locking rules.
+This override must apply only to authenticated SUPER_ADMIN users and must be enforced by the backend.
+2. Where the Editing Functionality Should Be Available
+Integrate the ability to edit scores into the existing Super Admin management interface, preferably through the Super Admin Global CRUD → Results section and/or the appropriate result-detail view.
+For each result record, provide a clear Edit Result action.
+Display relevant result information before editing:
+•	Student name.
+•	Matriculation number.
+•	Programme.
+•	Department.
+•	Academic level.
+•	Academic session.
+•	Semester.
+•	Course code.
+•	Course title.
+•	CA score.
+•	Examination score.
+•	Total score.
+•	Grade.
+•	Grade point.
+•	Publication status.
+Do not expose unrelated student data.
+3. Editable Score Fields
+Allow Super Admin to edit the appropriate score fields, including:
+•	Continuous Assessment (CA).
+•	Examination Score.
+The system should automatically recalculate, using the institution's existing grading rules:
+•	Total score.
+•	Grade.
+•	Grade point.
+•	Any applicable result classifications.
+Do not allow manually entered totals, grades or grade points to override the official grading calculation unless the institution's existing policy explicitly supports such fields.
+Validate score ranges against the course assessment configuration, such as CA maximum and examination maximum.
+4. Published Result Override
+When editing an already published result:
+•	Clearly indicate that the result is already published.
+•	Display a warning before the Super Admin proceeds.
+•	Require confirmation before saving the correction.
+•	Require a mandatory administrative reason/comment explaining the score modification.
+•	Do not silently overwrite the published result.
+Suggested warning:
+Editing a Published Result
+This result has already been approved, moderated and published. Changing it may affect the student's academic record, GPA, credit calculations and printed result slips.
+Your modification will be recorded in the administrative audit trail.
+Require the Super Admin to enter a reason for the change before proceeding.
+5. Audit Trail & Historical Record Preservation
+Every administrative score modification must be recorded in an audit trail.
+Record:
+•	Student identifier.
+•	Matriculation number.
+•	Course/result identifier.
+•	Academic session.
+•	Semester.
+•	Academic level.
+•	Previous CA score.
+•	New CA score.
+•	Previous examination score.
+•	New examination score.
+•	Previous total.
+•	New total.
+•	Previous grade.
+•	New grade.
+•	Previous grade point.
+•	New grade point.
+•	Modification reason.
+•	Super Admin user ID.
+•	Super Admin identity.
+•	Date and time of modification.
+•	Result publication status at the time of modification.
+Preserve the original result values and modification history.
+Do not permanently erase the previous published result values from the audit history.
+6. Recalculation & Academic Record Synchronization
+After the score modification is successfully saved:
+•	Recalculate the total score.
+•	Recalculate the grade.
+•	Recalculate the grade point.
+•	Recalculate applicable semester GPA.
+•	Recalculate applicable cumulative GPA.
+•	Recalculate earned credit calculations where relevant.
+•	Update the student's academic results view.
+•	Update applicable result summaries.
+•	Update printed result slips generated from the current authoritative records.
+•	Ensure any relevant academic progression or graduation eligibility assessment is refreshed where affected.
+The recalculation must use the official backend grading and academic calculation logic.
+Do not rely on frontend-only calculations.
+7. Result Workflow Integrity
+A Super Admin override should not silently pretend that the original Lecturer → HOD → Exam Officer workflow occurred again.
+When a published result is edited:
+•	Preserve the original approval and publication history.
+•	Record the administrative correction as a distinct event.
+•	Keep the result's workflow history traceable.
+•	If institutional policy requires the corrected result to undergo re-review, support that policy through an explicit correction/re-review status.
+•	If the system allows the correction to remain published immediately, clearly record that the change was a Super Admin override.
+•	Never falsely record a new HOD approval or Exam Officer moderation action that did not occur.
+8. Security & Backend Validation
+•	Only SUPER_ADMIN users can perform this override.
+•	Validate authorization on the backend for every modification request.
+•	Do not rely on hidden buttons or frontend role checks alone.
+•	Validate score ranges on the backend.
+•	Require a modification reason.
+•	Protect against concurrent updates and stale data.
+•	Use transactional updates where applicable.
+•	Prevent accidental duplicate updates.
+•	Log rejected and unauthorized modification attempts where supported.
+•	Do not allow a normal Lecturer, HOD, Exam Officer or Student to use this override endpoint.
+9. UI/UX
+Use the existing EDOCASTI portal styling.
+•	Add a clearly identifiable Edit Result button.
+•	Display a confirmation modal for published records.
+•	Provide editable score inputs.
+•	Display current score values.
+•	Show the calculated total, grade and grade point preview using official rules.
+•	Require an administrative correction reason.
+•	Disable Save while processing.
+•	Display clear success or failure feedback.
+•	Refresh the result record and relevant summaries after successful saving.
+•	Make the modal responsive.
+10. Scope & Preservation
+•	Do not reset the database.
+•	Do not delete result records.
+•	Do not modify unrelated student records.
+•	Preserve existing published results unless explicitly edited by Super Admin.
+•	Preserve normal lecturer, HOD and Exam Officer result workflows.
+•	Preserve the institution's grading rules.
+•	Preserve historical academic records and audit trails.
+•	Reuse existing result services and APIs wherever possible.
+Expected Result
+SUPER_ADMIN can open a result at any workflow stage, including an already published result, edit CA and examination scores, provide a mandatory correction reason, save the correction and have all applicable result calculations and student academic summaries updated correctly.
+Every correction must remain traceable, including the previous score values, new score values, the administrative reason and the Super Admin responsible for the change.
+This must be a Super Admin-only administrative override, not a removal of published-result protections for other roles.
+

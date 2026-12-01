@@ -1,0 +1,151 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --color-primary-green: #075b43;
+    --color-primary-green-dark: #064735;
+    --color-primary-green-soft: #eaf5ef;
+    --color-primary-gold: #c99a32;
+    --color-page: #f6f8f6;
+    --color-ink: #17251f;
+    --color-muted: #64736b;
+    --radius-panel: 1.25rem;
+    --shadow-panel: 0 12px 32px -22px rgb(15 55 39 / 28%);
+  }
+
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 6rem;
+  }
+
+  body {
+    min-width: 320px;
+    letter-spacing: -0.01em;
+  }
+
+  button, input, select, textarea {
+    font: inherit;
+  }
+
+  button:focus-visible, a:focus-visible, input:focus-visible,
+  select:focus-visible, textarea:focus-visible {
+    outline: 3px solid rgb(201 154 50 / 70%);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: #d9eee2;
+    color: #064735;
+  }
+
+  body {
+    @apply bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased font-sans transition-colors duration-200 selection:bg-amber-400 selection:text-slate-950;
+  }
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #065f46;
+  border-radius: 9999px;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #047857;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #d97706;
+}
+
+/* Dedicated visible scrollbar for the emerald management sidebar */
+.sidebar-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.55) rgba(0, 0, 0, 0.18);
+}
+
+.sidebar-scrollbar::-webkit-scrollbar {
+  width: 8px;
+}
+
+.sidebar-scrollbar::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.18);
+  border-radius: 9999px;
+  margin-block: 6px;
+}
+
+.sidebar-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.55);
+  border-radius: 9999px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+}
+
+.sidebar-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #fbbf24;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  body {
+    background: white !important;
+    color: black !important;
+  }
+}
+
+
+@layer components {
+  .portal-section {
+    width: min(100% - 2rem, 80rem);
+    margin-inline: auto;
+  }
+
+  .portal-section-heading {
+    color: #17251f;
+    font-weight: 800;
+    letter-spacing: -0.035em;
+    line-height: 1.15;
+  }
+
+  .portal-eyebrow {
+    color: #08734f;
+    font-size: .7rem;
+    font-weight: 800;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+  }
+
+  .portal-panel {
+    border: 1px solid #e1e9e3;
+    border-radius: 1.125rem;
+    background: #fff;
+    box-shadow: 0 12px 32px -22px rgb(15 55 39 / 28%);
+  }
+
+  .portal-muted {
+    color: #64736b;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
