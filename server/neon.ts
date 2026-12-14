@@ -21,6 +21,26 @@ let pgPool: PgPoolLike | null = null;
 let pgPoolOverride: PgPoolLike | null = null;
 let postgresDisabled = false;
 
+function isExplicitLocalIntegrationTest(): boolean {
+  if (
+    process.env.NODE_ENV !== 'test' ||
+    process.env.EDOCASTI_TEST_ALLOW_INSECURE_LOCAL_PG !== 'true' ||
+    (process.env.EDOCASTI_EXPECTED_DATABASE_NAME || '').trim() !== 'edocasti_test'
+  ) {
+    return false;
+  }
+
+  try {
+    const parsed = new URL(DATABASE_URL);
+    return (
+      ['localhost', '127.0.0.1', '::1'].includes(parsed.hostname) &&
+      parsed.pathname === '/edocasti_test'
+    );
+  } catch {
+    return false;
+  }
+}
+
 if (DATABASE_URL) {
   try {
     const pool = new Pool({
@@ -28,7 +48,11 @@ if (DATABASE_URL) {
       max: 5,
       connectionTimeoutMillis: 15000,
       idleTimeoutMillis: 30000,
-      ssl: { rejectUnauthorized: true },
+      // Plaintext is permitted only for the explicitly named local CI test database.
+      // All other PostgreSQL connections retain certificate-verified TLS.
+      ssl: isExplicitLocalIntegrationTest()
+        ? false
+        : { rejectUnauthorized: true },
     });
 
     pool.on('error', (err) => {
