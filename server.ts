@@ -139,15 +139,28 @@ async function startServer() {
     next();
   });
   app.get('/api/health', async (_req: Request, res: Response) => {
-    const pgConnected = process.env.EDOCASTI_READ_ONLY_DATA === 'true'
+    const postgresStateEnabled = process.env.EDOCASTI_USE_POSTGRES_STATE === 'true';
+    const readOnlyInspection = process.env.EDOCASTI_READ_ONLY_DATA === 'true';
+    const pgConnected = readOnlyInspection
       ? false
       : await testPostgresConnection();
-    const ready = IS_PRODUCTION
-      ? pgConnected && process.env.EDOCASTI_USE_POSTGRES_STATE === 'true'
-      : true;
+    const persistentStateReady = db.isPersistentStoreReady();
+    const ready = postgresStateEnabled
+      ? pgConnected && persistentStateReady
+      : !IS_PRODUCTION;
+
+    const databaseStatus = readOnlyInspection
+      ? 'READ_ONLY_INSPECTION'
+      : pgConnected
+        ? 'POSTGRES_CONNECTED'
+        : postgresStateEnabled
+          ? 'POSTGRES_UNAVAILABLE'
+          : 'LOCAL_JSON_FILE';
+
     res.status(ready ? 200 : 503).json({
       status: ready ? 'UP' : 'NOT_READY',
-      database: pgConnected ? 'POSTGRES_CONNECTED' : (IS_PRODUCTION ? 'UNAVAILABLE' : 'LOCAL_JSON_FILE'),
+      database: databaseStatus,
+      persistentStateReady,
       service: 'EDOCASTI College Portal API',
       timestamp: utcNowIso(),
     });
