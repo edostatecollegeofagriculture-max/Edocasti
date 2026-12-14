@@ -19,7 +19,39 @@ function extractFunction(source, name, file) {
   assert.ok(match, `Function ${name} not found in ${file}`);
 
   const start = match.index;
-  const openBrace = source.indexOf('{', match.index);
+  // Find the parameter-list closing paren by paren-counting from the `(`
+  const openParen = source.indexOf('(', start);
+  let parenDepth = 0;
+  let afterParen = -1;
+  for (let i = openParen; i < source.length; i++) {
+    if (source[i] === '(') parenDepth++;
+    else if (source[i] === ')') {
+      parenDepth--;
+      if (parenDepth === 0) { afterParen = i + 1; break; }
+    }
+  }
+  assert.ok(afterParen > 0, `Param list not closed: ${name}`);
+  // Find the body-opening brace; skip a return-type `{ ... }` if present
+  let openBrace = -1;
+  for (let i = afterParen; i < source.length; i++) {
+    if (source[i] !== '{') continue;
+    // If the nearest non-space before `{` is `:`, it's a return-type brace
+    let j = i - 1;
+    while (j >= 0 && /\s/.test(source[j])) j--;
+    if (source[j] === ':') {
+      // Skip this return-type object literal
+      let d = 1; i++;
+      while (i < source.length && d > 0) {
+        if (source[i] === '{') d++;
+        else if (source[i] === '}') d--;
+        i++;
+      }
+      i--; // let the for-loop ++ advance correctly
+      continue;
+    }
+    openBrace = i;
+    break;
+  }
   assert.ok(openBrace >= 0, `Function body not found: ${name}`);
 
   let depth = 0;
