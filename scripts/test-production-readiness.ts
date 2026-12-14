@@ -44,4 +44,17 @@ assert.throws(
   () => validateProductionEnvironment({ ...valid, JWT_SECRET: 'short' }),
   /at least 32/
 );
+
+assert.throws(
+  () => validateProductionEnvironment({ ...valid, EDOCASTI_USE_POSTGRES_STATE: 'false' }),
+  /EDOCASTI_USE_POSTGRES_STATE must be true/
+);
+assert.throws(
+  () => validateProductionEnvironment({ ...valid, EDOCASTI_READ_ONLY_DATA: 'true' }),
+  /inspection-only mode/
+);
+assert.throws(
+  () => validateProductionEnvironment({ ...valid, DATABASE_URL: '' }),
+  /DATABASE_URL is required/
+);
 console.log('RESULT: production readiness configuration tests passed');
