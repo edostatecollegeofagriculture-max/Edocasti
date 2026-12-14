@@ -12,7 +12,7 @@ import { runPendingMigrations } from './server/services/migrations'; /* SERVER_M
 import { validateProductionEnvironment } from './server/productionReadiness';
 
 const PORT = Number(process.env.PORT) || 3000;
-const HOST = '127.0.0.1';
+const HOST = process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1';
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
 async function startServer() {
