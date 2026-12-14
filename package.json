@@ -24,7 +24,8 @@
     "test:role-access": "tsx scripts/test-role-access.ts",
     "test:result-approval-authorization": "tsx scripts/test-result-approval-authorization.ts",
     "test:demo-data-authorization": "tsx scripts/test-demo-data-authorization.ts",
-    "test:document-fee-catalog": "tsx scripts/test-document-fee-catalog.ts",\n    "test:production-readiness": "tsx scripts/test-production-readiness.ts"
+    "test:document-fee-catalog": "tsx scripts/test-document-fee-catalog.ts",
+    "test:production-readiness": "tsx scripts/test-production-readiness.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
