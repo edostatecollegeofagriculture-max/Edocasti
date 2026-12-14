@@ -5,10 +5,11 @@ import { db } from './db';
 
 function getJwtSecret(): string {
   const secret = process.env.JWT_SECRET || '';
-  if (secret && secret.length >= 32) {
-    return secret;
+  if (secret && secret.length >= 32) return secret;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('[EDOCASTI] JWT_SECRET must be configured with at least 32 characters in production.');
   }
-  console.log('[EDOCASTI] JWT_SECRET not set — using ephemeral process secret.');
+  console.warn('[EDOCASTI] JWT_SECRET not set — using an ephemeral development-only process secret.');
   return crypto.randomBytes(32).toString('hex');
 }
 
