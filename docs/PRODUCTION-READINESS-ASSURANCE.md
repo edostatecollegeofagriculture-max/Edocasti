@@ -78,3 +78,19 @@ Run the full existing test suite as well. These commands do not require a produc
 ## Release gates
 
 Do not enable startup migrations or deploy to production until the approved database name, backup/restore evidence, migration sign-off, environment values, security test report, UAT sign-off, and rollback owner/runbook are recorded. The pull request is intentionally a draft for local verification and review.
+
+
+## B2 persistence architecture review — 2026-12-14
+
+GitHub code review of the PostgreSQL durable-state path identified and addressed these startup/readiness safeguards:
+
+- Startup no longer writes automatic reconciliation changes to the durable PostgreSQL state row. If reconciliation would alter loaded state, initialization fails closed and requires a separately reviewed maintenance operation.
+- PostgreSQL TLS certificate verification is enabled with `rejectUnauthorized: true`.
+- The health endpoint now reports PostgreSQL-backed service readiness only when the database connection is available and the persistent store has completed initialization. Read-only inspection is reported distinctly.
+- The application exposes persistent-store readiness for health reporting.
+
+Evidence boundary:
+- These are code-level safeguards, not proof of persistence across process restart.
+- No application was started and no Neon application tables were queried or changed for this review.
+- Restart/read-back, interruption recovery, and multi-instance concurrency tests remain pending and must use a disposable database.
+- A reconciliation-required startup now intentionally stops; operators must not bypass this by editing durable state manually.
