@@ -1,7 +1,8 @@
 import dotenv from 'dotenv';
 import pg from 'pg';
 
-dotenv.config({ override: true });
+// Respect platform-injected environment variables (Render/CI); .env only fills gaps.
+dotenv.config({ override: false });
 
 const { Pool } = pg;
 const DATABASE_URL = (process.env.DATABASE_URL || '').trim();
