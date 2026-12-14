@@ -45,7 +45,7 @@ async function startServer() {
     const origin = req.headers.origin;
     if (!allowedOrigins && !IS_PRODUCTION) {
       res.setHeader('Access-Control-Allow-Origin', origin || '*');
-    } else if (origin && allowedOrigins.includes(origin)) {
+    } else if (origin && allowedOrigins && allowedOrigins.includes(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
     }
