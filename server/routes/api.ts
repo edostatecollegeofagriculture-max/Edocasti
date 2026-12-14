@@ -6584,7 +6584,7 @@ apiRouter.post(
     }
 
     const catalogResolution = await resolveDocumentCatalogFeeSafe(docType);
-    if (!catalogResolution.ok) {
+    if (catalogResolution.ok === false) {
       db.logAudit({
         userId: actor.id,
         userEmail: actor.email,
