@@ -255,27 +255,9 @@ await client.query(
         const reconciled = this.reconcileLoadedState(this.state);
 
         if (reconciled) {
-          const updated = await client.query(
-            `UPDATE ecasti_application_state
-                SET state = $1::jsonb,
-                    revision = revision + 1,
-                    updated_at = NOW()
-              WHERE singleton_id = 1
-                AND revision = $2
-              RETURNING revision`,
-            [JSON.stringify(this.state), this.postgresRevision]
+          throw new Error(
+            '[EDOCASTI] Persistent state requires reconciliation. Startup will not modify durable records. Review and apply a separately approved maintenance operation before restarting.'
           );
-
-          if (updated.rowCount !== 1 || updated.rows.length !== 1) {
-            throw new Error('[EDOCASTI] Persistent state revision changed during initialization.');
-          }
-
-          const nextRevision = Number(updated.rows[0].revision);
-          if (!Number.isSafeInteger(nextRevision) || nextRevision !== revision + 1) {
-            throw new Error('[EDOCASTI] Persistent state revision verification failed.');
-          }
-
-          this.postgresRevision = nextRevision;
         }
 
         console.log('[EDOCASTI] Loaded durable application state from PostgreSQL.');
@@ -553,6 +535,10 @@ await client.query(
     const seed = this.generateSeedData();
     this.saveState(seed);
     return seed;
+  }
+
+  public isPersistentStoreReady(): boolean {
+    return !this.usePostgresState || this.postgresStateReady;
   }
 
   public getState(): Record<string, any> {
