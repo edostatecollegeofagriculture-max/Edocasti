@@ -1,0 +1,269 @@
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import pg from 'pg';
+
+const { Pool } = pg;
+const DATABASE_NAME = 'edocasti_test';
+const databaseUrl = (process.env.DATABASE_URL || '').trim();
+
+function assertDisposableDatabaseUrl(value: string): URL {
+  assert.ok(value, 'DATABASE_URL is required for the isolated PostgreSQL integration test.');
+
+  const parsed = new URL(value);
+  assert.ok(
+    ['localhost', '127.0.0.1', '::1'].includes(parsed.hostname),
+    'Refusing to run against a non-local PostgreSQL host.'
+  );
+  assert.equal(
+    decodeURIComponent(parsed.pathname.replace(/^\//, '')),
+    DATABASE_NAME,
+    `Refusing to run unless the database is exactly ${DATABASE_NAME}.`
+  );
+
+  return parsed;
+}
+
+const parsedDatabaseUrl = assertDisposableDatabaseUrl(databaseUrl);
+
+process.env.NODE_ENV = 'test';
+process.env.EDOCASTI_USE_POSTGRES_STATE = 'true';
+process.env.EDOCASTI_EXPECTED_DATABASE_NAME = DATABASE_NAME;
+
+const setupPool = new Pool({
+  connectionString: databaseUrl,
+  max: 2,
+  connectionTimeoutMillis: 5000,
+  ssl: false,
+});
+
+function runChild(code: string, extraEnv: Record<string, string> = {}) {
+  const child = spawn(
+    process.execPath,
+    ['--import', 'tsx', '--input-type=module', '-e', code],
+    {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        DATABASE_URL: databaseUrl,
+        NODE_ENV: 'test',
+        EDOCASTI_USE_POSTGRES_STATE: 'true',
+        EDOCASTI_EXPECTED_DATABASE_NAME: DATABASE_NAME,
+        ...extraEnv,
+      },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    }
+  );
+
+  let stdout = '';
+  let stderr = '';
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
+  child.stdout.on('data', (chunk: string) => { stdout += chunk; });
+  child.stderr.on('data', (chunk: string) => { stderr += chunk; });
+
+  const closed = new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', (code) => resolve({ code, stdout, stderr }));
+  });
+
+  return { child, closed, getOutput: () => ({ stdout, stderr }) };
+}
+
+async function waitForReady(
+  childProcess: ReturnType<typeof runChild>
+): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+
+    const check = () => {
+      const output = childProcess.getOutput();
+      if (output.stdout.includes('READY')) {
+        settled = true;
+        resolve();
+      }
+    };
+
+    const timeout = setTimeout(() => {
+      if (!settled) {
+        const output = childProcess.getOutput();
+        reject(new Error(`Timed out waiting for child readiness. stdout=${output.stdout} stderr=${output.stderr}`));
+      }
+    }, 15000);
+
+    childProcess.child.stdout.on('data', check);
+    childProcess.closed.then((result) => {
+      if (!settled) {
+        clearTimeout(timeout);
+        reject(new Error(`Child exited before READY. stdout=${result.stdout} stderr=${result.stderr}`));
+      }
+    }).catch(reject);
+
+    check();
+  });
+}
+
+async function main(): Promise<void> {
+  const identity = await setupPool.query('SELECT current_database() AS database_name');
+  assert.equal(identity.rows[0]?.database_name, DATABASE_NAME);
+  assert.equal(parsedDatabaseUrl.pathname, `/${DATABASE_NAME}`);
+
+  const existingTable = await setupPool.query(
+    "SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'ecasti_application_state'"
+  );
+  assert.equal(
+    existingTable.rowCount,
+    0,
+    'The integration database must be fresh; refusing to overwrite an existing state table.'
+  );
+
+  const migrationPath = path.resolve(
+    process.cwd(),
+    'database',
+    'migrations',
+    '011_staging_durable_application_state.sql'
+  );
+  const migrationSql = fs.readFileSync(migrationPath, 'utf8');
+  await setupPool.query(migrationSql);
+
+  const fixture = {
+    settings: { integrationFixture: true },
+    schools: [],
+    departments: [],
+    programmes: [],
+    courses: [],
+    students: [],
+    invoices: [],
+    registrations: [],
+    auditLogs: [],
+  };
+
+  await setupPool.query(
+    'INSERT INTO ecasti_application_state (singleton_id, state) VALUES (1, $1::jsonb)',
+    [JSON.stringify(fixture)]
+  );
+
+  const { db } = await import('../server/db.ts');
+  await db.initializePersistentStore();
+  assert.equal(db.getState().settings.integrationFixture, true);
+
+  // A successful write must be acknowledged only after the durable update completes.
+  db.getState().integrationMarker = 'restart-persistence-ok';
+  db.saveState();
+  await db.flushPendingWrites();
+
+  let stored = await setupPool.query(
+    'SELECT state, revision FROM ecasti_application_state WHERE singleton_id = 1'
+  );
+  assert.equal(Number(stored.rows[0]?.revision), 2);
+  assert.equal(stored.rows[0]?.state?.integrationMarker, 'restart-persistence-ok');
+  console.log('[PASS] Durable state update and revision increment.');
+
+  // A new Node process must load the value committed by the previous process.
+  const restartCode = `
+    import { db } from './server/db.ts';
+    await db.initializePersistentStore();
+    if (db.getState().integrationMarker !== 'restart-persistence-ok') {
+      throw new Error('Restart did not load the previously committed state.');
+    }
+    console.log('RESTART_PERSISTENCE_OK');
+  `;
+  const restart = runChild(restartCode);
+  const restartResult = await restart.closed;
+  assert.equal(restartResult.code, 0, restartResult.stderr || restartResult.stdout);
+  assert.match(restartResult.stdout, /RESTART_PERSISTENCE_OK/);
+  console.log('[PASS] State survives a separate application-process restart.');
+
+  // Two independent processes load the same revision before either is allowed to write.
+  const writerCode = `
+    import { db } from './server/db.ts';
+    await db.initializePersistentStore();
+    console.log('READY');
+    await new Promise((resolve) => process.stdin.once('data', resolve));
+    db.getState().integrationMarker = process.env.TEST_MARKER;
+    db.saveState();
+    try {
+      await db.flushPendingWrites();
+      console.log('WRITE_OK');
+      process.exit(0);
+    } catch (error) {
+      console.error('WRITE_CONFLICT: ' + (error instanceof Error ? error.message : String(error)));
+      process.exit(2);
+    }
+  `;
+
+  const writerA = runChild(writerCode, { TEST_MARKER: 'writer-a' });
+  const writerB = runChild(writerCode, { TEST_MARKER: 'writer-b' });
+
+  await Promise.all([waitForReady(writerA), waitForReady(writerB)]);
+  writerA.child.stdin.write('GO\n');
+  writerB.child.stdin.write('GO\n');
+
+  const [resultA, resultB] = await Promise.all([writerA.closed, writerB.closed]);
+  const outcomes = [resultA, resultB];
+  const successes = outcomes.filter((result) => result.code === 0 && result.stdout.includes('WRITE_OK'));
+  const conflicts = outcomes.filter((result) => result.code === 2 && result.stderr.includes('WRITE_CONFLICT'));
+
+  assert.equal(successes.length, 1, 'Exactly one concurrent writer must commit.');
+  assert.equal(conflicts.length, 1, 'The stale concurrent writer must be rejected by revision conflict.');
+
+  stored = await setupPool.query(
+    'SELECT state, revision FROM ecasti_application_state WHERE singleton_id = 1'
+  );
+  assert.equal(Number(stored.rows[0]?.revision), 3);
+  assert.ok(
+    ['writer-a', 'writer-b'].includes(stored.rows[0]?.state?.integrationMarker),
+    'The durable state must contain exactly one winning writer marker.'
+  );
+  console.log('[PASS] Concurrent independent writers: one commit and one revision conflict.');
+
+  // Confirm the winning concurrent value is also visible after another process restart.
+  const finalRestart = runChild(restartCode.replace(
+    'restart-persistence-ok',
+    String(stored.rows[0].state.integrationMarker)
+  ));
+  const finalRestartResult = await finalRestart.closed;
+  assert.equal(finalRestartResult.code, 0, finalRestartResult.stderr || finalRestartResult.stdout);
+  assert.match(finalRestartResult.stdout, /RESTART_PERSISTENCE_OK/);
+  console.log('[PASS] Winning concurrent state survives another process restart.');
+
+  // An empty durable-state table must never be silently seeded by application startup.
+  await setupPool.query('DELETE FROM ecasti_application_state WHERE singleton_id = 1');
+  const emptyCode = `
+    import { db } from './server/db.ts';
+    try {
+      await db.initializePersistentStore();
+      throw new Error('Application unexpectedly initialized an empty durable-state table.');
+    } catch (error) {
+      if (!String(error instanceof Error ? error.message : error).includes('table is empty')) {
+        throw error;
+      }
+      console.log('EMPTY_STATE_REFUSED');
+    }
+  `;
+  const empty = runChild(emptyCode);
+  const emptyResult = await empty.closed;
+  assert.equal(emptyResult.code, 0, emptyResult.stderr || emptyResult.stdout);
+  assert.match(emptyResult.stdout, /EMPTY_STATE_REFUSED/);
+
+  const remaining = await setupPool.query(
+    'SELECT COUNT(*)::int AS count FROM ecasti_application_state'
+  );
+  assert.equal(remaining.rows[0]?.count, 0);
+  console.log('[PASS] Empty durable-state table refuses generated seed initialisation.');
+
+  console.log('RESULT: isolated PostgreSQL state-store integration tests passed.');
+}
+
+main()
+  .then(async () => {
+    await setupPool.end();
+    process.exit(0);
+  })
+  .catch(async (error) => {
+    console.error('RESULT: isolated PostgreSQL state-store integration tests failed.');
+    console.error(error);
+    await setupPool.end().catch(() => {});
+    process.exit(1);
+  });
