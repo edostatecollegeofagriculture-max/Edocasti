@@ -65,9 +65,12 @@ async function startServer() {
   app.use((req: Request, res: Response, next: NextFunction) => {
     const isApiRequest = /^\/api(?:\/|$)/i.test(req.path);
 
+    const isHealthRequest = req.path.toLowerCase() === '/api/health';
+
     if (
       process.env.EDOCASTI_READ_ONLY_DATA === 'true' &&
       isApiRequest &&
+      !isHealthRequest &&
       req.method.toUpperCase() !== 'OPTIONS'
     ) {
       return res.status(403).json({
@@ -145,9 +148,11 @@ async function startServer() {
       ? false
       : await testPostgresConnection();
     const persistentStateReady = db.isPersistentStoreReady();
-    const ready = postgresStateEnabled
-      ? pgConnected && persistentStateReady
-      : !IS_PRODUCTION;
+    const ready = readOnlyInspection
+      ? false
+      : postgresStateEnabled
+        ? pgConnected && persistentStateReady
+        : !IS_PRODUCTION;
 
     const databaseStatus = readOnlyInspection
       ? 'READ_ONLY_INSPECTION'
