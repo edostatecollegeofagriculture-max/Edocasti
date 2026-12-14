@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import { getPgClient } from './neon';
+import { validateProductionEnvironment } from './productionReadiness';
 
 const DB_FILE = path.resolve(
   process.cwd(),
@@ -116,6 +117,10 @@ class DatabaseEngine {
   private state: Record<string, any>;
 
   constructor() {
+    // Validate production persistence before loadDatabase() can touch local JSON.
+    // This guard runs during module initialization, before any DB filesystem work.
+    validateProductionEnvironment();
+
     if (
       process.env.EDOCASTI_READ_ONLY_DATA !== 'true' &&
       !this.usePostgresState
