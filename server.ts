@@ -9,6 +9,7 @@ import documentsV2Router from './server/routes/documentsV2';
 import feesRouter from './server/routes/fees';
 import progressionRouter from './server/routes/progression';
 import { runPendingMigrations } from './server/services/migrations'; /* SERVER_MIGRATIONS_PATCH_V1 */
+import { validateProductionEnvironment } from './server/productionReadiness';
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '127.0.0.1';
@@ -23,7 +24,7 @@ async function startServer() {
   }
 
   const app = express();
-  app.set('trust proxy', true);
+  app.set('trust proxy', 1);\n  app.disable('x-powered-by');\n  app.use((_req: Request, res: Response, next: NextFunction) => {\n    res.setHeader('X-Content-Type-Options', 'nosniff');\n    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');\n    res.setHeader('X-Frame-Options', 'DENY');\n    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');\n    if (IS_PRODUCTION) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');\n    next();\n  });
 
   const corsOriginsRaw = (process.env.CORS_ORIGIN || '').trim();
   const allowedOrigins = corsOriginsRaw
@@ -38,7 +39,7 @@ async function startServer() {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
     }
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    if (origin && allowedOrigins && !allowedOrigins.includes(origin)) {\n      if (req.method === 'OPTIONS') return res.status(403).end();\n    }\n    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Idempotency-Key');
     if (req.method === 'OPTIONS') {
       res.status(204).end();
