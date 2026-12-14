@@ -105,6 +105,7 @@ Correction:
 - Production configuration therefore must pass the required PostgreSQL URL, PostgreSQL-state mode, expected database identity, JWT, CORS and financial-control checks before the singleton can initialize.
 - The existing PostgreSQL-mode branch still avoids reading local JSON and only supplies an in-memory seed-shaped placeholder until the verified durable PostgreSQL state is loaded; it does not persist that placeholder.
 - Production-readiness tests now explicitly cover disabled PostgreSQL state, read-only inspection mode, and an empty database URL.
+- Read-only inspection mode now permits the health endpoint while continuing to block other API routes; health reports `NOT_READY` during inspection so a load balancer cannot treat the inspection-only process as service-ready.
 
 Evidence boundary:
 - This is a code-level startup-order correction. Runtime boot rejection evidence is still pending.
