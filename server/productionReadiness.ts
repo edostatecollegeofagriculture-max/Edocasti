@@ -18,6 +18,9 @@ export function validateProductionEnvironment(env: NodeJS.ProcessEnv = process.e
   const jwtSecret = env.JWT_SECRET || '';
   const corsRaw = (env.CORS_ORIGIN || '').trim();
 
+  if (env.EDOCASTI_READ_ONLY_DATA === 'true') {
+    errors.push('EDOCASTI_READ_ONLY_DATA is an inspection-only mode and cannot be used for production service startup.');
+  }
   if (!databaseUrl) errors.push('DATABASE_URL is required; local JSON fallback is prohibited.');
   if (env.EDOCASTI_USE_POSTGRES_STATE !== 'true') {
     errors.push('EDOCASTI_USE_POSTGRES_STATE must be true in production.');
