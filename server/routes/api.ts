@@ -900,21 +900,168 @@ apiRouter.put(
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
   (req: AuthenticatedRequest, res: Response) => {
-    const body = { ...(req.body || {}) };
-    delete body.transcriptFee;
-    delete body.certificateFee;
+    const incoming = req.body;
+
+    if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Settings must be submitted as an object.',
+      });
+    }
+
+    const stringFields = new Set([
+      'institutionName',
+      'shortName',
+      'motto',
+      'state',
+      'country',
+      'currentSession',
+      'currentSemester',
+      'contactEmail',
+      'contactPhone',
+      'address',
+      'bankName',
+      'bankAccountNumber',
+      'bankAccountName',
+      'applicationOpenDate',
+      'applicationCloseDate',
+      'registrationDeadline',
+      'admissionLetterTemplate',
+      'notAdmittedDefaultReason',
+      'logoUrl',
+      'nigeriaLocationDataJson',
+      'registrarSignatureUrl',
+      'rectorSignatureUrl',
+      'bursarSignatureUrl',
+      'schoolStampUrl',
+    ]);
+
+    const booleanFields = new Set([
+      'admissionsOpen',
+      'courseRegistrationOpen',
+      'feePaymentRequiredForReg',
+    ]);
+
+    const numberFields = new Set([
+      'caMaxMarks',
+      'examMaxMarks',
+      'basicApplicationFee',
+      'ndApplicationFee',
+      'hndApplicationFee',
+      'acceptanceFee',
+      'lateRegistrationFee',
+      'minJambScore',
+      'minOLevelCredits',
+      'logoWatermarkOpacity',
+    ]);
+
+    const updates: any = {};
+
+    for (const [key, value] of Object.entries(incoming)) {
+      // Preserve existing identity and legacy-fee compatibility.
+      if (
+        key === 'id' ||
+        key === 'transcriptFee' ||
+        key === 'certificateFee'
+      ) {
+        continue;
+      }
+
+      if (stringFields.has(key)) {
+        const largeFields = new Set([
+          'logoUrl',
+          'registrarSignatureUrl',
+          'rectorSignatureUrl',
+          'bursarSignatureUrl',
+          'schoolStampUrl',
+          'nigeriaLocationDataJson',
+        ]);
+
+        const maxLength = largeFields.has(key) ? 5000000 : 50000;
+
+        if (typeof value !== 'string' || value.length > maxLength) {
+          return res.status(400).json({
+            success: false,
+            message: `${key} must be a valid string within the allowed length.`,
+          });
+        }
+
+        updates[key] = value;
+        continue;
+      }
+
+      if (booleanFields.has(key)) {
+        if (typeof value !== 'boolean') {
+          return res.status(400).json({
+            success: false,
+            message: `${key} must be a boolean.`,
+          });
+        }
+
+        updates[key] = value;
+        continue;
+      }
+
+      if (numberFields.has(key)) {
+        if (
+          typeof value !== 'number' ||
+          !Number.isFinite(value) ||
+          value < 0
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: `${key} must be a valid non-negative number.`,
+          });
+        }
+
+        if (
+          (key === 'minJambScore' || key === 'minOLevelCredits') &&
+          !Number.isInteger(value)
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: `${key} must be a whole number.`,
+          });
+        }
+
+        if (key === 'logoWatermarkOpacity' && value > 1) {
+          return res.status(400).json({
+            success: false,
+            message: 'Logo watermark opacity must be between 0 and 1.',
+          });
+        }
+
+        updates[key] = value;
+        continue;
+      }
+
+      return res.status(400).json({
+        success: false,
+        message: `Unsupported settings field: ${key}.`,
+      });
+    }
+
     const state = db.getState();
-    state.settings = { ...(state.settings || {}), ...body, id: 'default' };
+    state.settings = {
+      ...(state.settings || {}),
+      ...updates,
+      id: 'default',
+    };
+
     db.saveState();
+
     const actor = req.user!;
     db.logAudit({
       userId: actor.id,
       userEmail: actor.email,
       action: 'SETTINGS_UPDATED',
       resource: 'INSTITUTION_PROFILE',
-      details: { updatedFields: Object.keys(body) },
+      details: {
+        updatedFields: Object.keys(updates),
+      },
       ipAddress: clientIp(req),
     });
+
     return res.json({ success: true, settings: state.settings });
   }
 );
