@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
@@ -30,6 +30,7 @@ const parsedDatabaseUrl = assertDisposableDatabaseUrl(databaseUrl);
 process.env.NODE_ENV = 'test';
 process.env.EDOCASTI_USE_POSTGRES_STATE = 'true';
 process.env.EDOCASTI_EXPECTED_DATABASE_NAME = DATABASE_NAME;
+process.env.EDOCASTI_TEST_ALLOW_INSECURE_LOCAL_PG = 'true';
 
 const setupPool = new Pool({
   connectionString: databaseUrl,
@@ -50,6 +51,7 @@ function runChild(code: string, extraEnv: Record<string, string> = {}) {
         NODE_ENV: 'test',
         EDOCASTI_USE_POSTGRES_STATE: 'true',
         EDOCASTI_EXPECTED_DATABASE_NAME: DATABASE_NAME,
+        EDOCASTI_TEST_ALLOW_INSECURE_LOCAL_PG: 'true',
         ...extraEnv,
       },
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -81,6 +83,7 @@ async function waitForReady(
       const output = childProcess.getOutput();
       if (output.stdout.includes('READY')) {
         settled = true;
+        clearTimeout(timeout);
         resolve();
       }
     };
