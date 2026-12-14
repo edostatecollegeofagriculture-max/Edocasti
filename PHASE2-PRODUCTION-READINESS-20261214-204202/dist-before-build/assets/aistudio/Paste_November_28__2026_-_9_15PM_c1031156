@@ -1,0 +1,1346 @@
+1.	EDOCASTI — Display Full Course Titles in HOD Assign Lecturers Workspace
+On the HOD → Assign Departmental Courses to Lecturers page, the course names displayed in the Course column are currently abbreviated or incomplete (for example, FS Course 1, FS Course 2, SS Course 1, ECASTIPHY).
+Required change
+Display the full, official course title for each course in the Course column, exactly as stored in the course database/Registrar's course records.
+The HOD must be able to identify the actual course without relying on abbreviated names, internal codes, generic placeholders, or truncated text.
+2. EDOCASTI — Super Admin User Role Promotion & Demotion (Global RBAC Management)
+Implement a feature that allows the SUPER ADMIN to promote or demote any user from one system role to another through the existing Users & RBAC section.
+Required functionality
+The Super Admin must be able to change a user's role from their current role to another available role directly from the user management interface.
+Examples:
+•	STUDENT → LECTURER
+•	LECTURER → HOD
+•	HOD → LECTURER
+•	LECTURER → EXAM_OFFICER
+•	EXAM_OFFICER → HOD
+•	REGISTRAR → INSTITUTION_ADMIN
+•	Any other valid role transition supported by the system.
+3. •  EDOCASTI — Add Show/Hide Password Toggle to Applicant Registration
+On the Create Applicant Account registration form for the 2025/2026 ND & HND Admission Screening, add a show/hide password feature to the Password field.
+Required functionality
+•	Add an eye icon inside or immediately beside the Password input field.
+•	When the applicant clicks the eye icon, the password they entered becomes visible.
+•	When they click it again, the password becomes hidden.
+•	The toggle must work instantly without clearing, changing, or submitting the password.
+•	The password field should remain editable in both visibility states.
+4. DOCASTI — Implement Secure Password Reset / Forgot Password Workflow
+Implement a complete, functional Forgot Password / Reset Password workflow across the EDOCASTI portal, including the applicant sign-in and other supported user login pages.
+5. # EDOCASTI — Exam Officer Full Applicant Profile & Personal Data Access
+
+Extend the **Admissions Committee Screening Portal / Application Status & Screening** interface so the Exam Officer can view the complete applicant information and submitted biodata before screening or making an admission decision.
+
+## 1. Applicant Details Access
+
+Within the Submitted Applicant Register, add a clearly visible **View Full Application**, **Full Profile**, or **View Details** action for every applicant.
+
+When the Exam Officer opens an applicant, provide a comprehensive applicant profile containing all information submitted during the application process.
+
+Do not limit the Exam Officer to the applicant name, programme, O-Level highlights and screening decision.
+
+## 2. Complete Applicant Biodata
+
+Display all available applicant personal and biodata information stored in the application record, including where applicable:
+
+- Full name, including surname, first name and other names.
+- Passport photograph.
+- Date of birth.
+- Gender.
+- Mobile phone number.
+- Email address.
+- Nationality.
+- State of origin.
+- Local Government Area.
+- Town, village or place of origin.
+- Residential address.
+- Contact address.
+- Marital status, if collected.
+- Applicant identification or application reference number.
+- Application date.
+- Application type (ND or HND).
+- Entry mode.
+- Programme applied for.
+- Department.
+- Any other biodata fields collected by the existing application form.
+
+Display only fields that exist in the actual application records. Do not fabricate missing data.
+
+## 3. Academic & O-Level Credentials
+
+Include a dedicated academic credentials section displaying:
+
+- Examination type (WAEC, NECO or other supported examination).
+- Examination year.
+- Examination number.
+- Examination sitting(s).
+- All submitted subjects.
+- Subject grades.
+- Verification status, where available.
+- Uploaded credential documents, where available.
+
+Ensure the Exam Officer can inspect the complete submitted O-Level information, not merely the abbreviated subject highlights currently shown.
+
+## 4. Documents & Attachments
+
+Provide a document section showing all applicant-submitted supporting documents where available, including:
+
+- Passport photograph.
+- O-Level result uploads.
+- Birth certificate or declaration of age.
+- Local government or state-of-origin documentation.
+- Other required admission documents.
+
+Allow authorized officers to preview supported documents and download them where permitted.
+
+Handle missing documents clearly without crashing the interface.
+
+## 5. Applicant Profile UI
+
+Organize the profile into clearly separated sections or tabs, such as:
+
+- **Personal Information**
+- **Contact & Address**
+- **Origin & Identity**
+- **Academic Qualifications**
+- **O-Level Results**
+- **Uploaded Documents**
+- **Application & Screening History**
+
+Use a clean, professional, responsive layout consistent with EDOCASTI branding.
+
+The profile should be readable on desktops, tablets and mobile devices.
+
+## 6. Screening Workflow Integration
+
+The full applicant profile should be accessible before the Exam Officer makes a screening or admission decision.
+
+Preserve the existing admission decision workflow, including:
+
+- Grant provisional admission.
+- Reject application, where supported.
+- Record screening notes and comments.
+- Confirm and publish the decision.
+- Existing admission status transitions.
+- Existing screening history and audit records.
+
+Do not force the Exam Officer to close the profile and lose context before making a decision. Provide a convenient path from the applicant profile to the existing screening decision interface.
+
+## 7. Backend & API Requirements
+
+Inspect the existing application API and applicant data model.
+
+If the current applicant API returns only limited fields:
+
+- Implement or extend the applicant-details API to return the complete stored application profile.
+- Ensure the API retrieves the correct applicant using the application ID or reference.
+- Return associated biodata, academic records, submitted documents and relevant application information.
+- Avoid duplicating applicant records or creating a parallel biodata system.
+- Use existing data relationships and database structures wherever possible.
+- Handle missing, optional and legacy data gracefully.
+
+## 8. Authorization & Privacy
+
+- Restrict full applicant profile access to authorized admission personnel and roles explicitly permitted by the EDOCASTI RBAC system.
+- Enforce permissions on the backend, not merely by hiding UI controls.
+- Do not expose sensitive applicant information to unauthorized roles.
+- Log sensitive applicant-profile access and document-download events where the existing audit system supports it.
+- Do not expose applicant data through public endpoints.
+
+## 9. Scope
+
+Implement this within the existing **Admissions → Application Status & Screening → Admissions Committee Screening Portal**.
+
+Reuse existing applicant records, application APIs, document storage, authentication, RBAC, audit logging and UI components wherever possible.
+
+Do not redesign the entire admissions portal.
+
+Do not modify unrelated academic, finance, results, registration or course-management workflows.
+
+## Acceptance Criteria
+
+1. Exam Officer can open any submitted applicant's full profile.
+2. Complete available biodata is visible.
+3. All submitted O-Level subjects and grades are visible.
+4. Available applicant documents can be previewed and accessed securely.
+5. Applicant details are loaded from actual stored application records.
+6. Screening and admission decisions remain functional.
+7. Full profile access is properly permission-controlled.
+8. The interface works on desktop and mobile.
+9. Missing or incomplete applicant data is handled gracefully.
+10. No existing applicant data is deleted, altered or duplicated.
+6. 10. Exam Officer — Reject Application With Mandatory Comment
+Extend the Admissions Committee Screening Portal to allow the authorized Exam Officer to reject a submitted applicant's admission application and record a clear reason for the rejection.
+UI Requirements
+•	Add a clearly visible Reject Application action alongside the existing admission decision actions.
+•	When clicked, open a rejection confirmation modal.
+•	Require the Exam Officer to enter a rejection reason or screening comment before proceeding.
+•	Do not allow rejection with an empty comment.
+•	Display the applicant's reference number and name in the confirmation modal to prevent accidental rejection of the wrong application.
+•	Clearly distinguish rejection from granting provisional admission.
+•	Provide Cancel and Confirm Rejection buttons.
+Rejection Processing
+•	Implement the corresponding backend endpoint or extend the existing admission decision endpoint.
+•	Persist the rejection decision and rejection comment against the correct application record.
+•	Update the application status to the appropriate rejected status, such as REJECTED, using the existing status conventions.
+•	Ensure the rejection decision is not merely a frontend display change.
+•	Refresh the applicant register immediately after a successful rejection.
+•	Ensure rejected applications are visibly labelled in the applicant register.
+•	Preserve the application, applicant biodata, submitted credentials and documents. Rejection must not delete the applicant's records.
+Applicant Notification
+Where EDOCASTI's notification or email infrastructure is configured, notify the applicant that the application status has changed to rejected.
+Where supported, include the rejection reason or screening comment in the notification.
+Do not pretend a notification was sent if the notification service is not configured or delivery fails.
+Audit Trail & Authorization
+•	Only authorized admission screening roles, including the Exam Officer where permitted by RBAC, can reject applications.
+•	Enforce permissions on the backend.
+•	Record the acting officer, application reference, rejection reason, timestamp and outcome in the audit trail.
+•	Prevent unauthorized rejection through direct API calls.
+•	Preserve screening history.
+Safeguards
+•	Require a final confirmation before committing the rejection.
+•	Prevent duplicate submissions caused by repeated clicking.
+•	Handle server errors gracefully without falsely marking the application as rejected.
+•	Follow the existing application status-transition rules.
+•	Do not silently overwrite an already finalized admission decision unless the existing workflow explicitly permits it.
+Acceptance Criteria
+1.	Exam Officer can reject an application.
+2.	A rejection comment is mandatory.
+3.	The rejection reason is permanently associated with the application and screening history.
+4.	The application status changes correctly and persists.
+5.	The rejected application is clearly identifiable in the register.
+6.	Unauthorized users cannot reject applications.
+7.	Applicant records and documents remain intact.
+8.	The rejection action is auditable.
+9.	The existing provisional admission and screening workflow continues to work.
+7. EDOCASTI — HOD Course Registration Rejection With Mandatory Comment
+Extend the existing HOD → Course Reg. and Results Approvals → HOD Registration Approval workflow so the Head of Department can reject a student's submitted course registration and provide a mandatory rejection comment explaining why it was rejected.
+1. Reject Registration Action
+Within the existing HOD Registration Approval table, preserve the current Approve action and enhance the Reject action.
+For every registration with status SUBMITTED, the HOD should be able to:
+•	Approve the submitted registration, as currently supported.
+•	Reject the submitted registration with a mandatory comment.
+The rejection action must apply to the correct registration record, not indiscriminately to all registrations belonging to the student.
+2. Rejection UI
+When the HOD clicks Reject:
+•	Open a confirmation modal.
+•	Display the student identifier or matriculation number.
+•	Display the academic level, session and semester.
+•	Display the courses included in the registration being rejected.
+•	Provide a mandatory textarea for the rejection reason/comment.
+•	Include Cancel and Confirm Rejection buttons.
+•	Prevent confirmation if the comment is empty or consists only of whitespace.
+•	Clearly warn the HOD that the rejection will be recorded against the registration.
+Use the existing EDOCASTI interface style and ensure the modal is responsive.
+3. Backend & Database Logic
+•	Implement or extend the appropriate registration rejection API endpoint.
+•	Persist the rejection comment against the specific student registration record.
+•	Change the registration status to the appropriate existing rejected status, such as REJECTED.
+•	Store the rejecting HOD's identity and the rejection timestamp.
+•	Ensure the rejection is persisted in the database and is not merely a frontend status change.
+•	Ensure the backend validates the registration status before allowing rejection.
+•	Only allow rejection of registrations eligible for HOD review, normally those in SUBMITTED status.
+•	Prevent duplicate or conflicting decisions.
+•	Follow the existing registration status-transition rules.
+4. HOD Registration Approval Table
+Update the existing HOD registration approval table and status filters to support the rejection workflow.
+Preserve the existing filters:
+•	All
+•	Pending Approval (SUBMITTED)
+•	Approved by HOD
+•	Rejected
+Ensure rejected registrations:
+•	Display a clearly labelled REJECTED status.
+•	Remain accessible to the HOD for review.
+•	Display the rejection comment.
+•	Display who rejected the registration and when, where available.
+•	Are excluded from pending approval counts and bulk approval selections.
+•	Cannot be accidentally approved through bulk approval actions after rejection.
+Do not remove the existing bulk approval functionality.
+5. Rejection Comment Visibility
+The rejection comment must remain associated with the registration and be accessible when reviewing the rejected registration.
+Provide a View Rejection Comment action or display the comment directly in the registration detail view.
+Where the student portal supports registration status tracking, make the rejection reason available to the student so they can understand why the registration was rejected and what action may be required next.
+Do not expose comments to unrelated users or unauthorized roles.
+6. Notifications
+If EDOCASTI's existing notification or email infrastructure supports registration notifications:
+•	Notify the affected student when their registration is rejected.
+•	Include the rejection comment.
+•	Include the relevant session, semester and registration context.
+•	Avoid duplicate notifications when the request is retried.
+Do not falsely report notification delivery if the notification service is unavailable.
+7. Authorization & Audit Trail
+•	Restrict rejection to the appropriate HOD permissions.
+•	Enforce authorization on the backend.
+•	Ensure HOD departmental restrictions are enforced where applicable.
+•	Prevent unauthorized users from rejecting registrations through direct API requests.
+•	Record the rejecting HOD, registration identifier, student, rejection comment, timestamp and outcome in the audit trail.
+•	Preserve the registration's full approval and rejection history where the existing system supports it.
+8. Safeguards
+•	Require a final confirmation before rejection.
+•	Prevent repeated submission while processing.
+•	Handle backend errors gracefully.
+•	Do not delete student records, registered courses, payments or results as a result of rejection.
+•	Do not automatically modify unrelated registrations for the same student.
+•	Do not silently overwrite an already approved registration unless an explicitly authorized workflow permits it.
+9. Scope
+Implement this feature within the existing:
+HOD → Departmental Academic Workspace → HOD Registration Approval → Course Reg. and Results Approvals
+Reuse the existing registration records, API, database structure, authentication, RBAC, audit trail and notification infrastructure wherever possible.
+Do not redesign the entire HOD portal.
+Do not modify the unrelated Departmental Result Review & Approval workflow, lecturer course assignments, finance, admissions or other academic workflows.
+Acceptance Criteria
+1.	HOD can reject an individual submitted course registration.
+2.	A rejection comment is mandatory.
+3.	The rejection is persisted in the database.
+4.	The registration status changes to REJECTED or the existing equivalent.
+5.	The rejection comment can be viewed later.
+6.	The rejection is visible in the Rejected filter.
+7.	Rejected registrations are excluded from pending bulk approvals.
+8.	Students can see their rejection reason where their registration status interface supports it.
+9.	Unauthorized users cannot reject registrations.
+10.	Rejection actions are auditable.
+11.	Existing approval and bulk approval functionality remains operational.
+12.	No student, registration, course or other operational data is deleted.
+8. EDOCASTI Student Fee Invoices & Bursary Clearance — Itemized Fees and Consolidated Payment
+Enhance the Student Fee Invoices & Bursary Clearance page in the EDOCASTI Student Portal so students can see a complete breakdown of all individual fees payable, their payment status (PAID, UNPAID, REQUIRED, PARTIALLY PAID), individual payment options, and a consolidated payment option that combines eligible outstanding fees.
+1. Individual Fee Breakdown
+Replace the current presentation, where fees are presented mainly as a single consolidated amount, with a detailed itemized fee statement.
+Each student must see every applicable fee separately, for example:
+•	Acceptance Fee
+•	Tuition Fee
+•	Registration Fee
+•	Examination Fee
+•	Departmental Fee
+•	Faculty Fee (if applicable)
+•	Laboratory Fee (if applicable)
+•	Library Fee
+•	ICT Fee
+•	Student ID Card Fee
+•	Medical/Health Fee
+•	Student Union Fee (if applicable)
+•	Hostel Fee (if applicable)
+•	Transcript Fee (when applicable)
+•	Other approved institutional levies
+Only display fees applicable to the student's programme, level, session, semester and student category. Do not create fictitious charges.
+2. Individual Fee Table
+Create a clear table or responsive card layout with these columns:
+Fee Description	Amount	Status	Due Date	Payment Action
+Acceptance Fee	₦25,000	UNPAID	—	Pay Now
+Tuition Fee	Actual amount	UNPAID	Date	Pay Now
+Registration Fee	Actual amount	PAID	Date	View Receipt
+Examination Fee	Actual amount	UNPAID	Date	Pay Now
+Departmental Fee	Actual amount	UNPAID	Date	Pay Now
+The figures above are illustrative except the acceptance fee already displayed in the existing portal. Fetch actual fee amounts from the institutional fee records.
+Each individual fee should have:
+•	Fee name and description.
+•	Exact amount.
+•	Payment status.
+•	Invoice/reference number.
+•	Applicable academic session and semester.
+•	Due date where applicable.
+•	Payment method/provider.
+•	Pay Now button for outstanding fees.
+•	View Receipt or View Payment Details for paid fees.
+•	Payment history where the fee has multiple payment transactions.
+3. Individual Payment Functionality
+Each outstanding fee must be independently payable.
+When a student clicks Pay Now:
+•	Initiate payment for only that specific fee.
+•	Generate or retrieve the appropriate invoice.
+•	Use the configured Remita payment integration.
+•	Associate the payment with the correct student, fee category, session, semester and invoice.
+•	Update the status based on verified payment confirmation.
+•	Allow receipt retrieval after successful payment.
+Do not mark a payment as paid merely because the student clicked the payment button.
+4. Consolidated Payment Section
+Below the individual fee breakdown, add a prominent section titled:
+CONSOLIDATED PAYMENT — PAY ALL OUTSTANDING FEES
+This section should calculate the total of all eligible outstanding fees for the student.
+Display:
+•	Total fees for the applicable session/semester.
+•	Total amount already paid.
+•	Total outstanding balance.
+•	Number of unpaid fee items.
+•	A detailed list of the fee items included in the consolidated payment.
+•	A prominent button: Pay All Outstanding Fees via Remita.
+Example layout:
+CONSOLIDATED PAYMENT
+Academic Session: 2025/2026
+Semester: First Semester
+Student: TEST APPLICANT New
+Matriculation Number: EDOCASTI/ND/2025/0101
+Summary	Amount
+Total Assessed Fees	Calculated Total
+Total Paid	Calculated Total
+Outstanding Balance	Calculated Total
+Outstanding Fee Items	Calculated Number
+Fees Included in Consolidated Payment
+Display a checkbox/list-style breakdown of every unpaid fee that will be included in the consolidated payment.
+The consolidated payment must:
+•	Include only applicable outstanding fees.
+•	Exclude fees already fully paid.
+•	Exclude fees that have been waived, cancelled or exempted.
+•	Prevent duplicate charging for the same invoice.
+•	Ensure that the total equals the sum of the selected eligible outstanding fee items.
+•	Allow partial payments only if institutional fee policy and payment integration support them.
+•	Clearly display the total before payment confirmation.
+5. Payment Confirmation
+Before initiating consolidated payment, display a confirmation modal containing:
+•	Student's full name.
+•	Matriculation number.
+•	Academic session.
+•	Semester.
+•	All fees being paid.
+•	Individual amount per fee.
+•	Total payment amount.
+•	Payment provider (Remita).
+Require the student to confirm before proceeding.
+6. Remita Integration
+Integrate individual and consolidated payment transactions with the existing Remita payment infrastructure.
+For consolidated payments:
+•	Generate the appropriate payment transaction/reference.
+•	Associate the transaction with all fee items being settled.
+•	Verify payment through the backend and Remita verification process.
+•	Automatically allocate verified payments to their respective fee records.
+•	Update individual fee statuses accordingly.
+•	Generate a consolidated receipt and, where appropriate, individual fee receipts.
+•	Preserve transaction records for audit and reconciliation.
+If the existing Remita integration is in mock/demo mode, preserve that mode and clearly label it as MOCK. Do not falsely represent mock transactions as actual payments.
+7. Payment History and Receipts
+Add a Payment History section that displays:
+•	Payment date.
+•	Transaction/reference number.
+•	Fee(s) paid.
+•	Amount.
+•	Payment provider.
+•	Transaction status.
+•	Receipt download/view action.
+Students should be able to view their previous individual payments and consolidated payment transactions.
+8. Bursary Administrative Management
+Ensure the Bursary/Admin system can manage individual fees through the existing fee management functionality.
+Authorized administrators should be able to:
+•	Create fee categories.
+•	Configure fee amounts.
+•	Assign fees to programmes, departments, levels and student categories.
+•	Configure session and semester applicability.
+•	Mark fees as compulsory or optional where appropriate.
+•	Configure deadlines.
+•	View individual student fee breakdowns.
+•	View consolidated outstanding balances.
+•	Reconcile payments.
+•	Review payment receipts.
+•	Manage approved exemptions and waivers.
+Enforce role-based permissions on the backend.
+9. Student Portal UI
+Maintain the existing EDOCASTI design system, branding, navigation, student dashboard layout and responsive behavior.
+Within the existing Bursary Fees & Payments → Student Fee Invoices & Bursary Clearance section, organize the page into:
+1.	Individual Fee Breakdown
+2.	Paid Fees
+3.	Outstanding Fees
+4.	Consolidated Payment
+5.	Payment History & Receipts
+Use clear status badges:
+•	PAID — Green
+•	UNPAID — Red or Amber
+•	PARTIALLY PAID — Orange
+•	REQUIRED — Clearly highlighted
+•	WAIVED/EXEMPTED — Neutral
+•	PENDING VERIFICATION — Blue
+10. Data Integrity and Security
+•	Use actual database fee records.
+•	Do not fabricate fee amounts.
+•	Do not duplicate invoices or payments.
+•	Verify payment status server-side.
+•	Prevent unauthorized modification of fee records.
+•	Ensure payments are correctly linked to the student.
+•	Preserve all existing student, invoice, receipt and payment records.
+•	Use transactional safeguards for payment allocation.
+•	Maintain audit trails for payment changes and reconciliation.
+11. Scope
+Implement this enhancement within the existing EDOCASTI fee invoicing, bursary clearance and student payment workflows.
+Do not create a separate payment system.
+Do not break the existing Remita integration, mock payment environment, authentication, student dashboard, bursary administration, academic records or other portal functionalities.
+Acceptance Criteria
+•	Students can see every applicable individual fee.
+•	Each fee clearly shows its amount and payment status.
+•	Students can independently pay eligible outstanding fees.
+•	Students can see the total amount already paid.
+•	Students can see their total outstanding balance.
+•	Consolidated payment accurately sums eligible unpaid fees.
+•	Students can pay eligible outstanding fees together.
+•	Verified consolidated payments update the individual fee items correctly.
+•	Receipts and payment history are available.
+•	Bursary administrators can manage and reconcile individual fees.
+•	The feature works on desktop and mobile.
+•	Existing workflows remain intact.
+9. 12. Dynamic Consolidated Balance Adjustment After Individual Payments
+Ensure the Consolidated Payment amount is dynamically recalculated whenever a student makes an individual fee payment.
+A. Automatic Deduction of Individual Payments
+Whenever a student successfully pays any individual fee, the system must automatically subtract the verified payment amount from the consolidated outstanding balance.
+For example:
+Fee Item	Amount	Status
+Acceptance Fee	₦25,000	PAID
+Tuition Fee	₦100,000	UNPAID
+Examination Fee	₦15,000	UNPAID
+Registration Fee	₦10,000	UNPAID
+Departmental Fee	₦25,000	UNPAID
+<text weight="semibold" color="success">Outstanding Consolidated Balance: ₦150,000</text>
+The ₦25,000 Acceptance Fee must no longer be included in the consolidated outstanding balance because it has already been paid individually.
+B. Real-Time Recalculation
+After a successful individual payment:
+•	Immediately update that specific fee's status to PAID after backend payment verification.
+•	Automatically remove that fee from the outstanding consolidated payment calculation.
+•	Recalculate the consolidated outstanding balance from the remaining unpaid fees.
+•	Refresh the outstanding fee count.
+•	Update the payment summary and dashboard balance wherever the outstanding balance is displayed.
+•	Update the consolidated payment breakdown without requiring the student to manually refresh the page, where supported.
+C. Calculation Rules
+The consolidated outstanding balance must be calculated from actual fee records and verified transactions, not from a previously stored static total.
+Calculation:
+Consolidated Outstanding Balance = Total Applicable Fees − Total Verified Payments − Approved Waivers/Exemptions.
+Ensure this calculation does not double-subtract fees, payments or exemptions.
+D. Consolidated Payment Protection
+When the student proceeds to consolidated payment:
+•	Recalculate the outstanding balance on the backend immediately before generating the payment transaction.
+•	Exclude every fully paid fee.
+•	Exclude waived or exempted fees.
+•	Include only fees that remain outstanding.
+•	Prevent stale totals from being paid.
+•	If a fee was paid individually while a consolidated payment was being initiated, recalculate and update the payment amount before payment confirmation.
+•	Prevent duplicate payment allocation and race-condition errors.
+E. Partial Payments
+If the institution permits partial payments:
+•	Subtract verified partial payments from the outstanding balance of that particular fee.
+•	Include only the remaining unpaid amount for that fee in the consolidated payment.
+•	Display the original fee amount, amount already paid, and remaining balance separately.
+F. Student Interface
+The Consolidated Payment section should dynamically reflect the updated amounts.
+For example, if the student's total assessed fees are ₦175,000 and the student independently pays ₦25,000 Acceptance Fee:
+Summary	Amount
+Total Assessed Fees	₦175,000
+Individual Payments Made	₦25,000
+Remaining Consolidated Balance	₦150,000
+The consolidated payment button should now display:
+Pay Outstanding Balance — ₦150,000
+The Acceptance Fee must appear under Paid Fees and must not remain among the fees included in the consolidated payment.
+G. Audit and Data Integrity
+•	Recalculate from verified payment records.
+•	Preserve the original fee assessment.
+•	Record each payment against its specific fee item.
+•	Ensure consolidated and individual payment transactions cannot overlap or double-charge the student.
+•	Preserve transaction references and receipts.
+•	Ensure the same calculation is used by the student portal, bursary dashboard and backend payment initiation.
+Acceptance Criteria
+1.	Paying one individual fee reduces the consolidated outstanding balance by exactly the verified amount paid.
+2.	A paid fee no longer appears among consolidated outstanding fees.
+3.	The updated outstanding balance appears automatically.
+4.	Paying multiple individual fees deducts each verified payment correctly.
+5.	The consolidated payment always reflects the actual remaining balance.
+6.	Refreshing or logging back in does not restore already paid fees to the outstanding balance.
+7.	Backend verification, not frontend button clicks, determines whether a fee is paid.
+8.	No duplicate charging or payment allocation occurs.
+10. EDOCASTI — Restrict Student ID Card Access Until Full Fee Payment
+Implement a payment-based access restriction on the Student ID Card feature in the EDOCASTI Student Portal.
+1. Access Eligibility Rule
+A student must only be allowed to access, view, generate, flip, or download their Student ID Card when all compulsory fees and required payments applicable to that student have been fully paid and verified.
+The eligibility check must be based on actual payment records and applicable fee assessments, not frontend assumptions.
+The Student ID Card must remain locked if the student has any outstanding compulsory fees.
+2. Payment Verification Logic
+Before granting access to the Student ID Card, the system must verify:
+•	All compulsory individual fee items are fully paid.
+•	All applicable consolidated fee obligations are settled.
+•	No outstanding balance remains on compulsory fees.
+•	All payment transactions counted as paid have been verified by the backend/Remita or the institution's authorized payment verification process.
+•	No pending, failed, reversed or unverified transaction is mistakenly treated as a completed payment.
+Eligibility Calculation
+<text weight="semibold">Student ID Card Access = Granted only when Total Outstanding Compulsory Fees = ₦0.00</text>
+Approved waivers, exemptions or adjustments must be taken into account where they have been officially recorded.
+3. Locked Student ID Card Interface
+When the student has outstanding compulsory fees, the Student ID Card section must display a locked state instead of allowing access to the actual ID card.
+Display:
+•	A lock icon.
+•	Heading: Student ID Card Locked
+•	Message: Your Student ID Card is currently unavailable because you have outstanding compulsory fees. Please settle all required fees to unlock your Student ID Card.
+•	Total outstanding compulsory balance.
+•	A clear list of outstanding fee items.
+•	Amount for each outstanding fee.
+•	Payment status of each fee.
+•	A button directing the student to Bursary Fees & Payments.
+Example:
+Student ID Card Locked
+Your Student ID Card will become available once all required fees have been fully paid and verified.
+Outstanding Fee	Balance
+Tuition Fee	₦100,000
+Examination Fee	₦15,000
+Departmental Fee	₦25,000
+Total Outstanding	₦140,000
+Button: Proceed to Fee Payment
+Do not display the actual ID card, card preview, card flip interface or download option while the student is ineligible.
+4. Automatically Unlock After Full Payment
+When the student settles all outstanding compulsory fees:
+•	Verify payment status on the backend.
+•	Recalculate the student's outstanding balance.
+•	If the outstanding compulsory balance becomes ₦0.00, automatically unlock the Student ID Card.
+•	Allow the student to view the front and back of the ID card.
+•	Enable the existing download, print or other supported ID card functions.
+•	Update the UI without requiring the student to contact an administrator, where technically supported.
+•	If a refresh or re-login is necessary due to existing architecture, ensure eligibility is recalculated correctly.
+The unlocking process must be automatic and must not require manual intervention by the Super Admin or Bursary Officer for ordinary verified payments.
+5. Individual and Consolidated Payments
+Ensure the ID Card eligibility check integrates with the existing itemized payment and consolidated payment system.
+•	Individual fee payments must reduce the student's outstanding balance correctly.
+•	Consolidated payments must settle only eligible remaining fee obligations.
+•	Fees already paid individually must not be counted again.
+•	When all compulsory fee items have been paid, the Student ID Card must unlock.
+•	If a payment is pending verification, access must remain locked until payment is confirmed.
+•	Do not unlock the ID card based solely on the student clicking Pay Now or on an unverified payment response.
+6. Backend Security
+Enforce this restriction at the backend/API level as well as in the frontend.
+•	Unauthorized students must not bypass the locked UI by calling ID card API endpoints directly.
+•	ID card retrieval, generation and download endpoints must validate payment eligibility.
+•	Verify the authenticated student's identity.
+•	Recalculate or verify eligibility against authoritative payment records.
+•	Return an appropriate access-denied response when outstanding compulsory fees exist.
+•	Do not expose another student's payment information or ID card.
+•	Record access-denied and successful ID card access events where appropriate.
+7. Administrative Controls and Exceptions
+Maintain existing authorized institutional controls for:
+•	Approved fee waivers.
+•	Official exemptions.
+•	Authorized payment adjustments.
+•	Administrative reconciliation of payment discrepancies.
+Do not introduce an unrestricted manual ID card unlock that bypasses payment records. Any authorized exception must be recorded, permission-controlled and auditable.
+8. UI/UX
+Maintain the current EDOCASTI portal branding and Student ID Card (Flippable) design.
+When eligible:
+•	Display the existing functional Student ID Card.
+•	Preserve the card flip interaction.
+•	Preserve existing card data and design.
+•	Preserve supported download/print functionality.
+When ineligible:
+•	Display the locked state.
+•	Do not show the actual card.
+•	Display the outstanding fee summary.
+•	Provide a navigation link to payment.
+Ensure responsive behavior on mobile, tablet and desktop.
+9. Scope and Preservation
+Implement this restriction specifically within the existing EDOCASTI Student ID Card feature and payment eligibility workflow.
+Do not break:
+•	Student authentication.
+•	Student dashboard.
+•	Fee invoices.
+•	Individual payments.
+•	Consolidated payments.
+•	Remita integration.
+•	Payment history.
+•	Bursary administration.
+•	Existing Student ID Card design and functionality for eligible students.
+Preserve all existing student and payment records.
+10. Acceptance Criteria
+1.	A student with unpaid compulsory fees cannot access their Student ID Card.
+2.	The locked state clearly explains why access is restricted.
+3.	The outstanding compulsory balance is displayed accurately.
+4.	The student can navigate directly to fee payment.
+5.	Individually paid fees are excluded from the outstanding balance.
+6.	Consolidated payments correctly settle the remaining fee items.
+7.	Verified full payment automatically unlocks the Student ID Card.
+8.	Pending or unverified payments do not unlock the card.
+9.	The restriction is enforced by backend APIs, not only the frontend.
+10.	Eligible students retain the existing functional Student ID Card, including its flip interaction.
+11.	No unrelated portal functionality is modified.
+11. EDOCASTI — Enhance HOD Departmental Result Review and Approval
+Enhance the existing HOD → Departmental Result Review & Approval (HOD Approval Gate 1) workflow to enable the Head of Department to thoroughly review submitted lecturer results before approving them for Exam Officer moderation.
+1. HOD Results Review Functionality
+On the existing HOD Departmental Result Review & Approval page, each submitted result should have a functional Review Result action.
+The HOD must be able to open and inspect an individual student's result before deciding whether to approve or reject it.
+Do not make approval the only available action without providing a proper review interface.
+2. Individual Result Review Modal/Page
+When the HOD clicks Review Result, open a detailed review modal or dedicated review page displaying:
+•	Student's full name.
+•	Matriculation number.
+•	Department.
+•	Programme.
+•	Level.
+•	Academic session.
+•	Semester.
+•	Course code.
+•	Full course title.
+•	Course credit units.
+•	Lecturer who submitted the result.
+•	Continuous Assessment (CA) score.
+•	Examination score.
+•	Total score.
+•	Letter grade.
+•	Grade point.
+•	Remarks/pass/fail status.
+•	Submission date.
+•	Submission status.
+Where available, display the course grading structure and grading rules used by the institution.
+3. Result Review and Verification
+The HOD should be able to carefully examine:
+•	CA score.
+•	Examination score.
+•	Total score.
+•	Grade assigned.
+•	Whether the total correctly corresponds to the grade.
+•	Whether the result falls within the institution's grading rules.
+•	Whether the submitted result belongs to the correct student, course, session and semester.
+Clearly display any validation inconsistencies detected by the system.
+Do not silently alter lecturers' submitted scores during review.
+4. HOD Decision Actions
+Within the review interface, provide these actions:
+•	Approve for Exam Moderation
+•	Reject Result
+•	Cancel / Close Review
+Approve for Exam Moderation
+When the HOD approves a result:
+•	Confirm the decision.
+•	Update the result's HOD approval status.
+•	Record the approving HOD.
+•	Record the approval timestamp.
+•	Make the result available to the Exam Officer for moderation through the existing workflow.
+•	Ensure the result is no longer counted as awaiting HOD approval.
+Reject Result
+When the HOD rejects a result:
+•	Open a rejection confirmation modal.
+•	Display the student's name, matriculation number and course.
+•	Require a mandatory rejection comment explaining the reason for rejection.
+•	Reject empty or whitespace-only comments.
+•	Save the rejection reason to the correct result record.
+•	Record the rejecting HOD and timestamp.
+•	Change the result status to REJECTED or the existing equivalent status.
+•	Make the rejected result visible to the appropriate lecturer for correction and resubmission, where the existing workflow supports it.
+•	Preserve the original submitted score and rejection history.
+5. Results Table Enhancement
+Enhance the existing results table to include:
+Select	Course	Matric No	Student	CA / Exam	Total	Grade	Status	HOD Action
+HOD Action should include:
+•	Review Result
+•	Approve for Exam Moderation where applicable
+•	Reject Result where applicable
+The Review Result action must remain available for pending results.
+6. Filtering and Status Management
+Provide status filters:
+•	All
+•	Submitted / Awaiting HOD Approval
+•	Approved by HOD
+•	Rejected
+•	Pending Lecturer Resubmission, where applicable
+Rejected results must not be included in the pending approval count after the decision has been finalized.
+Approved results must not be approved repeatedly.
+Ensure the statistics cards correctly update:
+•	Students with passing results.
+•	Students with failing results.
+•	Awaiting HOD approval.
+•	Approved by HOD.
+•	Rejected results.
+Statistics should respect the active filters and accurately count distinct students where appropriate.
+7. Bulk Approval Preservation
+Preserve the existing bulk approval functionality.
+However:
+•	Bulk approval must only apply to eligible submitted results.
+•	HOD must be able to select pending results.
+•	Approved or rejected records must not be included in bulk approval.
+•	The HOD should still be able to open individual results for review before bulk approval.
+•	Provide confirmation before bulk approving selected records.
+•	Ensure bulk approval is properly recorded in the audit trail.
+8. Lecturer Correction and Resubmission Workflow
+When the HOD rejects a result:
+•	The lecturer responsible for the course should be able to view the rejection comment.
+•	The lecturer should be able to correct the result if permitted by the institutional workflow.
+•	The lecturer should resubmit the corrected result.
+•	Resubmitted results should return to the appropriate HOD review queue.
+•	Maintain the original submission, rejection, correction and resubmission history.
+Do not overwrite the audit history of earlier submissions.
+9. Backend Security and Data Integrity
+•	Enforce HOD permissions on the backend.
+•	Restrict HOD review to results within the HOD's authorized department.
+•	Prevent unauthorized result modification.
+•	Validate result ownership and workflow status before approval or rejection.
+•	Prevent duplicate approvals.
+•	Prevent conflicting simultaneous approval/rejection decisions.
+•	Maintain a complete audit trail of decisions.
+•	Preserve existing lecturer-submitted results and academic records.
+10. UI/UX
+Maintain the existing EDOCASTI institutional design, layout and branding.
+The review interface should be:
+•	Clean and easy to read.
+•	Responsive on mobile, tablet and desktop.
+•	Organized into clear student, course and score information sections.
+•	Equipped with clearly distinguishable approval and rejection actions.
+•	Consistent with existing HOD departmental workflow.
+11. Scope
+Implement this enhancement within the existing:
+Institutional Admin → HOD → Course Reg. and Results Approvals → Departmental Result Review & Approval
+Do not create a separate results management system.
+Do not break:
+•	Lecturer result submission.
+•	HOD course registration approval.
+•	HOD lecturer/course assignments.
+•	Exam Officer moderation.
+•	Student result visibility controls.
+•	Existing grading logic.
+•	Existing bulk approval workflow.
+Preserve existing records and unrelated portal functionality.
+12. Acceptance Criteria
+1.	HOD can open and review each individual submitted result.
+2.	Review displays the complete student, course and score information.
+3.	HOD can approve a reviewed result for Exam Officer moderation.
+4.	HOD can reject a result with a mandatory comment.
+5.	Rejection comments persist and are visible to the responsible lecturer.
+6.	Rejected results can be corrected and resubmitted where permitted.
+7.	Result statuses and counts update correctly.
+8.	Bulk approval remains functional and safe.
+9.	Only authorized departmental results can be reviewed or decided upon.
+10.	Approval, rejection and resubmission actions are auditable.
+11.	Results are not exposed to students before the institution's existing release process permits it.
+12.	No unrelated workflows or academic records are modified.
+13. EDOCASTI — Enhance Exam Officer Result Moderation, Review, Rejection and Publishing (Gate 2)
+Enhance the existing Exam Officer → Result Moderation & Publishing → Examination Officer Gate 2 workflow so the Exam Officer can thoroughly review individual HOD-approved results before approving, rejecting, moderating or publishing them.
+The Exam Officer must have a proper result review interface, not merely an Approve & Publish button.
+1. Individual Result Review
+On the existing Examination Officer Gate 2 results table, add a functional Review Result action for every eligible HOD-approved result.
+When clicked, open a detailed review modal or dedicated page containing:
+Student Information
+•	Full student name.
+•	Matriculation number.
+•	Programme.
+•	Department.
+•	Level.
+•	Academic session.
+•	Semester.
+Course Information
+•	Course code.
+•	Full course title.
+•	Course credit units.
+•	Assigned lecturer.
+•	Department.
+•	Academic session and semester.
+Result Information
+•	Continuous Assessment (CA) score.
+•	Examination score.
+•	Total score.
+•	Letter grade.
+•	Grade point.
+•	Pass/fail status.
+•	Lecturer's original submission date.
+•	HOD approval date.
+•	HOD who approved the result.
+•	Current moderation status.
+2. Result Moderation and Verification
+The Exam Officer should be able to carefully examine:
+•	CA score.
+•	Examination score.
+•	Total score.
+•	Grade assigned.
+•	Grade point.
+•	Pass/fail classification.
+•	Whether the score and grade conform to institutional grading rules.
+•	Whether the result was approved by the appropriate HOD.
+•	Whether the result belongs to the correct student, course, semester and session.
+•	Any available departmental approval history.
+Clearly flag inconsistencies detected by the system.
+Do not silently modify a lecturer's submitted result or an HOD's approved record.
+3. Moderation Controls
+Within the Review Result interface, provide appropriate moderation controls according to the institution's approved workflow.
+The Exam Officer should be able to:
+•	Review the submitted score and grade.
+•	Record a moderation comment.
+•	Flag a result for clarification.
+•	Return a result for correction where institutional policy permits.
+•	Approve the result for publication.
+•	Reject the result with a mandatory comment.
+If score adjustments are permitted by institutional policy, provide a controlled score-adjustment workflow with:
+•	Original CA score.
+•	Original examination score.
+•	Original total and grade.
+•	Proposed moderated score, where permitted.
+•	Reason for moderation.
+•	Mandatory moderation justification.
+•	Audit trail of original and adjusted values.
+•	Appropriate notification to the responsible lecturer and HOD.
+Do not permit silent or undocumented score changes.
+4. Exam Officer Decision Actions
+Provide the following actions within the review interface:
+•	Approve & Publish
+•	Reject Result
+•	Return for Correction, where supported by the institutional workflow.
+•	Save Moderation Comment, where appropriate.
+•	Cancel / Close Review
+Approve & Publish
+When the Exam Officer approves and publishes a result:
+•	Confirm the action.
+•	Validate the result's current workflow status.
+•	Record the Exam Officer who approved it.
+•	Record the approval and publication timestamp.
+•	Set the appropriate published status.
+•	Make the result visible to the student through the existing student result portal.
+•	Update the pending moderation count.
+•	Prevent duplicate publication.
+•	Preserve the moderation history.
+Publishing must only happen after the appropriate review and approval process.
+Reject Result
+When the Exam Officer rejects a result:
+•	Open a rejection confirmation modal.
+•	Display the student name, matriculation number, course and result details.
+•	Require a mandatory rejection comment.
+•	Reject empty or whitespace-only comments.
+•	Save the rejection comment to the correct result record.
+•	Record the rejecting Exam Officer and timestamp.
+•	Set the result status to REJECTED or the existing equivalent.
+•	Route the result back to the appropriate authorized person for correction or further action according to the existing workflow.
+•	Preserve the original result and all previous approval history.
+•	Do not publish the rejected result.
+5. Return for Correction Workflow
+Where the institution's workflow permits returning results for correction:
+•	Allow the Exam Officer to return a result for correction.
+•	Require a mandatory correction comment.
+•	Identify the responsible lecturer and HOD.
+•	Make the correction reason visible to the authorized recipient.
+•	Allow correction and resubmission according to existing permissions.
+•	Return the resubmitted result to the appropriate review queue.
+•	Preserve the original submission, HOD approval, moderation return and resubmission history.
+Do not erase earlier workflow decisions.
+6. Results Table Enhancement
+Enhance the existing Exam Officer results table to include:
+Select	Course	Matric No	Student Name	CA / Exam	Total	Grade	Status	Exam Officer Action
+The Exam Officer Action column should contain:
+•	Review Result.
+•	Approve & Publish where eligible.
+•	Reject Result where eligible.
+•	Other moderation actions supported by the institutional workflow.
+The Review Result action must be available for eligible pending moderation records.
+7. Status Filters
+Provide the following filters:
+•	All.
+•	HOD Approved / Awaiting Exam Officer Moderation.
+•	Moderated.
+•	Published.
+•	Rejected.
+•	Returned for Correction, where applicable.
+Ensure rejected, published and returned records are not incorrectly counted as awaiting moderation.
+Update statistics accurately:
+•	Students with passing results.
+•	Students with failing results.
+•	Awaiting Exam Officer moderation.
+•	Moderated results.
+•	Published results.
+•	Rejected results.
+Statistics should respect active filters and accurately count distinct students where appropriate.
+8. Bulk Moderation and Publishing
+Preserve the existing:
+•	Moderate & Publish All HOD-Approved.
+•	Select all awaiting Exam Officer moderation.
+•	Moderate & Publish Selected.
+However:
+•	Bulk actions must only apply to eligible HOD-approved results.
+•	Exclude rejected, already published and returned results.
+•	Validate each selected result on the backend before processing.
+•	Provide a confirmation summary showing the number of results to be published.
+•	Prevent duplicate publication.
+•	Record bulk actions in the audit trail.
+•	Ensure a result that is no longer eligible is skipped safely with clear feedback.
+The Exam Officer must still be able to individually review records before bulk processing.
+9. Moderation History and Audit Trail
+Maintain a complete record of each result's workflow:
+•	Lecturer submission.
+•	HOD review.
+•	HOD approval or rejection.
+•	HOD comments.
+•	Exam Officer review.
+•	Moderation comments.
+•	Moderation adjustments, if applicable.
+•	Exam Officer rejection or return for correction.
+•	Resubmission.
+•	Publication.
+•	Acting officer.
+•	Timestamp for each action.
+Where appropriate, provide a readable Result Moderation History or Workflow Timeline within the review interface.
+10. Backend Security and Integrity
+•	Enforce Exam Officer permissions on the backend.
+•	Only HOD-approved results should enter the Gate 2 moderation queue.
+•	Prevent unauthorized result modifications.
+•	Validate result status before approval, rejection, return or publication.
+•	Prevent duplicate publication.
+•	Prevent conflicting concurrent decisions.
+•	Preserve original submitted scores and grades.
+•	Maintain audit trails.
+•	Restrict access to institutional result records according to RBAC.
+•	Do not expose unpublished results to students.
+11. UI/UX
+Maintain the existing EDOCASTI branding, institutional layout and Exam Officer workspace.
+The result review interface should be:
+•	Clear and professional.
+•	Responsive on desktop, tablet and mobile.
+•	Organized into Student Information, Course Information, Result Details, Moderation and Workflow History.
+•	Equipped with clearly distinguishable action buttons.
+•	Consistent with the existing HOD Gate 1 review interface.
+Ensure the Exam Officer's review experience is consistent with the HOD review functionality while preserving the distinct responsibilities of each role.
+12. Scope
+Implement this enhancement within the existing:
+Institutional Admin → Exam Officer → Result Moderation & Publishing → Examination Officer Gate 2
+Do not create a separate result moderation system.
+Do not break:
+•	Lecturer result submission.
+•	HOD departmental review.
+•	HOD course registration approval.
+•	Exam Officer moderation.
+•	Student result portal.
+•	Result publishing.
+•	Existing grading rules.
+•	Bulk moderation and publishing.
+•	Authentication and RBAC.
+Preserve all existing academic records and unrelated functionality.
+13. Acceptance Criteria
+1.	Exam Officer can open and review every eligible individual HOD-approved result.
+2.	Review displays complete student, course and result details.
+3.	Exam Officer can approve and publish reviewed results.
+4.	Exam Officer can reject results with mandatory comments.
+5.	Exam Officer can return results for correction where supported.
+6.	Moderation comments and rejection reasons persist.
+7.	Workflow status updates accurately.
+8.	Bulk moderation and publishing remain functional and safe.
+9.	Only eligible HOD-approved results can enter Gate 2.
+10.	All moderation decisions are auditable.
+11.	Unpublished results remain inaccessible to students.
+12.	Published results become visible through the existing student results portal.
+13.	The workflow is responsive.
+14.	No unrelated portal functionality or academic records are modified.
+14. EDOCASTI — Fix Student Academic Results to Display Both First and Second Semesters
+Correct and enhance the existing Student Portal → My Academic Results & Course Movement page so students can view their academic results and course movement for both First Semester and Second Semester within the selected academic session.
+The feature must not be restricted to First Semester courses.
+1. Both Semesters Must Be Supported
+The My Academic Results & Course Movement section must support:
+•	First Semester
+•	Second Semester
+for every applicable academic session.
+The current page appears to display courses from both semesters together while showing only a First Semester heading, semester GPA and credit units. Correct this behavior.
+Do not assume that all displayed courses belong to the currently selected semester.
+2. Semester Selection Interface
+Within the existing My Academic Results & Course Movement page, introduce a clear semester selector.
+For example:
+Academic Session: 2025/2026
+•	First Semester
+•	Second Semester
+The student should be able to switch between the two semesters without leaving the academic results page.
+The selected semester should control:
+•	Course list.
+•	Course movement workflow.
+•	Published scores.
+•	Grades.
+•	Grade points.
+•	Semester GPA.
+•	Semester credit units.
+•	Semester result slip.
+•	Result status statistics.
+Clearly identify the active semester at all times.
+3. First Semester Results
+When First Semester is selected, display only courses belonging to First Semester of the selected academic session.
+Display:
+•	First Semester heading.
+•	Academic session.
+•	First Semester GPA.
+•	First Semester total credit units.
+•	First Semester courses only.
+•	First Semester course movement.
+•	First Semester result slip print action.
+Do not include Second Semester courses or grades in the First Semester GPA, credit units or slip.
+4. Second Semester Results
+When Second Semester is selected, display only courses belonging to Second Semester of the selected academic session.
+Display:
+•	Second Semester heading.
+•	Academic session.
+•	Second Semester GPA.
+•	Second Semester total credit units.
+•	Second Semester courses only.
+•	Second Semester course movement.
+•	Second Semester result slip print action.
+Do not include First Semester courses or grades in the Second Semester GPA, credit units or slip.
+If Second Semester results have not yet been submitted or published, display a clear empty or pending state instead of incorrectly showing First Semester records.
+5. Course Movement Tracking
+For each course in the selected semester, preserve the existing course movement workflow:
+1.	Lecturer Score Submission.
+2.	HOD Review and Approval.
+3.	Exam Officer Moderation and Publication.
+Display the actual status of each stage for each course.
+Examples of status:
+•	Awaiting Lecturer Submission.
+•	Submitted by Lecturer.
+•	Awaiting HOD Approval.
+•	Approved by HOD.
+•	Awaiting Exam Officer Moderation.
+•	Published.
+•	Rejected.
+•	Returned for Correction, where applicable.
+Numeric scores, grades and grade points should remain hidden until the institutional publication rules permit student visibility.
+6. Semester-Specific Result Table
+The table should dynamically display the selected semester's actual course records.
+Course Code	Course Title	Course Movement	CA	Exam	Total	Grade	Grade Point
+Ensure:
+•	Course titles come from actual course records.
+•	Each course is associated with the correct semester.
+•	Scores are accurate.
+•	Grade calculations use institutional grading rules.
+•	Course movement is linked to the correct result record.
+•	No duplicated or cross-semester records appear.
+7. Semester GPA and Credit Units
+Calculate GPA and total credit units independently for each semester.
+First Semester GPA must use only First Semester courses.
+Second Semester GPA must use only Second Semester courses.
+Use the institution's existing GPA calculation logic, grade-point system and course-credit rules.
+Do not reuse the First Semester GPA for Second Semester.
+Do not mix both semesters' credit units when displaying an individual semester summary.
+8. Academic Session Selection
+Ensure the page supports semester selection within the selected academic session.
+For example:
+•	2025/2026 — First Semester.
+•	2025/2026 — Second Semester.
+•	2024/2025 — First Semester.
+•	2024/2025 — Second Semester.
+Students should be able to view results for other academic sessions where records are available and permitted.
+Session selection and semester selection must work together.
+9. Printing Semester Result Slips
+The Print Semester Slip action must generate a slip for only the currently selected semester.
+The slip should include:
+•	Institution name and logo.
+•	Student full name.
+•	Matriculation number.
+•	Programme.
+•	Department.
+•	Level.
+•	Academic session.
+•	Semester.
+•	Courses for that semester only.
+•	Course codes and full titles.
+•	Credit units.
+•	CA scores.
+•	Examination scores.
+•	Total scores.
+•	Grades.
+•	Grade points.
+•	Semester GPA.
+•	Total semester credit units.
+Do not include courses from the other semester in the printed slip.
+Ensure the printed slip is properly formatted and professional.
+10. Backend and Database Validation
+Ensure the backend/API supports proper semester-specific result retrieval.
+Each result must be correctly associated with:
+•	Student.
+•	Course.
+•	Academic session.
+•	Semester.
+•	Lecturer submission.
+•	HOD approval.
+•	Exam Officer moderation.
+•	Publication status.
+Use the actual stored semester information.
+Do not determine semester solely from course name prefixes such as FS or SS.
+Do not use hardcoded sample data or fabricate semester records.
+If the API currently retrieves all session results without semester filtering, correct the API and frontend data mapping accordingly.
+11. UI/UX
+Maintain the existing EDOCASTI student portal branding and layout.
+The semester selector should be clearly visible and easy to use.
+The results table, GPA summary, course movement and print slip should update when the student switches semesters.
+Ensure responsiveness on desktop, tablet and mobile.
+12. Scope and Preservation
+Implement this within the existing:
+Student Portal → My Academic Results & Course Movement
+Do not create a separate results page or results system.
+Do not break:
+•	Student dashboard.
+•	Course enrolment.
+•	Course registration.
+•	Lecturer result submission.
+•	HOD result review.
+•	Exam Officer moderation.
+•	Result publication.
+•	GPA calculation.
+•	Academic journey.
+•	Existing print functionality.
+Preserve all existing result records.
+13. Acceptance Criteria
+1.	First Semester results are displayed separately.
+2.	Second Semester results are displayed separately.
+3.	The student can switch between semesters.
+4.	The semester heading accurately reflects the selected semester.
+5.	First Semester GPA is calculated from First Semester courses only.
+6.	Second Semester GPA is calculated from Second Semester courses only.
+7.	Credit units are semester-specific.
+8.	Course movement is correctly displayed for each semester.
+9.	Published results are shown only according to existing publication rules.
+10.	Printed slips contain only courses from the selected semester.
+11.	Academic session and semester filters work together.
+12.	No course is incorrectly assigned to a semester based on its name.
+13.	No duplicate or mixed-semester records appear.
+14.	No unrelated functionality is modified.
+15. EDOCASTI — Registrar Bulk Academic Advancement
+Enhance the existing Registrar → Academic Progression & Graduation Standing module to allow the Registrar to advance multiple eligible students simultaneously using a secure bulk advancement workflow.
+The Registrar must be able to select multiple eligible students from the academic progression table and advance them in one operation, while preserving all existing academic progression rules.
+1. Bulk Advancement Selection
+On the existing Academic Progression & Graduation Standing page, add selection checkboxes for eligible student records.
+Enhance the table to support:
+•	Individual student selection.
+•	Select all eligible filtered students.
+•	Deselect all.
+•	Selection count.
+•	Bulk Advance action button.
+Example:
+| Select | Student | Matric No | Programme | Current Stage | Compulsory Clearance | Outstanding | Action |
+|---|---|---|---|---|---|---|
+| Checkbox | Student A | Matric No | Physics | ND I | 12/12 | 0 | History |
+| Checkbox | Student B | Matric No | Agronomy | ND I | 12/12 | 0 | History |
+| Checkbox | Student C | Matric No | Chemistry | ND I | 10/12 | 2 | History |
+Only eligible students should be selectable for advancement.
+2. Eligibility Rules
+Before allowing a student to be advanced, the system must validate the student's eligibility using the existing academic progression rules.
+Eligibility must consider:
+•	Current academic stage.
+•	ND I compulsory course clearance.
+•	ND II compulsory course clearance, where applicable.
+•	Outstanding compulsory courses.
+•	Existing progression rules.
+•	Academic progression history.
+•	Graduation standing where applicable.
+•	Any existing institutional progression restrictions.
+Do not advance students who have outstanding compulsory requirements or who otherwise fail the institution's progression criteria.
+The existing 3-year extension policy and Third Class graduation rules must remain intact.
+3. Bulk Advance Button
+Add a clearly visible button:
+Advance Selected Eligible Students
+The button should:
+•	Be disabled when no eligible students are selected.
+•	Display the number of selected students.
+•	Revalidate eligibility before execution.
+•	Allow only eligible students to be processed.
+•	Provide clear feedback on success, failure and skipped records.
+Example:
+Advance Selected Eligible Students (8)
+4. Confirmation Modal
+Before processing bulk advancement, display a confirmation modal.
+Include:
+•	Number of students selected.
+•	Student names.
+•	Matriculation numbers.
+•	Current academic stage.
+•	Proposed next stage.
+•	Eligibility status.
+•	Any progression notes.
+Display a clear warning that the operation will update the academic progression records for the selected students.
+Buttons:
+•	Cancel.
+•	Confirm Bulk Advancement.
+Do not execute the advancement until the Registrar confirms.
+5. Advancement Processing
+When the Registrar confirms:
+•	Process each selected student independently against the backend eligibility rules.
+•	Advance eligible students to the appropriate next academic stage.
+•	Update the academic progression record.
+•	Preserve the existing progression sequence.
+•	Record the advancement date.
+•	Record the Registrar who performed the advancement.
+•	Update the student's current academic stage in the student portal and relevant academic systems.
+•	Ensure that course registration, student dashboard, academic journey and progression records reflect the new stage where appropriate.
+Do not advance students who are not eligible.
+6. Safe Bulk Processing
+Bulk advancement must not fail completely because one student is ineligible or has an unexpected record issue.
+For each selected student:
+•	Revalidate eligibility on the backend.
+•	Process the advancement independently.
+•	Skip ineligible records safely.
+•	Report the reason for each skipped student.
+•	Prevent duplicate advancement.
+•	Prevent advancing the same student twice through repeated clicks or concurrent requests.
+•	Use transactional safeguards to preserve data integrity.
+7. Results Summary After Processing
+After bulk advancement, display a clear summary:
+Bulk Advancement Completed
+•	Successfully advanced.
+•	Failed.
+•	Skipped due to ineligibility.
+Provide a detailed list:
+Student	Matric No	Result	Details
+Student A	Matric No	Advanced	ND I → ND II
+Student B	Matric No	Skipped	Outstanding compulsory courses
+Student C	Matric No	Failed	Record validation issue
+Refresh the table automatically after processing.
+8. Filters and Search
+Preserve and enhance the existing search/filter functionality.
+Allow the Registrar to filter students by:
+•	Programme.
+•	Department.
+•	Current stage.
+•	Academic progression status.
+•	Compulsory clearance.
+•	Graduation eligibility.
+•	Students eligible for advancement.
+•	Students with outstanding compulsory courses.
+Bulk selection must apply safely to the filtered records.
+The Select All Eligible action must only select eligible students within the current filtered result set, not all students in the database.
+9. Individual Advancement Preservation
+Preserve the existing individual Advance action.
+The Registrar must still be able to advance one student at a time where necessary.
+Bulk advancement must complement, not replace, the existing individual advancement workflow.
+The individual and bulk advancement operations must use the same backend eligibility rules.
+10. Progression History and Audit Trail
+Maintain a complete academic progression history for every student.
+Record:
+•	Student.
+•	Matriculation number.
+•	Previous academic stage.
+•	New academic stage.
+•	Advancement date.
+•	Registrar who performed the action.
+•	Advancement method (Individual or Bulk).
+•	Progression eligibility validation.
+•	Relevant notes.
+•	Outcome.
+The student's History action must continue to display previous progression records.
+Bulk advancement should not overwrite or erase earlier history.
+11. Backend Security
+•	Restrict bulk advancement to authorized Registrar accounts.
+•	Enforce authorization on the backend.
+•	Validate every student independently.
+•	Prevent unauthorized stage changes.
+•	Prevent duplicate progression records.
+•	Prevent concurrent conflicting advancements.
+•	Maintain audit records.
+•	Preserve student academic records.
+12. UI/UX
+Maintain the existing EDOCASTI Registrar workspace, design system and branding.
+The bulk advancement interface should:
+•	Be clear and professional.
+•	Be responsive on desktop, tablet and mobile.
+•	Display eligible and ineligible students clearly.
+•	Make selection and confirmation easy to understand.
+•	Provide meaningful feedback after processing.
+13. Scope
+Implement this feature within the existing:
+Institutional Admin → Registrar → Academic Progression & Graduation Standing
+Do not create a separate academic progression system.
+Do not break:
+•	Existing individual advancement.
+•	ND I / ND II compulsory clearance.
+•	Academic progression history.
+•	3-year extension policy.
+•	Automatic Third Class graduation rules.
+•	Graduation eligibility.
+•	Course registration.
+•	Student dashboard.
+•	Academic records.
+Preserve all existing progression records and unrelated functionality.
+14. Acceptance Criteria
+1.	Registrar can select multiple eligible students.
+2.	Registrar can advance selected eligible students in bulk.
+3.	Ineligible students cannot be advanced.
+4.	Eligibility is revalidated by the backend.
+5.	Bulk advancement requires confirmation.
+6.	Each student's progression is processed safely and independently.
+7.	Failed or skipped records do not corrupt successful records.
+8.	A detailed processing summary is displayed.
+9.	Progression history is recorded for every successful advancement.
+10.	Individual advancement remains functional.
+11.	The same progression rules apply to individual and bulk advancement.
+12.	Filters and search work with bulk selection.
+13.	No duplicate advancement occurs.
+14.	No unrelated portal functionality is modified.
+16. 
+

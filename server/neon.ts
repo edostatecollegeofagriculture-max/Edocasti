@@ -4,7 +4,6 @@ import pg from 'pg';
 dotenv.config({ override: true });
 
 const { Pool } = pg;
-
 const DATABASE_URL = (process.env.DATABASE_URL || '').trim();
 
 export type PgClientLike = {
@@ -30,16 +29,53 @@ if (DATABASE_URL) {
       idleTimeoutMillis: 30000,
       ssl: { rejectUnauthorized: false },
     });
+
     pool.on('error', (err) => {
-      console.warn('[EDOCASTI] PostgreSQL pool idle-connection error:', (err as any)?.message || err);
+      console.warn(
+        '[EDOCASTI] PostgreSQL pool idle-connection error:',
+        (err as any)?.message || err
+      );
     });
+
     pgPool = pool;
   } catch (err) {
-    console.warn('[EDOCASTI] PostgreSQL pool init skipped - using local store:', err);
+    console.warn('[EDOCASTI] PostgreSQL pool initialization failed:', err);
     pgPool = null;
   }
 } else {
   console.log('[EDOCASTI] DATABASE_URL not configured - using local JSON/in-memory store.');
+}
+
+function getExpectedDatabaseName(): string {
+  return (process.env.EDOCASTI_EXPECTED_DATABASE_NAME || '').trim();
+}
+
+function assertExpectedDatabaseConfigured(): string {
+  const expected = getExpectedDatabaseName();
+
+  if (!expected) {
+    throw new Error(
+      '[EDOCASTI] PostgreSQL access refused: EDOCASTI_EXPECTED_DATABASE_NAME must be explicitly configured.'
+    );
+  }
+
+  return expected;
+}
+
+async function verifyDatabaseIdentity(client: PgClientLike): Promise<void> {
+  const expected = assertExpectedDatabaseConfigured();
+
+  const result = await client.query(
+    'SELECT current_database() AS database_name'
+  );
+
+  const actual = String(result.rows?.[0]?.database_name || '').trim();
+
+  if (!actual || actual !== expected) {
+    throw new Error(
+      `[EDOCASTI] PostgreSQL identity mismatch: expected database "${expected}", received "${actual || 'unknown'}". Connection refused.`
+    );
+  }
 }
 
 export function setPgPoolOverrideForTesting(pool: PgPoolLike | null): void {
@@ -51,23 +87,28 @@ export function isPostgresConfigured(): boolean {
 }
 
 export async function getPgClient(): Promise<PgClientLike | null> {
-  if (pgPoolOverride) {
-    return await pgPoolOverride.connect();
-  }
-  if (!pgPool) return null;
+  if (!pgPoolOverride && !pgPool) return null;
+
+  // Refuse before connecting if the required identity is not configured.
+  assertExpectedDatabaseConfigured();
+
+  let client: PgClientLike;
+
   try {
-    const client = await pgPool.connect();
-    postgresDisabled = false;
-    return client;
+    client = pgPoolOverride
+      ? await pgPoolOverride.connect()
+      : await pgPool!.connect();
   } catch (err: any) {
     const msg = String(err?.message || err || '');
+
     const isHardFailure =
       msg.includes('password authentication failed') ||
       (msg.includes('database') && msg.includes('does not exist')) ||
       (msg.includes('role') && msg.includes('does not exist'));
+
     if (isHardFailure) {
       console.warn(
-        '[EDOCASTI] PostgreSQL hard-failure (auth/config) - disabling until restart:',
+        '[EDOCASTI] PostgreSQL authentication/configuration failure - disabling until restart:',
         msg
       );
       postgresDisabled = true;
@@ -77,33 +118,33 @@ export async function getPgClient(): Promise<PgClientLike | null> {
         msg
       );
     }
+
     return null;
+  }
+
+  try {
+    await verifyDatabaseIdentity(client);
+
+    if (!pgPoolOverride) {
+      postgresDisabled = false;
+    }
+
+    return client;
+  } catch (err) {
+    client.release();
+    throw err;
   }
 }
 
 export async function testPostgresConnection(): Promise<boolean> {
-  if (pgPoolOverride) {
-    try {
-      const res = await pgPoolOverride.query('SELECT 1 AS connected');
-      return Boolean(res.rows?.[0]?.connected === 1);
-    } catch {
-      return false;
-    }
-  }
-  if (!pgPool) return false;
+  const client = await getPgClient();
+
+  if (!client) return false;
+
   try {
-    const res = await pgPool.query('SELECT 1 AS connected');
-    postgresDisabled = false;
+    const res = await client.query('SELECT 1 AS connected');
     return Boolean(res.rows?.[0]?.connected === 1);
-  } catch (err: any) {
-    const msg = String(err?.message || err || '');
-    if (
-      msg.includes('password authentication failed') ||
-      (msg.includes('database') && msg.includes('does not exist')) ||
-      (msg.includes('role') && msg.includes('does not exist'))
-    ) {
-      postgresDisabled = true;
-    }
-    return false;
+  } finally {
+    client.release();
   }
 }

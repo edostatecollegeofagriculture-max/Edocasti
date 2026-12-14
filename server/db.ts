@@ -1,4 +1,4 @@
-﻿import crypto from 'node:crypto';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
@@ -109,10 +109,17 @@ function isConsolidatedSessionInvoiceTitle(title: unknown): boolean {
 
 class DatabaseEngine {
   private usePostgresState = process.env.EDOCASTI_USE_POSTGRES_STATE === 'true';
+  private postgresStateReady = false;
+  private postgresRevision = 0;
+  private postgresWriteQueue: Promise<void> = Promise.resolve();
+  private postgresWriteError: Error | null = null;
   private state: Record<string, any>;
 
   constructor() {
-    if (process.env.EDOCASTI_READ_ONLY_DATA !== 'true') {
+    if (
+      process.env.EDOCASTI_READ_ONLY_DATA !== 'true' &&
+      !this.usePostgresState
+    ) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
     this.state = this.loadDatabase();
@@ -207,50 +214,94 @@ class DatabaseEngine {
 
   public async initializePersistentStore(): Promise<void> {
     if (!this.usePostgresState) return;
+
+    this.postgresStateReady = false;
+    this.postgresRevision = 0;
+    this.postgresWriteError = null;
+    this.postgresWriteQueue = Promise.resolve();
+
     const client = await getPgClient();
-    if (!client) return;
+    if (!client) {
+      throw new Error(
+        '[EDOCASTI] PostgreSQL state is enabled, but no verified database connection is available.'
+      );
+    }
+
     try {
       await client.query('BEGIN');
-      await client.query(`
-        CREATE TABLE IF NOT EXISTS ecasti_application_state (
-          singleton_id SMALLINT PRIMARY KEY CHECK (singleton_id = 1),
-          state JSONB NOT NULL,
-          revision BIGINT NOT NULL DEFAULT 1 CHECK (revision > 0),
-          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )
-      `);
-      await client.query("SELECT pg_advisory_xact_lock(hashtext('ecasti-json-state-v2'))");
-      const res = await client.query('SELECT state FROM ecasti_application_state WHERE singleton_id = 1');
-      if (res.rows.length > 0) {
+await client.query(
+        "SELECT pg_advisory_xact_lock(hashtext('ecasti-json-state-v2'))"
+      );
+
+      const res = await client.query(
+        'SELECT state, revision FROM ecasti_application_state WHERE singleton_id = 1 FOR UPDATE'
+      );
+
+      if (res.rows.length > 1) {
+        throw new Error('[EDOCASTI] Persistent state contains multiple singleton rows.');
+      }
+
+      if (res.rows.length === 1) {
         const raw = res.rows[0].state;
         this.state = typeof raw === 'string' ? JSON.parse(raw) : raw;
-        const reconciled = this.reconcileLoadedState(this.state);
-        if (reconciled) {
-          await client.query(
-            `UPDATE ecasti_application_state
-                SET state = $1::jsonb, revision = revision + 1, updated_at = NOW()
-              WHERE singleton_id = 1`,
-            [JSON.stringify(this.state)]
-          );
+
+        const revision = Number(res.rows[0].revision);
+        if (!Number.isSafeInteger(revision) || revision < 1) {
+          throw new Error('[EDOCASTI] Persistent state has an invalid revision.');
         }
+
+        this.postgresRevision = revision;
+
+        const reconciled = this.reconcileLoadedState(this.state);
+
+        if (reconciled) {
+          const updated = await client.query(
+            `UPDATE ecasti_application_state
+                SET state = $1::jsonb,
+                    revision = revision + 1,
+                    updated_at = NOW()
+              WHERE singleton_id = 1
+                AND revision = $2
+              RETURNING revision`,
+            [JSON.stringify(this.state), this.postgresRevision]
+          );
+
+          if (updated.rowCount !== 1 || updated.rows.length !== 1) {
+            throw new Error('[EDOCASTI] Persistent state revision changed during initialization.');
+          }
+
+          const nextRevision = Number(updated.rows[0].revision);
+          if (!Number.isSafeInteger(nextRevision) || nextRevision !== revision + 1) {
+            throw new Error('[EDOCASTI] Persistent state revision verification failed.');
+          }
+
+          this.postgresRevision = nextRevision;
+        }
+
         console.log('[EDOCASTI] Loaded durable application state from PostgreSQL.');
       } else {
-        await client.query(
-          'INSERT INTO ecasti_application_state (singleton_id, state) VALUES (1, $1::jsonb)',
-          [JSON.stringify(this.state)]
+        throw new Error(
+          '[EDOCASTI] PostgreSQL state table is empty. Refusing to initialize from generated seed data. Run the separately reviewed JSON-to-PostgreSQL migration after verifying the target database and source data.'
         );
-        console.log('[EDOCASTI] Initialized PostgreSQL from current in-memory state.');
       }
+
       await client.query('COMMIT');
+      this.postgresStateReady = true;
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
-      console.warn('[EDOCASTI] PostgreSQL persistent state init skipped:', err);
+      this.postgresStateReady = false;
+      this.postgresRevision = 0;
+      console.error('[EDOCASTI] PostgreSQL persistent state initialization failed:', err);
+      throw err;
     } finally {
       client.release();
     }
   }
-
   private loadDatabase(): Record<string, any> {
+    // PostgreSQL mode must not import or reconcile local JSON state.
+    if (this.usePostgresState) {
+      return this.generateSeedData();
+    }
     if (fs.existsSync(DB_FILE)) {
       try {
         const parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf-8'));
@@ -512,35 +563,109 @@ class DatabaseEngine {
     if (process.env.EDOCASTI_READ_ONLY_DATA === 'true') {
       throw new Error('[EDOCASTI] Write blocked: read-only data mode is enabled.');
     }
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+
     const toSave = customState ?? this.state;
     const snapshot = JSON.stringify(toSave);
+
+    if (this.usePostgresState) {
+      if (!this.postgresStateReady) {
+        throw new Error(
+          '[EDOCASTI] PostgreSQL state is not initialized; refusing to discard a state write.'
+        );
+      }
+
+      if (this.postgresWriteError) {
+        throw new Error(
+          '[EDOCASTI] PostgreSQL persistence is in a failed state. Flush/restart is required.',
+          { cause: this.postgresWriteError }
+        );
+      }
+
+      const task = this.postgresWriteQueue.then(async () => {
+        if (this.postgresWriteError) {
+          throw this.postgresWriteError;
+        }
+
+        await this.persistStateToPostgres(snapshot);
+      });
+
+      this.postgresWriteQueue = task.catch((err: unknown) => {
+        this.postgresWriteError =
+          err instanceof Error ? err : new Error(String(err));
+      });
+
+      return;
+    }
+
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+
     const tmpFile = `${DB_FILE}.tmp`;
     fs.writeFileSync(tmpFile, snapshot, 'utf-8');
     fs.renameSync(tmpFile, DB_FILE);
+  }
 
-    if (this.usePostgresState) {
-      void this.persistStateToPostgres(snapshot);
+  public async flushPendingWrites(): Promise<void> {
+    if (!this.usePostgresState) return;
+
+    if (!this.postgresStateReady) {
+      throw new Error('[EDOCASTI] Cannot flush: PostgreSQL state is not initialized.');
+    }
+
+    await this.postgresWriteQueue;
+
+    if (this.postgresWriteError) {
+      throw new Error(
+        '[EDOCASTI] PostgreSQL persistence failed. Pending writes cannot be confirmed.',
+        { cause: this.postgresWriteError }
+      );
     }
   }
 
   private async persistStateToPostgres(snapshot: string): Promise<void> {
+    if (!this.postgresStateReady) {
+      throw new Error('[EDOCASTI] PostgreSQL state is not ready for persistence.');
+    }
+
     const client = await getPgClient();
-    if (!client) return;
+
+    if (!client) {
+      throw new Error('[EDOCASTI] No verified PostgreSQL connection is available for state persistence.');
+    }
+
     try {
-      await client.query(
+      const expectedRevision = this.postgresRevision;
+
+      const result = await client.query(
         `UPDATE ecasti_application_state
-            SET state = $1::jsonb, revision = revision + 1, updated_at = NOW()
-          WHERE singleton_id = 1`,
-        [snapshot]
+            SET state = $1::jsonb,
+                revision = revision + 1,
+                updated_at = NOW()
+          WHERE singleton_id = 1
+            AND revision = $2
+          RETURNING revision`,
+        [snapshot, expectedRevision]
       );
-    } catch (err) {
-      console.warn('[EDOCASTI] Failed to persist state to PostgreSQL:', err);
+
+      if (result.rowCount !== 1 || result.rows.length !== 1) {
+        throw new Error(
+          '[EDOCASTI] Persistent-state revision conflict or missing singleton row. Write refused.'
+        );
+      }
+
+      const nextRevision = Number(result.rows[0].revision);
+
+      if (
+        !Number.isSafeInteger(nextRevision) ||
+        nextRevision !== expectedRevision + 1
+      ) {
+        throw new Error('[EDOCASTI] PostgreSQL returned an unexpected state revision.');
+      }
+
+      this.postgresRevision = nextRevision;
     } finally {
       client.release();
     }
   }
-
   public logAudit(params: {
     action: string;
     resource: string;

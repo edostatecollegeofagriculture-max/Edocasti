@@ -1,125 +1,292 @@
 /**
- * Patch the four mis-tagged courses inside ecasti_application_state.state
- * in Postgres, so the JSONB row matches the corrected JSON file.
+ * Controlled correction of four course classifications in PostgreSQL.
  *
  * SAFETY:
- *   - Reads the row, finds each course by id in state.courses.
- *   - Updates only programmeId and departmentId for the four target courses.
- *   - Writes back as one UPDATE ... SET state = $1::jsonb.
- *   - Bumps revision by 1.
- *   - Refuses if any course is not found.
- *   - Default DRY-RUN; --apply required.
+ *   - Dry-run by default.
+ *   - Requires --apply for persistent changes.
+ *   - Requires an exact EDOCASTI_EXPECTED_DATABASE_NAME match.
+ *   - Restricts expected database names to the approved staging databases.
+ *   - Uses a row lock and transaction during apply.
+ *   - Verifies unique course IDs and exactly one state row.
+ *   - Checks revision increment and reads back the persisted values.
+ *   - Always closes the PostgreSQL client.
  */
+
+require('dotenv').config({ override: true });
+
 const { Client } = require('pg');
 
-const ALLOWED_DBS = new Set(['edocasti_pg', 'ecasti_staging_db']);
+const ALLOWED_DBS = new Set(['ecasti_staging_db']);
 
 const FIXES = [
-  { id: 'crs-com111', programmeId: 'prog-nd-cs',     departmentId: 'dept-cs' },
-  { id: 'crs-com112', programmeId: 'prog-nd-cs',     departmentId: 'dept-cs' },
-  { id: 'crs-slt111', programmeId: 'prog-nd-slt',    departmentId: 'dept-slt' },
-  { id: 'crs-ahp111', programmeId: 'prog-nd-animal', departmentId: 'dept-animal' },
+  { id: 'crs-com111', programmeId: 'prog-nd-cs', departmentId: 'dept-cs' },
+  { id: 'crs-com112', programmeId: 'prog-nd-cs', departmentId: 'dept-cs' },
+  { id: 'crs-slt111', programmeId: 'prog-nd-slt', departmentId: 'dept-slt' },
+  { id: 'crs-ahp111', programmeId: 'prog-nd-animal', departmentId: 'dept-animal' }
 ];
 
-async function main() {
+function requireDatabaseConfiguration() {
   if (process.env.NODE_ENV === 'production') {
-    console.error('[FATAL] Refusing to run with NODE_ENV=production.');
-    process.exit(1);
+    throw new Error('Refusing to run with NODE_ENV=production.');
   }
-  const apply = process.argv.includes('--apply');
-  const url = process.env.EDOCASTI_LOCAL_DATABASE_URL || process.env.DATABASE_URL;
+
+  const expected = String(
+    process.env.EDOCASTI_EXPECTED_DATABASE_NAME || ''
+  ).trim();
+
+  if (!expected) {
+    throw new Error('EDOCASTI_EXPECTED_DATABASE_NAME is required.');
+  }
+
+  if (!ALLOWED_DBS.has(expected)) {
+    throw new Error('Expected database is not in the approved allowlist.');
+  }
+
+  const url = String(
+    process.env.EDOCASTI_LOCAL_DATABASE_URL ||
+    process.env.DATABASE_URL ||
+    ''
+  ).trim();
+
   if (!url) {
-    console.error('[FATAL] Neither EDOCASTI_LOCAL_DATABASE_URL nor DATABASE_URL is set.');
-    process.exit(1);
+    throw new Error('No database connection URL is configured.');
   }
+
+  return { expected, url };
+}
+
+function parseState(raw) {
+  const state = typeof raw === 'string' ? JSON.parse(raw) : raw;
+
+  if (!state || typeof state !== 'object' || Array.isArray(state)) {
+    throw new Error('Application state is not a valid object.');
+  }
+
+  if (!Array.isArray(state.courses)) {
+    throw new Error('Application state courses collection is invalid.');
+  }
+
+  return state;
+}
+
+function buildCourseIndex(courses) {
+  const index = new Map();
+
+  for (const course of courses) {
+    if (!course || typeof course.id !== 'string' || !course.id) {
+      throw new Error('A course has a missing or invalid ID.');
+    }
+
+    if (index.has(course.id)) {
+      throw new Error('Duplicate course ID detected: ' + course.id);
+    }
+
+    index.set(course.id, course);
+  }
+
+  return index;
+}
+
+function verifyTargetValues(state) {
+  const index = buildCourseIndex(state.courses);
+
+  for (const fix of FIXES) {
+    const course = index.get(fix.id);
+
+    if (!course) {
+      throw new Error('Required course not found: ' + fix.id);
+    }
+
+    if (
+      course.programmeId !== fix.programmeId ||
+      course.departmentId !== fix.departmentId
+    ) {
+      throw new Error('Persisted course values did not match: ' + fix.id);
+    }
+  }
+}
+
+async function main() {
+  const apply = process.argv.includes('--apply');
+
+  const { expected, url } = requireDatabaseConfiguration();
 
   const client = new Client({ connectionString: url });
-  await client.connect();
+  let connected = false;
+  let transactionStarted = false;
 
   try {
-    const idr = await client.query('SELECT current_database() AS db');
-    const dbName = String(idr.rows[0].db);
-    console.log('Target database:', dbName);
-    if (!ALLOWED_DBS.has(dbName)) {
-      console.error(`[FATAL] Database "${dbName}" not in allow-list.`);
-      process.exit(1);
-    }
+    await client.connect();
+    connected = true;
 
-    const r = await client.query(
-      'SELECT state, revision FROM ecasti_application_state WHERE singleton_id = 1'
+    const identity = await client.query(
+      'SELECT current_database() AS database_name'
     );
-    if (!r.rowCount) {
-      console.error('[FATAL] ecasti_application_state row 1 not found.');
-      process.exit(1);
-    }
-    console.log('Current revision:', r.rows[0].revision);
 
-    const state = r.rows[0].state;
-    if (!Array.isArray(state.courses)) {
-      console.error('[FATAL] state.courses is not an array in the DB row.');
-      process.exit(1);
+    if (identity.rows.length !== 1) {
+      throw new Error('Could not establish database identity.');
     }
 
-    const byId = new Map(state.courses.map((c) => [c.id, c]));
+    const actual = String(identity.rows[0].database_name || '');
+
+    if (actual !== expected) {
+      throw new Error('Actual database does not match expected database.');
+    }
+
+    console.log('Database identity verified:', actual);
+
+    if (apply) {
+      await client.query('BEGIN');
+      transactionStarted = true;
+    }
+
+    const read = await client.query(
+      `SELECT state, revision
+         FROM ecasti_application_state
+        WHERE singleton_id = 1
+        ${apply ? 'FOR UPDATE' : ''}`
+    );
+
+    if (read.rows.length !== 1) {
+      throw new Error('Expected exactly one application-state row.');
+    }
+
+    const originalRevision = Number(read.rows[0].revision);
+
+    if (!Number.isSafeInteger(originalRevision) || originalRevision < 1) {
+      throw new Error('Application-state revision is invalid.');
+    }
+
+    const state = parseState(read.rows[0].state);
+    const courseIndex = buildCourseIndex(state.courses);
     const changes = [];
+
     for (const fix of FIXES) {
-      const c = byId.get(fix.id);
-      if (!c) {
-        console.error(`[FATAL] Course "${fix.id}" not found in DB state.courses.`);
-        process.exit(1);
+      const course = courseIndex.get(fix.id);
+
+      if (!course) {
+        throw new Error('Required course not found: ' + fix.id);
       }
-      const before = { programmeId: c.programmeId, departmentId: c.departmentId };
-      const after = { programmeId: fix.programmeId, departmentId: fix.departmentId };
-      if (before.programmeId === after.programmeId &&
-          before.departmentId === after.departmentId) {
-        console.log(`[skip] ${fix.id} already correct`);
+
+      const before = {
+        programmeId: course.programmeId,
+        departmentId: course.departmentId
+      };
+
+      if (
+        before.programmeId === fix.programmeId &&
+        before.departmentId === fix.departmentId
+      ) {
         continue;
       }
-      changes.push({ id: fix.id, before, after });
-      c.programmeId = fix.programmeId;
-      c.departmentId = fix.departmentId;
+
+      changes.push({
+        id: fix.id,
+        before,
+        after: {
+          programmeId: fix.programmeId,
+          departmentId: fix.departmentId
+        }
+      });
+
+      course.programmeId = fix.programmeId;
+      course.departmentId = fix.departmentId;
     }
 
-    console.log('\n=== CHANGES ===');
-    for (const c of changes) {
-      console.log(`${c.id}`);
-      console.log(`  programmeId : ${c.before.programmeId} -> ${c.after.programmeId}`);
-      console.log(`  departmentId: ${c.before.departmentId} -> ${c.after.departmentId}`);
+    console.log('Current revision:', originalRevision);
+    console.log('Courses requiring correction:', changes.length);
+
+    for (const change of changes) {
+      console.log('Course:', change.id);
+      console.log(
+        '  programmeId:',
+        String(change.before.programmeId),
+        '->',
+        change.after.programmeId
+      );
+      console.log(
+        '  departmentId:',
+        String(change.before.departmentId),
+        '->',
+        change.after.departmentId
+      );
     }
-    console.log(`\n${changes.length} course(s) to update in DB.`);
 
     if (changes.length === 0) {
-      console.log('Nothing to do. Exiting.');
+      console.log('All four target courses are already correct.');
+      if (transactionStarted) {
+        await client.query('ROLLBACK');
+        transactionStarted = false;
+      }
       return;
     }
 
     if (!apply) {
-      console.log('\n=== DRY-RUN ===');
-      console.log('No writes performed. Re-run with --apply to commit.');
+      console.log('DRY-RUN: no persistent changes performed.');
       return;
     }
 
-    await client.query('BEGIN');
-    try {
-      const upd = await client.query(
-        `UPDATE ecasti_application_state
-            SET state = $1::jsonb, revision = revision + 1, updated_at = NOW()
-          WHERE singleton_id = 1
-          RETURNING revision`,
-        [JSON.stringify(state)]
-      );
-      await client.query('COMMIT');
-      console.log('\nCommitted. New revision:', upd.rows[0].revision);
-      console.log('Status: STATE_COURSES_PATCHED');
-    } catch (e) {
-      await client.query('ROLLBACK');
-      throw e;
+    const update = await client.query(
+      `UPDATE ecasti_application_state
+          SET state = $1::jsonb,
+              revision = revision + 1,
+              updated_at = NOW()
+        WHERE singleton_id = 1
+          AND revision = $2
+        RETURNING revision`,
+      [JSON.stringify(state), originalRevision]
+    );
+
+    if (
+      update.rowCount !== 1 ||
+      update.rows.length !== 1 ||
+      Number(update.rows[0].revision) !== originalRevision + 1
+    ) {
+      throw new Error('State update or revision verification failed.');
     }
-  } catch (e) {
-    console.error('[FATAL]', e.message);
-    process.exit(1);
+
+    const readBack = await client.query(
+      `SELECT state, revision
+         FROM ecasti_application_state
+        WHERE singleton_id = 1`
+    );
+
+    if (readBack.rows.length !== 1) {
+      throw new Error('Could not read back exactly one state row.');
+    }
+
+    if (Number(readBack.rows[0].revision) !== originalRevision + 1) {
+      throw new Error('Persisted revision does not match expected revision.');
+    }
+
+    const verifiedState = parseState(readBack.rows[0].state);
+    verifyTargetValues(verifiedState);
+
+    await client.query('COMMIT');
+    transactionStarted = false;
+
+    console.log('Persisted course values verified.');
+    console.log('New revision:', originalRevision + 1);
+    console.log('Status: STATE_COURSES_PATCHED');
+  } catch (error) {
+    if (transactionStarted) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        console.error('[ROLLBACK ERROR]', rollbackError.message);
+      }
+      transactionStarted = false;
+    }
+
+    throw error;
   } finally {
-    await client.end();
+    if (connected) {
+      await client.end();
+    }
   }
 }
-main();
+
+main().catch(error => {
+  console.error('[FATAL]', error.message);
+  process.exitCode = 1;
+});

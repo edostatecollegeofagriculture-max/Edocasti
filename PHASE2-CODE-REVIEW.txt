@@ -1,0 +1,2522 @@
+EDOCASTI PHASE 2 - LOCAL CODE REVIEW
+Generated: 2026-12-14 20:12:14
+Read-only review. No source files changed.
+
+========== TRACKED DIFF: server.ts ==========
+diff --git a/server.ts b/server.ts
+index bf2e1c2..e21c83b 100644
+--- a/server.ts
++++ b/server.ts
+@@ -68,6 +68,62 @@ async function startServer() {
+   app.use(express.json({ limit: '16mb' }));
+   app.use(express.urlencoded({ extended: true, limit: '16mb' }));
+ 
++  // EDOCASTI_RESPONSE_DURABILITY_GUARD
++  // Do not report a successful mutation until queued PostgreSQL writes are confirmed.
++  app.use((req: Request, res: Response, next: NextFunction) => {
++    const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(
++      req.method.toUpperCase()
++    );
++
++    if (
++      !isMutation ||
++      process.env.EDOCASTI_USE_POSTGRES_STATE !== 'true'
++    ) {
++      next();
++      return;
++    }
++
++    const originalJson = res.json.bind(res);
++    let responseStarted = false;
++
++    res.json = ((body: any) => {
++      if (responseStarted) return res;
++      responseStarted = true;
++
++      // Preserve validation, authorization and other unsuccessful responses.
++      if (res.statusCode >= 400) {
++        originalJson(body);
++        return res;
++      }
++
++      void db.flushPendingWrites()
++        .then(() => {
++          if (!res.headersSent && !res.writableEnded) {
++            originalJson(body);
++          }
++        })
++        .catch((error: unknown) => {
++          console.error(
++            '[EDOCASTI] Mutation response withheld because persistence could not be confirmed:',
++            error instanceof Error ? error.message : 'Unknown persistence error'
++          );
++
++          if (!res.headersSent && !res.writableEnded) {
++            res.statusCode = 503;
++            originalJson({
++              success: false,
++              message: 'The operation could not be confirmed as persisted. Please check the current record before retrying.',
++            });
++          } else if (!res.writableEnded) {
++            res.end();
++          }
++        });
++
++      return res;
++    }) as Response['json'];
++
++    next();
++  });
+   app.get('/api/health', async (_req: Request, res: Response) => {
+     const pgConnected = process.env.EDOCASTI_READ_ONLY_DATA === 'true'
+       ? false
+
+========== TRACKED DIFF: server/db.ts ==========
+diff --git a/server/db.ts b/server/db.ts
+index 0925b53..5376db7 100644
+--- a/server/db.ts
++++ b/server/db.ts
+@@ -1,4 +1,4 @@
+-∩╗┐import crypto from 'node:crypto';
++import crypto from 'node:crypto';
+ import fs from 'node:fs';
+ import path from 'node:path';
+ import bcrypt from 'bcryptjs';
+@@ -109,10 +109,17 @@ function isConsolidatedSessionInvoiceTitle(title: unknown): boolean {
+ 
+ class DatabaseEngine {
+   private usePostgresState = process.env.EDOCASTI_USE_POSTGRES_STATE === 'true';
++  private postgresStateReady = false;
++  private postgresRevision = 0;
++  private postgresWriteQueue: Promise<void> = Promise.resolve();
++  private postgresWriteError: Error | null = null;
+   private state: Record<string, any>;
+ 
+   constructor() {
+-    if (process.env.EDOCASTI_READ_ONLY_DATA !== 'true') {
++    if (
++      process.env.EDOCASTI_READ_ONLY_DATA !== 'true' &&
++      !this.usePostgresState
++    ) {
+       fs.mkdirSync(DATA_DIR, { recursive: true });
+     }
+     this.state = this.loadDatabase();
+@@ -207,10 +214,22 @@ class DatabaseEngine {
+ 
+   public async initializePersistentStore(): Promise<void> {
+     if (!this.usePostgresState) return;
++
++    this.postgresStateReady = false;
++    this.postgresRevision = 0;
++    this.postgresWriteError = null;
++    this.postgresWriteQueue = Promise.resolve();
++
+     const client = await getPgClient();
+-    if (!client) return;
++    if (!client) {
++      throw new Error(
++        '[EDOCASTI] PostgreSQL state is enabled, but no verified database connection is available.'
++      );
++    }
++
+     try {
+       await client.query('BEGIN');
++
+       await client.query(`
+         CREATE TABLE IF NOT EXISTS ecasti_application_state (
+           singleton_id SMALLINT PRIMARY KEY CHECK (singleton_id = 1),
+@@ -219,38 +238,80 @@ class DatabaseEngine {
+           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+         )
+       `);
+-      await client.query("SELECT pg_advisory_xact_lock(hashtext('ecasti-json-state-v2'))");
+-      const res = await client.query('SELECT state FROM ecasti_application_state WHERE singleton_id = 1');
+-      if (res.rows.length > 0) {
++
++      await client.query(
++        "SELECT pg_advisory_xact_lock(hashtext('ecasti-json-state-v2'))"
++      );
++
++      const res = await client.query(
++        'SELECT state, revision FROM ecasti_application_state WHERE singleton_id = 1 FOR UPDATE'
++      );
++
++      if (res.rows.length > 1) {
++        throw new Error('[EDOCASTI] Persistent state contains multiple singleton rows.');
++      }
++
++      if (res.rows.length === 1) {
+         const raw = res.rows[0].state;
+         this.state = typeof raw === 'string' ? JSON.parse(raw) : raw;
++
++        const revision = Number(res.rows[0].revision);
++        if (!Number.isSafeInteger(revision) || revision < 1) {
++          throw new Error('[EDOCASTI] Persistent state has an invalid revision.');
++        }
++
++        this.postgresRevision = revision;
++
+         const reconciled = this.reconcileLoadedState(this.state);
++
+         if (reconciled) {
+-          await client.query(
++          const updated = await client.query(
+             `UPDATE ecasti_application_state
+-                SET state = $1::jsonb, revision = revision + 1, updated_at = NOW()
+-              WHERE singleton_id = 1`,
+-            [JSON.stringify(this.state)]
++                SET state = $1::jsonb,
++                    revision = revision + 1,
++                    updated_at = NOW()
++              WHERE singleton_id = 1
++                AND revision = $2
++              RETURNING revision`,
++            [JSON.stringify(this.state), this.postgresRevision]
+           );
++
++          if (updated.rowCount !== 1 || updated.rows.length !== 1) {
++            throw new Error('[EDOCASTI] Persistent state revision changed during initialization.');
++          }
++
++          const nextRevision = Number(updated.rows[0].revision);
++          if (!Number.isSafeInteger(nextRevision) || nextRevision !== revision + 1) {
++            throw new Error('[EDOCASTI] Persistent state revision verification failed.');
++          }
++
++          this.postgresRevision = nextRevision;
+         }
++
+         console.log('[EDOCASTI] Loaded durable application state from PostgreSQL.');
+       } else {
+-        await client.query(
+-          'INSERT INTO ecasti_application_state (singleton_id, state) VALUES (1, $1::jsonb)',
+-          [JSON.stringify(this.state)]
++        throw new Error(
++          '[EDOCASTI] PostgreSQL state table is empty. Refusing to initialize from generated seed data. Run the separately reviewed JSON-to-PostgreSQL migration after verifying the target database and source data.'
+         );
+-        console.log('[EDOCASTI] Initialized PostgreSQL from current in-memory state.');
+       }
++
+       await client.query('COMMIT');
++      this.postgresStateReady = true;
+     } catch (err) {
+       await client.query('ROLLBACK').catch(() => {});
+-      console.warn('[EDOCASTI] PostgreSQL persistent state init skipped:', err);
++      this.postgresStateReady = false;
++      this.postgresRevision = 0;
++      console.error('[EDOCASTI] PostgreSQL persistent state initialization failed:', err);
++      throw err;
+     } finally {
+       client.release();
+     }
+   }
+-
+   private loadDatabase(): Record<string, any> {
++    // PostgreSQL mode must not import or reconcile local JSON state.
++    if (this.usePostgresState) {
++      return this.generateSeedData();
++    }
+     if (fs.existsSync(DB_FILE)) {
+       try {
+         const parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf-8'));
+@@ -512,35 +573,109 @@ class DatabaseEngine {
+     if (process.env.EDOCASTI_READ_ONLY_DATA === 'true') {
+       throw new Error('[EDOCASTI] Write blocked: read-only data mode is enabled.');
+     }
+-    fs.mkdirSync(DATA_DIR, { recursive: true });
++
+     const toSave = customState ?? this.state;
+     const snapshot = JSON.stringify(toSave);
++
++    if (this.usePostgresState) {
++      if (!this.postgresStateReady) {
++        throw new Error(
++          '[EDOCASTI] PostgreSQL state is not initialized; refusing to discard a state write.'
++        );
++      }
++
++      if (this.postgresWriteError) {
++        throw new Error(
++          '[EDOCASTI] PostgreSQL persistence is in a failed state. Flush/restart is required.',
++          { cause: this.postgresWriteError }
++        );
++      }
++
++      const task = this.postgresWriteQueue.then(async () => {
++        if (this.postgresWriteError) {
++          throw this.postgresWriteError;
++        }
++
++        await this.persistStateToPostgres(snapshot);
++      });
++
++      this.postgresWriteQueue = task.catch((err: unknown) => {
++        this.postgresWriteError =
++          err instanceof Error ? err : new Error(String(err));
++      });
++
++      return;
++    }
++
++    fs.mkdirSync(DATA_DIR, { recursive: true });
++
+     const tmpFile = `${DB_FILE}.tmp`;
+     fs.writeFileSync(tmpFile, snapshot, 'utf-8');
+     fs.renameSync(tmpFile, DB_FILE);
++  }
+ 
+-    if (this.usePostgresState) {
+-      void this.persistStateToPostgres(snapshot);
++  public async flushPendingWrites(): Promise<void> {
++    if (!this.usePostgresState) return;
++
++    if (!this.postgresStateReady) {
++      throw new Error('[EDOCASTI] Cannot flush: PostgreSQL state is not initialized.');
++    }
++
++    await this.postgresWriteQueue;
++
++    if (this.postgresWriteError) {
++      throw new Error(
++        '[EDOCASTI] PostgreSQL persistence failed. Pending writes cannot be confirmed.',
++        { cause: this.postgresWriteError }
++      );
+     }
+   }
+ 
+   private async persistStateToPostgres(snapshot: string): Promise<void> {
++    if (!this.postgresStateReady) {
++      throw new Error('[EDOCASTI] PostgreSQL state is not ready for persistence.');
++    }
++
+     const client = await getPgClient();
+-    if (!client) return;
++
++    if (!client) {
++      throw new Error('[EDOCASTI] No verified PostgreSQL connection is available for state persistence.');
++    }
++
+     try {
+-      await client.query(
++      const expectedRevision = this.postgresRevision;
++
++      const result = await client.query(
+         `UPDATE ecasti_application_state
+-            SET state = $1::jsonb, revision = revision + 1, updated_at = NOW()
+-          WHERE singleton_id = 1`,
+-        [snapshot]
++            SET state = $1::jsonb,
++                revision = revision + 1,
++                updated_at = NOW()
++          WHERE singleton_id = 1
++            AND revision = $2
++          RETURNING revision`,
++        [snapshot, expectedRevision]
+       );
+-    } catch (err) {
+-      console.warn('[EDOCASTI] Failed to persist state to PostgreSQL:', err);
++
++      if (result.rowCount !== 1 || result.rows.length !== 1) {
++        throw new Error(
++          '[EDOCASTI] Persistent-state revision conflict or missing singleton row. Write refused.'
++        );
++      }
++
++      const nextRevision = Number(result.rows[0].revision);
++
++      if (
++        !Number.isSafeInteger(nextRevision) ||
++        nextRevision !== expectedRevision + 1
++      ) {
++        throw new Error('[EDOCASTI] PostgreSQL returned an unexpected state revision.');
++      }
++
++      this.postgresRevision = nextRevision;
+     } finally {
+       client.release();
+     }
+   }
+-
+   public logAudit(params: {
+     action: string;
+     resource: string;
+
+========== TRACKED DIFF: server/neon.ts ==========
+diff --git a/server/neon.ts b/server/neon.ts
+index d779982..ffb8ed4 100644
+--- a/server/neon.ts
++++ b/server/neon.ts
+@@ -4,7 +4,6 @@ import pg from 'pg';
+ dotenv.config({ override: true });
+ 
+ const { Pool } = pg;
+-
+ const DATABASE_URL = (process.env.DATABASE_URL || '').trim();
+ 
+ export type PgClientLike = {
+@@ -30,18 +29,55 @@ if (DATABASE_URL) {
+       idleTimeoutMillis: 30000,
+       ssl: { rejectUnauthorized: false },
+     });
++
+     pool.on('error', (err) => {
+-      console.warn('[EDOCASTI] PostgreSQL pool idle-connection error:', (err as any)?.message || err);
++      console.warn(
++        '[EDOCASTI] PostgreSQL pool idle-connection error:',
++        (err as any)?.message || err
++      );
+     });
++
+     pgPool = pool;
+   } catch (err) {
+-    console.warn('[EDOCASTI] PostgreSQL pool init skipped - using local store:', err);
++    console.warn('[EDOCASTI] PostgreSQL pool initialization failed:', err);
+     pgPool = null;
+   }
+ } else {
+   console.log('[EDOCASTI] DATABASE_URL not configured - using local JSON/in-memory store.');
+ }
+ 
++function getExpectedDatabaseName(): string {
++  return (process.env.EDOCASTI_EXPECTED_DATABASE_NAME || '').trim();
++}
++
++function assertExpectedDatabaseConfigured(): string {
++  const expected = getExpectedDatabaseName();
++
++  if (!expected) {
++    throw new Error(
++      '[EDOCASTI] PostgreSQL access refused: EDOCASTI_EXPECTED_DATABASE_NAME must be explicitly configured.'
++    );
++  }
++
++  return expected;
++}
++
++async function verifyDatabaseIdentity(client: PgClientLike): Promise<void> {
++  const expected = assertExpectedDatabaseConfigured();
++
++  const result = await client.query(
++    'SELECT current_database() AS database_name'
++  );
++
++  const actual = String(result.rows?.[0]?.database_name || '').trim();
++
++  if (!actual || actual !== expected) {
++    throw new Error(
++      `[EDOCASTI] PostgreSQL identity mismatch: expected database "${expected}", received "${actual || 'unknown'}". Connection refused.`
++    );
++  }
++}
++
+ export function setPgPoolOverrideForTesting(pool: PgPoolLike | null): void {
+   pgPoolOverride = pool;
+ }
+@@ -51,23 +87,28 @@ export function isPostgresConfigured(): boolean {
+ }
+ 
+ export async function getPgClient(): Promise<PgClientLike | null> {
+-  if (pgPoolOverride) {
+-    return await pgPoolOverride.connect();
+-  }
+-  if (!pgPool) return null;
++  if (!pgPoolOverride && !pgPool) return null;
++
++  // Refuse before connecting if the required identity is not configured.
++  assertExpectedDatabaseConfigured();
++
++  let client: PgClientLike;
++
+   try {
+-    const client = await pgPool.connect();
+-    postgresDisabled = false;
+-    return client;
++    client = pgPoolOverride
++      ? await pgPoolOverride.connect()
++      : await pgPool!.connect();
+   } catch (err: any) {
+     const msg = String(err?.message || err || '');
++
+     const isHardFailure =
+       msg.includes('password authentication failed') ||
+       (msg.includes('database') && msg.includes('does not exist')) ||
+       (msg.includes('role') && msg.includes('does not exist'));
++
+     if (isHardFailure) {
+       console.warn(
+-        '[EDOCASTI] PostgreSQL hard-failure (auth/config) - disabling until restart:',
++        '[EDOCASTI] PostgreSQL authentication/configuration failure - disabling until restart:',
+         msg
+       );
+       postgresDisabled = true;
+@@ -77,33 +118,33 @@ export async function getPgClient(): Promise<PgClientLike | null> {
+         msg
+       );
+     }
++
+     return null;
+   }
+-}
+ 
+-export async function testPostgresConnection(): Promise<boolean> {
+-  if (pgPoolOverride) {
+-    try {
+-      const res = await pgPoolOverride.query('SELECT 1 AS connected');
+-      return Boolean(res.rows?.[0]?.connected === 1);
+-    } catch {
+-      return false;
++  try {
++    await verifyDatabaseIdentity(client);
++
++    if (!pgPoolOverride) {
++      postgresDisabled = false;
+     }
++
++    return client;
++  } catch (err) {
++    client.release();
++    throw err;
+   }
+-  if (!pgPool) return false;
++}
++
++export async function testPostgresConnection(): Promise<boolean> {
++  const client = await getPgClient();
++
++  if (!client) return false;
++
+   try {
+-    const res = await pgPool.query('SELECT 1 AS connected');
+-    postgresDisabled = false;
++    const res = await client.query('SELECT 1 AS connected');
+     return Boolean(res.rows?.[0]?.connected === 1);
+-  } catch (err: any) {
+-    const msg = String(err?.message || err || '');
+-    if (
+-      msg.includes('password authentication failed') ||
+-      (msg.includes('database') && msg.includes('does not exist')) ||
+-      (msg.includes('role') && msg.includes('does not exist'))
+-    ) {
+-      postgresDisabled = true;
+-    }
+-    return false;
++  } finally {
++    client.release();
+   }
+-}
+\ No newline at end of file
++}
+
+========== TRACKED DIFF: server/services/migrations.ts ==========
+diff --git a/server/services/migrations.ts b/server/services/migrations.ts
+index 0158066..c1a3b63 100644
+--- a/server/services/migrations.ts
++++ b/server/services/migrations.ts
+@@ -36,10 +36,10 @@ const MIGRATIONS_DIR = path.resolve(process.cwd(), 'database', 'migrations');
+  * Files not listed here are ignored entirely by the runner.
+  * To enable a new migration, add its filename (without .sql) to this list.
+  *
+- * NOTE: 006-010 and 011 are intentionally excluded ├óΓé¼ΓÇ¥ the core-entities and
+- * academic-progression migrations require data-path changes that are out of
+- * scope for the fee-catalog feature. The staging state table from 011 is
+- * already present and is backfilled below.
++ * Migrations 006-010 remain deferred pending their required data-path work.
++ * Migration 011 is included because the durable application-state table is
++ * part of the staging persistence boundary. Existing installations are
++ * backfilled only after strict structural schema validation.
+  */
+ const ALLOWED_MIGRATIONS: readonly string[] = [
+   '001_fee_management_schema',
+@@ -202,18 +202,143 @@ async function recordMigration(
+ // Backfill: detect pre-existing schema and record it as already applied
+ // ---------------------------------------------------------------------------
+ 
++async function applicationStateSchemaIsValid(): Promise<boolean> {
++  // This is evidence-only inspection. It must never create or alter the table.
++  if (!(await tableExists('ecasti_application_state'))) return false;
++
++  const client = await getPgClient();
++  if (!client) {
++    throw new Error(
++      '[EDOCASTI] Migrations: unable to inspect application-state schema.'
++    );
++  }
++
++  try {
++    const columnResult = await client.query(`
++      SELECT
++        a.attname AS column_name,
++        format_type(a.atttypid, a.atttypmod) AS data_type,
++        a.attnotnull AS not_null,
++        pg_get_expr(ad.adbin, ad.adrelid) AS default_expression
++      FROM pg_attribute a
++      JOIN pg_class c ON c.oid = a.attrelid
++      JOIN pg_namespace n ON n.oid = c.relnamespace
++      LEFT JOIN pg_attrdef ad
++        ON ad.adrelid = a.attrelid
++       AND ad.adnum = a.attnum
++      WHERE n.nspname = 'public'
++        AND c.relname = 'ecasti_application_state'
++        AND c.relkind IN ('r', 'p')
++        AND a.attnum > 0
++        AND NOT a.attisdropped
++      ORDER BY a.attnum
++    `);
++
++    const expectedColumns: Record<string, {
++      type: string;
++      defaultValues: string[];
++    }> = {
++      singleton_id: {
++        type: 'smallint',
++        defaultValues: [''],
++      },
++      state: {
++        type: 'jsonb',
++        defaultValues: [''],
++      },
++      revision: {
++        type: 'bigint',
++        defaultValues: ['1', "'1'::bigint", '1::bigint', "'1'::int8"],
++      },
++      updated_at: {
++        type: 'timestamp with time zone',
++        defaultValues: ['now()'],
++      },
++    };
++
++    const columns = columnResult.rows || [];
++
++    // Require exactly the four columns defined by migration 011.
++    if (columns.length !== 4) return false;
++
++    for (const column of columns) {
++      const name = String(column.column_name || '');
++      const expected = expectedColumns[name];
++
++      if (!expected) return false;
++
++      const actualType = String(column.data_type || '').toLowerCase().trim();
++      if (actualType !== expected.type) return false;
++
++      if (column.not_null !== true) return false;
++
++      const actualDefault = String(
++        column.default_expression ?? ''
++      ).toLowerCase().replace(/\s+/g, '');
++
++      if (!expected.defaultValues.includes(actualDefault)) return false;
++    }
++
++    const constraintResult = await client.query(`
++      SELECT
++        con.contype AS constraint_type,
++        pg_get_constraintdef(con.oid) AS definition
++      FROM pg_constraint con
++      JOIN pg_class c ON c.oid = con.conrelid
++      JOIN pg_namespace n ON n.oid = c.relnamespace
++      WHERE n.nspname = 'public'
++        AND c.relname = 'ecasti_application_state'
++        AND c.relkind IN ('r', 'p')
++    `);
++
++    const constraints = (constraintResult.rows || []).map((row: any) => ({
++      type: String(row.constraint_type || ''),
++      definition: String(row.definition || '')
++        .toLowerCase()
++        .replace(/\s+/g, ''),
++    }));
++
++    const primaryKeys = constraints.filter(
++      (constraint) => constraint.type === 'p'
++    );
++
++    const normalizedChecks = constraints
++      .filter((constraint) => constraint.type === 'c')
++      .map((constraint) => constraint.definition);
++
++    // Require exactly one primary key and exactly the two expected checks.
++    return (
++      constraints.length === 3 &&
++      primaryKeys.length === 1 &&
++      primaryKeys[0].definition === 'primarykey(singleton_id)' &&
++      normalizedChecks.length === 2 &&
++      normalizedChecks.includes('check((singleton_id=1))') &&
++      normalizedChecks.includes('check((revision>0))')
++    );
++  } finally {
++    client.release();
++  }
++}
++
+ async function shouldBackfill(name: string): Promise<boolean> {
++  // Migration 011 requires structural evidence, not just a matching table name.
++  if (name === '011_staging_durable_application_state') {
++    return applicationStateSchemaIsValid();
++  }
++
+   const evidence = BACKFILL_EVIDENCE[name];
+   if (!evidence) return false;
+ 
+   for (const check of evidence) {
+     if (!(await tableExists(check.table))) return false;
++
+     if (check.columns) {
+       for (const col of check.columns) {
+         if (!(await columnExists(check.table, col))) return false;
+       }
+     }
+   }
++
+   return true;
+ }
+ 
+@@ -285,23 +410,34 @@ async function applyMigration(mig: MigrationFile): Promise<void> {
+ export async function runPendingMigrations(): Promise<void> {
+   if (!isPostgresConfigured()) {
+     console.log(
+-      '[EDOCASTI] Migrations: DATABASE_URL not configured ├óΓé¼ΓÇ¥ skipping migration runner.'
++      '[EDOCASTI] Migrations: DATABASE_URL not configured; skipping migration runner.'
+     );
+     return;
+   }
+ 
+   console.log(
+-    `[EDOCASTI] Migrations: starting${DRY_RUN ? ' (DRY RUN ├óΓé¼ΓÇ¥ nothing will be written)' : ''}`
++    `[EDOCASTI] Migrations: starting${DRY_RUN ? ' (DRY RUN - nothing will be written)' : ''}`
+   );
+ 
+-  await ensureLedgerTable();
+-  const applied = await readApplied();
++  // A dry run must not create the ledger table.
++  const ledgerExists = await tableExists('schema_migrations');
+ 
+-  const migrationFiles: MigrationFile[] = ALLOWED_MIGRATIONS.map(loadMigrationFile);
++  if (!ledgerExists && !DRY_RUN) {
++    await ensureLedgerTable();
++  }
++
++  // When the ledger is absent during dry-run, treat it as empty in memory.
++  const applied = ledgerExists
++    ? await readApplied()
++    : new Map<string, AppliedRow>();
++
++  const migrationFiles: MigrationFile[] =
++    ALLOWED_MIGRATIONS.map(loadMigrationFile);
+ 
+   // Check for checksum drift on already-applied migrations.
+   for (const mig of migrationFiles) {
+     const existing = applied.get(mig.name);
++
+     if (existing && existing.checksum !== mig.checksum) {
+       throw new Error(
+         `[EDOCASTI] Migrations: checksum mismatch for ${mig.name}.\n` +
+@@ -313,10 +449,16 @@ export async function runPendingMigrations(): Promise<void> {
+     }
+   }
+ 
+-  const pendingBeforeBackfill = migrationFiles.filter((m) => !applied.has(m.name));
+-  const pending = await backfillExistingSchema(pendingBeforeBackfill, applied);
++  const pendingBeforeBackfill = migrationFiles.filter(
++    (migration) => !applied.has(migration.name)
++  );
++
++  const pending = await backfillExistingSchema(
++    pendingBeforeBackfill,
++    applied
++  );
+ 
+-    if (pending.length === 0) {
++  if (pending.length === 0) {
+     console.log(
+       `[EDOCASTI] Migrations: 0 pending, ${applied.size} already tracked. Schema up to date.`
+     );
+@@ -327,11 +469,13 @@ export async function runPendingMigrations(): Promise<void> {
+ 
+   for (const mig of pending) {
+     if (DRY_RUN) {
+-      console.log(`[EDOCASTI] Migrations DRY RUN: would apply ${mig.name}`);
++      console.log(
++        `[EDOCASTI] Migrations DRY RUN: would apply ${mig.name}`
++      );
+     } else {
+       await applyMigration(mig);
+     }
+   }
+ 
+-    console.log('[EDOCASTI] Migrations: complete.');
++  console.log('[EDOCASTI] Migrations: complete.');
+ }
+\ No newline at end of file
+
+========== TRACKED DIFF: scripts/migrate-json-to-postgres-state.ts ==========
+diff --git a/scripts/migrate-json-to-postgres-state.ts b/scripts/migrate-json-to-postgres-state.ts
+index c0d83a1..36555c7 100644
+--- a/scripts/migrate-json-to-postgres-state.ts
++++ b/scripts/migrate-json-to-postgres-state.ts
+@@ -2,32 +2,25 @@
+  * One-time migration: JSON state file -> Postgres JSONB envelope.
+  *
+  * SAFETY:
+- *   - Reads data/edocasti_db.json READ-ONLY (SHA256 before + after must match).
+- *   - Refuses if NODE_ENV=production.
+- *   - Refuses if target DB name is not explicitly allow-listed.
+- *   - Default is DRY-RUN. Requires --apply to write.
+- *   - Refuses to overwrite an existing row unless --replace is passed.
+- *   - Runs in a single transaction; any failure rolls back completely.
+- *   - Uses canonical (key-sorted) comparison because Postgres jsonb does not
+- *     preserve object key insertion order.
+- *
+- * USAGE:
+- *   npx tsx scripts/migrate-json-to-postgres-state.ts            (dry-run)
+- *   npx tsx scripts/migrate-json-to-postgres-state.ts --apply    (commit)
+- *   npx tsx scripts/migrate-json-to-postgres-state.ts --apply --replace
++ *   - Reads the JSON source without modifying it.
++ *   - Refuses production execution.
++ *   - Requires an exact EDOCASTI_EXPECTED_DATABASE_NAME match.
++ *   - Default dry-run performs read-only database queries only.
++ *   - Requires --apply before DDL or persistent writes.
++ *   - Requires --replace to overwrite an existing state row.
++ *   - Uses a transaction, rollback, and canonical JSON verification.
+  */
+ import fs from 'node:fs';
+ import path from 'node:path';
+ import crypto from 'node:crypto';
+ import { Client } from 'pg';
+ 
+-const ALLOWED_DB_NAMES = new Set(['edocasti_pg', 'ecasti_staging_db']);
+-const DB_FILE = path.resolve(process.cwd(), 'data', 'edocasti_db.json');
++const ALLOWED_DB_NAMES = new Set([
++  'edocasti_pg',
++  'ecasti_staging_db',
++]);
+ 
+-function fail(msg: string): never {
+-  console.error(`[FATAL] ${msg}`);
+-  process.exit(1);
+-}
++const DB_FILE = path.resolve(process.cwd(), 'data', 'edocasti_db.json');
+ 
+ function sha256(buf: Buffer): string {
+   return crypto.createHash('sha256').update(buf).digest('hex');
+@@ -36,66 +29,196 @@ function sha256(buf: Buffer): string {
+ function countCollections(state: Record<string, unknown>): Record<string, number> {
+   const out: Record<string, number> = {};
+   let total = 0;
+-  for (const [k, v] of Object.entries(state)) {
+-    if (Array.isArray(v)) { out[k] = v.length; total += v.length; }
+-    else if (v && typeof v === 'object') { out[k] = 1; total += 1; }
++
++  for (const [key, value] of Object.entries(state)) {
++    if (Array.isArray(value)) {
++      out[key] = value.length;
++      total += value.length;
++    } else if (value && typeof value === 'object') {
++      out[key] = 1;
++      total += 1;
++    }
+   }
++
+   out.__total = total;
+   return out;
+ }
+ 
+-function canonicalize(v: unknown): unknown {
+-  if (Array.isArray(v)) return v.map(canonicalize);
+-  if (v && typeof v === 'object') {
+-    const src = v as Record<string, unknown>;
+-    const out: Record<string, unknown> = {};
+-    for (const key of Object.keys(src).sort()) {
+-      out[key] = canonicalize(src[key]);
++function canonicalize(value: unknown): unknown {
++  if (Array.isArray(value)) return value.map(canonicalize);
++
++  if (value && typeof value === 'object') {
++    const source = value as Record<string, unknown>;
++    const result: Record<string, unknown> = {};
++
++    for (const key of Object.keys(source).sort()) {
++      result[key] = canonicalize(source[key]);
+     }
+-    return out;
++
++    return result;
+   }
+-  return v;
++
++  return value;
++}
++
++function canonString(value: unknown): string {
++  return JSON.stringify(canonicalize(value));
+ }
+ 
+-function canonString(v: unknown): string {
+-  return JSON.stringify(canonicalize(v));
++function assertSourceUnchanged(sourceHash: string): void {
++  const after = fs.readFileSync(DB_FILE);
++
++  if (sha256(after) !== sourceHash) {
++    throw new Error('Source JSON changed during migration; refusing to continue.');
++  }
+ }
+ 
+-async function main() {
+-  if (process.env.NODE_ENV === 'production') fail('Refusing to run with NODE_ENV=production.');
++async function main(): Promise<void> {
++  if (process.env.NODE_ENV === 'production') {
++    throw new Error('Refusing to run with NODE_ENV=production.');
++  }
+ 
+   const apply = process.argv.includes('--apply');
+   const replace = process.argv.includes('--replace');
+-  const url = process.env.EDOCASTI_LOCAL_DATABASE_URL || process.env.DATABASE_URL;
+-  if (!url) fail('Neither EDOCASTI_LOCAL_DATABASE_URL nor DATABASE_URL is set.');
+-
+-  if (!fs.existsSync(DB_FILE)) fail(`Source file not found: ${DB_FILE}`);
+-  const sourceBuf = fs.readFileSync(DB_FILE);
+-  const sourceHash = sha256(sourceBuf);
+-  const sourceState = JSON.parse(sourceBuf.toString('utf-8')) as Record<string, unknown>;
+-  const sourceCounts = countCollections(sourceState);
+-
+-  console.log('=== SOURCE ===');
+-  console.log(`File:   ${DB_FILE}`);
+-  console.log(`SHA256: ${sourceHash}`);
+-  console.log(`Records: ${sourceCounts.__total}`);
+-  for (const [k, n] of Object.entries(sourceCounts)) {
+-    if (k !== '__total') console.log(`  ${k.padEnd(28)} ${n}`);
++
++  if (replace && !apply) {
++    throw new Error('--replace requires --apply. No changes made.');
++  }
++
++  const expectedDatabase = (
++    process.env.EDOCASTI_EXPECTED_DATABASE_NAME || ''
++  ).trim();
++
++  if (!expectedDatabase) {
++    throw new Error(
++      'EDOCASTI_EXPECTED_DATABASE_NAME must be explicitly configured.'
++    );
++  }
++
++  if (!ALLOWED_DB_NAMES.has(expectedDatabase)) {
++    throw new Error(
++      'EDOCASTI_EXPECTED_DATABASE_NAME is not in the approved database allowlist.'
++    );
++  }
++
++  const url = (
++    process.env.EDOCASTI_LOCAL_DATABASE_URL ||
++    process.env.DATABASE_URL ||
++    ''
++  ).trim();
++
++  if (!url) {
++    throw new Error(
++      'Neither EDOCASTI_LOCAL_DATABASE_URL nor DATABASE_URL is configured.'
++    );
+   }
+ 
+   const client = new Client({ connectionString: url });
+-  await client.connect();
++  let connected = false;
++  let transactionStarted = false;
+ 
+   try {
+-    const idRes = await client.query('SELECT current_database() AS db');
+-    const dbName = String(idRes.rows[0].db);
+-    console.log(`\n=== TARGET ===\nDatabase: ${dbName}`);
+-    if (!ALLOWED_DB_NAMES.has(dbName)) {
+-      fail(`Target database "${dbName}" is not in the allow-list (${[...ALLOWED_DB_NAMES].join(', ')}).`);
++    await client.connect();
++    connected = true;
++
++    // Verify the actual database before inspecting or modifying application state.
++    const identity = await client.query(
++      'SELECT current_database() AS database_name'
++    );
++
++    const actualDatabase = String(identity.rows[0]?.database_name || '');
++
++    if (actualDatabase !== expectedDatabase) {
++      throw new Error(
++        `Database identity mismatch. Expected "${expectedDatabase}", received "${actualDatabase}".`
++      );
++    }
++
++    console.log(`Database identity verified: ${actualDatabase}`);
++
++    if (!fs.existsSync(DB_FILE)) {
++      throw new Error(`Source file not found: ${DB_FILE}`);
++    }
++
++    const sourceBuffer = fs.readFileSync(DB_FILE);
++    const sourceHash = sha256(sourceBuffer);
++
++    const parsed: unknown = JSON.parse(sourceBuffer.toString('utf-8'));
++
++    if (
++      !parsed ||
++      typeof parsed !== 'object' ||
++      Array.isArray(parsed)
++    ) {
++      throw new Error('Source JSON must contain a top-level object.');
++    }
++
++    const sourceState = parsed as Record<string, unknown>;
++    const sourceCounts = countCollections(sourceState);
++
++    console.log('\n=== SOURCE ===');
++    console.log(`File: ${DB_FILE}`);
++    console.log(`SHA256: ${sourceHash}`);
++    console.log(`Records: ${sourceCounts.__total}`);
++
++    for (const [key, count] of Object.entries(sourceCounts)) {
++      if (key !== '__total') {
++        console.log(`  ${key.padEnd(28)} ${count}`);
++      }
++    }
++
++    // Read-only table existence check. This is safe in dry-run mode.
++    const tableCheck = await client.query(
++      `SELECT EXISTS (
++         SELECT 1
++         FROM information_schema.tables
++         WHERE table_schema = 'public'
++           AND table_name = 'ecasti_application_state'
++       ) AS exists`
++    );
++
++    const tableExists = tableCheck.rows[0]?.exists === true;
++
++    if (!apply) {
++      console.log('\n=== DRY-RUN: READ ONLY ===');
++
++      if (!tableExists) {
++        console.log('Would create ecasti_application_state.');
++        console.log('Would insert the initial application-state row.');
++      } else {
++        const existing = await client.query(
++          `SELECT revision, updated_at
++           FROM public.ecasti_application_state
++           WHERE singleton_id = 1`
++        );
++
++        if (existing.rowCount && !replace) {
++          throw new Error(
++            `State row already exists (revision ${existing.rows[0].revision}). Use --apply --replace to overwrite.`
++          );
++        }
++
++        console.log(
++          existing.rowCount
++            ? `Would replace existing row (revision ${existing.rows[0].revision}).`
++            : 'Would insert the initial application-state row.'
++        );
++      }
++
++      assertSourceUnchanged(sourceHash);
++
++      console.log('No DDL or persistent writes were issued.');
++      console.log('Source JSON SHA256 unchanged: YES');
++      console.log('Re-run with --apply to authorize changes.');
++      return;
+     }
+ 
++    // All DDL and persistent writes are confined to the explicit apply path.
++    await client.query('BEGIN');
++    transactionStarted = true;
++
+     await client.query(`
+-      CREATE TABLE IF NOT EXISTS ecasti_application_state (
++      CREATE TABLE IF NOT EXISTS public.ecasti_application_state (
+         singleton_id SMALLINT PRIMARY KEY CHECK (singleton_id = 1),
+         state JSONB NOT NULL,
+         revision BIGINT NOT NULL DEFAULT 1 CHECK (revision > 0),
+@@ -104,85 +227,105 @@ async function main() {
+     `);
+ 
+     const existing = await client.query(
+-      'SELECT revision, updated_at FROM ecasti_application_state WHERE singleton_id = 1'
++      `SELECT revision, updated_at
++       FROM public.ecasti_application_state
++       WHERE singleton_id = 1`
+     );
+ 
+     if (existing.rowCount && !replace) {
+-      fail(`Row already exists (revision ${existing.rows[0].revision}). Pass --replace to overwrite.`);
++      throw new Error(
++        `State row already exists (revision ${existing.rows[0].revision}). Pass --replace to overwrite.`
++      );
+     }
+ 
+-    if (!apply) {
+-      console.log('\n=== DRY-RUN ===');
+-      console.log(existing.rowCount
+-        ? `Would REPLACE existing row (current revision ${existing.rows[0].revision}).`
+-        : 'Would INSERT initial row.');
+-      console.log('Re-run with --apply to commit.');
+-      return;
++    let writeResult;
++
++    if (existing.rowCount) {
++      writeResult = await client.query(
++        `UPDATE public.ecasti_application_state
++         SET state = $1::jsonb,
++             revision = revision + 1,
++             updated_at = NOW()
++         WHERE singleton_id = 1
++         RETURNING revision`,
++        [JSON.stringify(sourceState)]
++      );
++    } else {
++      writeResult = await client.query(
++        `INSERT INTO public.ecasti_application_state (singleton_id, state)
++         VALUES (1, $1::jsonb)
++         RETURNING revision`,
++        [JSON.stringify(sourceState)]
++      );
+     }
+ 
+-    await client.query('BEGIN');
+-    try {
+-      if (existing.rowCount) {
+-        await client.query(
+-          'UPDATE ecasti_application_state SET state = $1::jsonb, revision = revision + 1, updated_at = NOW() WHERE singleton_id = 1',
+-          [JSON.stringify(sourceState)]
+-        );
+-      } else {
+-        await client.query(
+-          'INSERT INTO ecasti_application_state (singleton_id, state) VALUES (1, $1::jsonb)',
+-          [JSON.stringify(sourceState)]
+-        );
+-      }
++    if (writeResult.rowCount !== 1 || writeResult.rows.length !== 1) {
++      throw new Error(
++        `Expected exactly one inserted or updated row; received ${writeResult.rowCount}.`
++      );
++    }
+ 
+-      const readBack = await client.query(
+-        'SELECT state, revision FROM ecasti_application_state WHERE singleton_id = 1'
++    const readBack = await client.query(
++      `SELECT state, revision
++       FROM public.ecasti_application_state
++       WHERE singleton_id = 1`
++    );
++
++    if (readBack.rowCount !== 1 || readBack.rows.length !== 1) {
++      throw new Error('Could not verify exactly one persisted application-state row.');
++    }
++
++    const stored = readBack.rows[0].state as Record<string, unknown>;
++    const storedCounts = countCollections(stored);
++
++    const mismatches = Object.keys(sourceCounts).filter(
++      key => sourceCounts[key] !== storedCounts[key]
++    );
++
++    if (mismatches.length) {
++      throw new Error(
++        `Record count mismatch after write: ${mismatches.join(', ')}`
+       );
+-      const stored = readBack.rows[0].state as Record<string, unknown>;
+-      const storedCounts = countCollections(stored);
++    }
+ 
+-      const mismatches = Object.keys(sourceCounts).filter(
+-        (k) => sourceCounts[k] !== storedCounts[k]
++    if (canonString(sourceState) !== canonString(stored)) {
++      throw new Error(
++        'Stored JSON does not match source JSON after canonicalization.'
+       );
+-      if (mismatches.length) {
+-        throw new Error(`Record count mismatch after write: ${mismatches.join(', ')}`);
+-      }
++    }
+ 
+-      // Canonical comparison: jsonb does not preserve object key order.
+-      const srcCanon = canonString(sourceState);
+-      const dstCanon = canonString(stored);
+-      if (srcCanon !== dstCanon) {
+-        // Report first differing region for diagnosis without dumping values.
+-        const minLen = Math.min(srcCanon.length, dstCanon.length);
+-        let diffAt = -1;
+-        for (let i = 0; i < minLen; i++) {
+-          if (srcCanon[i] !== dstCanon[i]) { diffAt = i; break; }
+-        }
+-        if (diffAt < 0 && srcCanon.length !== dstCanon.length) diffAt = minLen;
+-        const ctx = diffAt >= 0
+-          ? ` first difference at offset ${diffAt}: source=` +
+-            JSON.stringify(srcCanon.slice(diffAt, diffAt + 40)) +
+-            ` stored=` +
+-            JSON.stringify(dstCanon.slice(diffAt, diffAt + 40))
+-          : '';
+-        throw new Error('Stored JSON does not match source JSON after canonicalization.' + ctx);
+-      }
++    assertSourceUnchanged(sourceHash);
+ 
+-      await client.query('COMMIT');
+-      console.log(`\n=== COMMITTED ===`);
+-      console.log(`New revision: ${readBack.rows[0].revision}`);
+-      console.log(`Stored records match source: YES`);
+-    } catch (e) {
+-      await client.query('ROLLBACK');
+-      throw e;
++    await client.query('COMMIT');
++    transactionStarted = false;
++
++    console.log('\n=== COMMITTED ===');
++    console.log(`New revision: ${readBack.rows[0].revision}`);
++    console.log('Stored records match source: YES');
++    console.log('Source JSON SHA256 unchanged: YES');
++    console.log('Status: MIGRATION_COMPLETE');
++  } catch (error) {
++    if (transactionStarted) {
++      try {
++        await client.query('ROLLBACK');
++      } catch (rollbackError) {
++        console.error('[ROLLBACK ERROR]', rollbackError);
++      }
++      transactionStarted = false;
+     }
++
++    throw error;
+   } finally {
+-    await client.end();
++    if (connected) {
++      await client.end();
++    }
+   }
+-
+-  const afterBuf = fs.readFileSync(DB_FILE);
+-  if (sha256(afterBuf) !== sourceHash) fail('Source JSON changed during migration ΓÇö abort.');
+-  console.log('Source JSON SHA256 unchanged: YES');
+-  console.log('Status: MIGRATION_COMPLETE');
+ }
+ 
+-main().catch((e) => fail(e instanceof Error ? e.message : String(e)));
+\ No newline at end of file
++main().catch(error => {
++  console.error(
++    '\n[FATAL]',
++    error instanceof Error ? error.message : String(error)
++  );
++  process.exitCode = 1;
++});
+\ No newline at end of file
+
+========== TRACKED DIFF: scripts/patch-state-courses.cjs ==========
+diff --git a/scripts/patch-state-courses.cjs b/scripts/patch-state-courses.cjs
+index 8d27bfa..7564557 100644
+--- a/scripts/patch-state-courses.cjs
++++ b/scripts/patch-state-courses.cjs
+@@ -1,125 +1,295 @@
+ /**
+- * Patch the four mis-tagged courses inside ecasti_application_state.state
+- * in Postgres, so the JSONB row matches the corrected JSON file.
++ * Controlled correction of four course classifications in PostgreSQL.
+  *
+  * SAFETY:
+- *   - Reads the row, finds each course by id in state.courses.
+- *   - Updates only programmeId and departmentId for the four target courses.
+- *   - Writes back as one UPDATE ... SET state = $1::jsonb.
+- *   - Bumps revision by 1.
+- *   - Refuses if any course is not found.
+- *   - Default DRY-RUN; --apply required.
++ *   - Dry-run by default.
++ *   - Requires --apply for persistent changes.
++ *   - Requires an exact EDOCASTI_EXPECTED_DATABASE_NAME match.
++ *   - Restricts expected database names to the approved staging databases.
++ *   - Uses a row lock and transaction during apply.
++ *   - Verifies unique course IDs and exactly one state row.
++ *   - Checks revision increment and reads back the persisted values.
++ *   - Always closes the PostgreSQL client.
+  */
++
++require('dotenv').config({ override: true });
++
+ const { Client } = require('pg');
+ 
+-const ALLOWED_DBS = new Set(['edocasti_pg', 'ecasti_staging_db']);
++const ALLOWED_DBS = new Set([
++  'edocasti_pg',
++  'ecasti_staging_db'
++]);
+ 
+ const FIXES = [
+-  { id: 'crs-com111', programmeId: 'prog-nd-cs',     departmentId: 'dept-cs' },
+-  { id: 'crs-com112', programmeId: 'prog-nd-cs',     departmentId: 'dept-cs' },
+-  { id: 'crs-slt111', programmeId: 'prog-nd-slt',    departmentId: 'dept-slt' },
+-  { id: 'crs-ahp111', programmeId: 'prog-nd-animal', departmentId: 'dept-animal' },
++  { id: 'crs-com111', programmeId: 'prog-nd-cs', departmentId: 'dept-cs' },
++  { id: 'crs-com112', programmeId: 'prog-nd-cs', departmentId: 'dept-cs' },
++  { id: 'crs-slt111', programmeId: 'prog-nd-slt', departmentId: 'dept-slt' },
++  { id: 'crs-ahp111', programmeId: 'prog-nd-animal', departmentId: 'dept-animal' }
+ ];
+ 
+-async function main() {
++function requireDatabaseConfiguration() {
+   if (process.env.NODE_ENV === 'production') {
+-    console.error('[FATAL] Refusing to run with NODE_ENV=production.');
+-    process.exit(1);
++    throw new Error('Refusing to run with NODE_ENV=production.');
+   }
+-  const apply = process.argv.includes('--apply');
+-  const url = process.env.EDOCASTI_LOCAL_DATABASE_URL || process.env.DATABASE_URL;
++
++  const expected = String(
++    process.env.EDOCASTI_EXPECTED_DATABASE_NAME || ''
++  ).trim();
++
++  if (!expected) {
++    throw new Error('EDOCASTI_EXPECTED_DATABASE_NAME is required.');
++  }
++
++  if (!ALLOWED_DBS.has(expected)) {
++    throw new Error('Expected database is not in the approved allowlist.');
++  }
++
++  const url = String(
++    process.env.EDOCASTI_LOCAL_DATABASE_URL ||
++    process.env.DATABASE_URL ||
++    ''
++  ).trim();
++
+   if (!url) {
+-    console.error('[FATAL] Neither EDOCASTI_LOCAL_DATABASE_URL nor DATABASE_URL is set.');
+-    process.exit(1);
++    throw new Error('No database connection URL is configured.');
++  }
++
++  return { expected, url };
++}
++
++function parseState(raw) {
++  const state = typeof raw === 'string' ? JSON.parse(raw) : raw;
++
++  if (!state || typeof state !== 'object' || Array.isArray(state)) {
++    throw new Error('Application state is not a valid object.');
++  }
++
++  if (!Array.isArray(state.courses)) {
++    throw new Error('Application state courses collection is invalid.');
++  }
++
++  return state;
++}
++
++function buildCourseIndex(courses) {
++  const index = new Map();
++
++  for (const course of courses) {
++    if (!course || typeof course.id !== 'string' || !course.id) {
++      throw new Error('A course has a missing or invalid ID.');
++    }
++
++    if (index.has(course.id)) {
++      throw new Error('Duplicate course ID detected: ' + course.id);
++    }
++
++    index.set(course.id, course);
++  }
++
++  return index;
++}
++
++function verifyTargetValues(state) {
++  const index = buildCourseIndex(state.courses);
++
++  for (const fix of FIXES) {
++    const course = index.get(fix.id);
++
++    if (!course) {
++      throw new Error('Required course not found: ' + fix.id);
++    }
++
++    if (
++      course.programmeId !== fix.programmeId ||
++      course.departmentId !== fix.departmentId
++    ) {
++      throw new Error('Persisted course values did not match: ' + fix.id);
++    }
+   }
++}
++
++async function main() {
++  const apply = process.argv.includes('--apply');
++
++  const { expected, url } = requireDatabaseConfiguration();
+ 
+   const client = new Client({ connectionString: url });
+-  await client.connect();
++  let connected = false;
++  let transactionStarted = false;
+ 
+   try {
+-    const idr = await client.query('SELECT current_database() AS db');
+-    const dbName = String(idr.rows[0].db);
+-    console.log('Target database:', dbName);
+-    if (!ALLOWED_DBS.has(dbName)) {
+-      console.error(`[FATAL] Database "${dbName}" not in allow-list.`);
+-      process.exit(1);
++    await client.connect();
++    connected = true;
++
++    const identity = await client.query(
++      'SELECT current_database() AS database_name'
++    );
++
++    if (identity.rows.length !== 1) {
++      throw new Error('Could not establish database identity.');
++    }
++
++    const actual = String(identity.rows[0].database_name || '');
++
++    if (actual !== expected) {
++      throw new Error('Actual database does not match expected database.');
++    }
++
++    console.log('Database identity verified:', actual);
++
++    if (apply) {
++      await client.query('BEGIN');
++      transactionStarted = true;
+     }
+ 
+-    const r = await client.query(
+-      'SELECT state, revision FROM ecasti_application_state WHERE singleton_id = 1'
++    const read = await client.query(
++      `SELECT state, revision
++         FROM ecasti_application_state
++        WHERE singleton_id = 1
++        ${apply ? 'FOR UPDATE' : ''}`
+     );
+-    if (!r.rowCount) {
+-      console.error('[FATAL] ecasti_application_state row 1 not found.');
+-      process.exit(1);
++
++    if (read.rows.length !== 1) {
++      throw new Error('Expected exactly one application-state row.');
+     }
+-    console.log('Current revision:', r.rows[0].revision);
+ 
+-    const state = r.rows[0].state;
+-    if (!Array.isArray(state.courses)) {
+-      console.error('[FATAL] state.courses is not an array in the DB row.');
+-      process.exit(1);
++    const originalRevision = Number(read.rows[0].revision);
++
++    if (!Number.isSafeInteger(originalRevision) || originalRevision < 1) {
++      throw new Error('Application-state revision is invalid.');
+     }
+ 
+-    const byId = new Map(state.courses.map((c) => [c.id, c]));
++    const state = parseState(read.rows[0].state);
++    const courseIndex = buildCourseIndex(state.courses);
+     const changes = [];
++
+     for (const fix of FIXES) {
+-      const c = byId.get(fix.id);
+-      if (!c) {
+-        console.error(`[FATAL] Course "${fix.id}" not found in DB state.courses.`);
+-        process.exit(1);
++      const course = courseIndex.get(fix.id);
++
++      if (!course) {
++        throw new Error('Required course not found: ' + fix.id);
+       }
+-      const before = { programmeId: c.programmeId, departmentId: c.departmentId };
+-      const after = { programmeId: fix.programmeId, departmentId: fix.departmentId };
+-      if (before.programmeId === after.programmeId &&
+-          before.departmentId === after.departmentId) {
+-        console.log(`[skip] ${fix.id} already correct`);
++
++      const before = {
++        programmeId: course.programmeId,
++        departmentId: course.departmentId
++      };
++
++      if (
++        before.programmeId === fix.programmeId &&
++        before.departmentId === fix.departmentId
++      ) {
+         continue;
+       }
+-      changes.push({ id: fix.id, before, after });
+-      c.programmeId = fix.programmeId;
+-      c.departmentId = fix.departmentId;
++
++      changes.push({
++        id: fix.id,
++        before,
++        after: {
++          programmeId: fix.programmeId,
++          departmentId: fix.departmentId
++        }
++      });
++
++      course.programmeId = fix.programmeId;
++      course.departmentId = fix.departmentId;
+     }
+ 
+-    console.log('\n=== CHANGES ===');
+-    for (const c of changes) {
+-      console.log(`${c.id}`);
+-      console.log(`  programmeId : ${c.before.programmeId} -> ${c.after.programmeId}`);
+-      console.log(`  departmentId: ${c.before.departmentId} -> ${c.after.departmentId}`);
++    console.log('Current revision:', originalRevision);
++    console.log('Courses requiring correction:', changes.length);
++
++    for (const change of changes) {
++      console.log('Course:', change.id);
++      console.log(
++        '  programmeId:',
++        String(change.before.programmeId),
++        '->',
++        change.after.programmeId
++      );
++      console.log(
++        '  departmentId:',
++        String(change.before.departmentId),
++        '->',
++        change.after.departmentId
++      );
+     }
+-    console.log(`\n${changes.length} course(s) to update in DB.`);
+ 
+     if (changes.length === 0) {
+-      console.log('Nothing to do. Exiting.');
++      console.log('All four target courses are already correct.');
++      if (transactionStarted) {
++        await client.query('ROLLBACK');
++        transactionStarted = false;
++      }
+       return;
+     }
+ 
+     if (!apply) {
+-      console.log('\n=== DRY-RUN ===');
+-      console.log('No writes performed. Re-run with --apply to commit.');
++      console.log('DRY-RUN: no persistent changes performed.');
+       return;
+     }
+ 
+-    await client.query('BEGIN');
+-    try {
+-      const upd = await client.query(
+-        `UPDATE ecasti_application_state
+-            SET state = $1::jsonb, revision = revision + 1, updated_at = NOW()
+-          WHERE singleton_id = 1
+-          RETURNING revision`,
+-        [JSON.stringify(state)]
+-      );
+-      await client.query('COMMIT');
+-      console.log('\nCommitted. New revision:', upd.rows[0].revision);
+-      console.log('Status: STATE_COURSES_PATCHED');
+-    } catch (e) {
+-      await client.query('ROLLBACK');
+-      throw e;
+-    }
+-  } catch (e) {
+-    console.error('[FATAL]', e.message);
+-    process.exit(1);
++    const update = await client.query(
++      `UPDATE ecasti_application_state
++          SET state = $1::jsonb,
++              revision = revision + 1,
++              updated_at = NOW()
++        WHERE singleton_id = 1
++          AND revision = $2
++        RETURNING revision`,
++      [JSON.stringify(state), originalRevision]
++    );
++
++    if (
++      update.rowCount !== 1 ||
++      update.rows.length !== 1 ||
++      Number(update.rows[0].revision) !== originalRevision + 1
++    ) {
++      throw new Error('State update or revision verification failed.');
++    }
++
++    const readBack = await client.query(
++      `SELECT state, revision
++         FROM ecasti_application_state
++        WHERE singleton_id = 1`
++    );
++
++    if (readBack.rows.length !== 1) {
++      throw new Error('Could not read back exactly one state row.');
++    }
++
++    if (Number(readBack.rows[0].revision) !== originalRevision + 1) {
++      throw new Error('Persisted revision does not match expected revision.');
++    }
++
++    const verifiedState = parseState(readBack.rows[0].state);
++    verifyTargetValues(verifiedState);
++
++    await client.query('COMMIT');
++    transactionStarted = false;
++
++    console.log('Persisted course values verified.');
++    console.log('New revision:', originalRevision + 1);
++    console.log('Status: STATE_COURSES_PATCHED');
++  } catch (error) {
++    if (transactionStarted) {
++      try {
++        await client.query('ROLLBACK');
++      } catch (rollbackError) {
++        console.error('[ROLLBACK ERROR]', rollbackError.message);
++      }
++      transactionStarted = false;
++    }
++
++    throw error;
+   } finally {
+-    await client.end();
++    if (connected) {
++      await client.end();
++    }
+   }
+ }
+-main();
+\ No newline at end of file
++
++main().catch(error => {
++  console.error('[FATAL]', error.message);
++  process.exitCode = 1;
++});
+\ No newline at end of file
+
+========== TRACKED DIFF: scripts/reset-admin-password.ts ==========
+diff --git a/scripts/reset-admin-password.ts b/scripts/reset-admin-password.ts
+index 808109f..dd0bb6f 100644
+--- a/scripts/reset-admin-password.ts
++++ b/scripts/reset-admin-password.ts
+@@ -1,36 +1,159 @@
+-import { neonPool } from "../server/neon";
++import { getPgClient } from "../server/neon";
+ import bcrypt from "bcryptjs";
+ 
+-const TARGET_EMAIL = "superadmin@edocasti.edu.ng";
+-const NEW_PASSWORD = "Password123!";
++function requiredEnv(name: string): string {
++  const value = process.env[name];
++  if (!value || !value.trim()) {
++    throw new Error(`${name} is required.`);
++  }
++  return value;
++}
+ 
+-const read = await neonPool.query(
+-  `SELECT state FROM ecasti_application_state WHERE singleton_id = 1`
+-);
+-const state = read.rows[0].state as any;
++async function main(): Promise<void> {
++  if ((process.env.NODE_ENV || "").trim().toLowerCase() === "production") {
++    throw new Error("Admin password reset is disabled in production.");
++  }
++  const expectedDatabase = requiredEnv("EDOCASTI_EXPECTED_DATABASE_NAME").trim();
++  const targetEmail = requiredEnv("EDOCASTI_RESET_TARGET_EMAIL")
++    .trim()
++    .toLowerCase();
++  const newPassword = requiredEnv("EDOCASTI_RESET_PASSWORD");
+ 
+-const user = state.users.find(
+-  (u: any) => String(u.email).toLowerCase() === TARGET_EMAIL
+-);
+-if (!user) {
+-  console.error(`User ${TARGET_EMAIL} not found`);
+-  process.exit(1);
+-}
++  if (newPassword.length < 12) {
++    throw new Error("New password must contain at least 12 characters.");
++  }
++
++  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(targetEmail)) {
++    throw new Error("Invalid target email.");
++  }
++
++  if (expectedDatabase !== "ecasti_staging_db") {
++    throw new Error("Admin password reset is restricted to ecasti_staging_db.");
++  }
++
++  const passwordHash = await bcrypt.hash(newPassword, 12);
++  const client = await getPgClient();
++
++  if (!client) {
++    throw new Error("Verified PostgreSQL connection unavailable.");
++  }
++
++  let transactionStarted = false;
++
++  try {
++    await client.query("BEGIN");
++    transactionStarted = true;
++
++    const read = await client.query(
++      `SELECT state, revision
++         FROM ecasti_application_state
++        WHERE singleton_id = 1
++        FOR UPDATE`
++    );
++
++    if (read.rows.length !== 1) {
++      throw new Error("Expected exactly one application-state row.");
++    }
++
++    const revision = Number(read.rows[0].revision);
++    if (!Number.isSafeInteger(revision) || revision < 1) {
++      throw new Error("Invalid application-state revision.");
++    }
++
++    const raw = read.rows[0].state;
++    const state = (
++      typeof raw === "string" ? JSON.parse(raw) : raw
++    ) as Record<string, any>;
+ 
+-user.passwordHash = bcrypt.hashSync(NEW_PASSWORD, 10);
+-user.failedLoginAttempts = 0;
+-user.isLocked = false;
++    if (!Array.isArray(state?.users)) {
++      throw new Error("Invalid users collection.");
++    }
+ 
+-const result = await neonPool.query(
+-  `UPDATE ecasti_application_state
+-      SET state = $1::jsonb, revision = revision + 1, updated_at = NOW()
+-    WHERE singleton_id = 1
+-    RETURNING revision`,
+-  [JSON.stringify(state)]
+-);
++    const matches = state.users.filter(
++      (u: any) => String(u?.email || "").trim().toLowerCase() === targetEmail
++    );
+ 
+-console.log(`Password reset for ${TARGET_EMAIL} ΓåÆ ${NEW_PASSWORD}`);
+-console.log(`New revision: ${result.rows[0].revision}`);
+-console.log(`isLocked: ${user.isLocked}, failedLoginAttempts: ${user.failedLoginAttempts}`);
++    if (matches.length !== 1) {
++      throw new Error("Expected exactly one matching account.");
++    }
++
++    matches[0].passwordHash = passwordHash;
++    matches[0].failedLoginAttempts = 0;
++    matches[0].isLocked = false;
++
++    const update = await client.query(
++      `UPDATE ecasti_application_state
++          SET state = $1::jsonb,
++              revision = revision + 1,
++              updated_at = NOW()
++        WHERE singleton_id = 1
++          AND revision = $2
++        RETURNING revision`,
++      [JSON.stringify(state), revision]
++    );
++
++    if (
++      update.rowCount !== 1 ||
++      update.rows.length !== 1 ||
++      Number(update.rows[0].revision) !== revision + 1
++    ) {
++      throw new Error("Update or revision verification failed.");
++    }
++
++    const verify = await client.query(
++      `SELECT state, revision
++         FROM ecasti_application_state
++        WHERE singleton_id = 1`
++    );
++
++    if (
++      verify.rows.length !== 1 ||
++      Number(verify.rows[0].revision) !== revision + 1
++    ) {
++      throw new Error("Persisted state verification failed.");
++    }
++
++    const persistedRaw = verify.rows[0].state;
++    const persisted = (
++      typeof persistedRaw === "string"
++        ? JSON.parse(persistedRaw)
++        : persistedRaw
++    ) as Record<string, any>;
++
++    const persistedMatches = (persisted.users || []).filter(
++      (u: any) => String(u?.email || "").trim().toLowerCase() === targetEmail
++    );
++
++    if (
++      persistedMatches.length !== 1 ||
++      persistedMatches[0].passwordHash !== passwordHash ||
++      persistedMatches[0].failedLoginAttempts !== 0 ||
++      persistedMatches[0].isLocked !== false
++    ) {
++      throw new Error("Persisted account verification failed.");
++    }
++
++    await client.query("COMMIT");
++    transactionStarted = false;
++
++    console.log("Password reset completed and verified.");
++    console.log("Target account:", targetEmail);
++    console.log("New revision:", revision + 1);
++  } catch (error) {
++    if (transactionStarted) {
++      try {
++        await client.query("ROLLBACK");
++      } catch (rollbackError) {
++        console.error("Rollback failed.", rollbackError);
++      }
++    }
++    throw error;
++  } finally {
++    client.release();
++  }
++}
+ 
+-await neonPool.end();
++main().catch(error => {
++  console.error("[PASSWORD RESET FAILED]", error?.message || "Unknown error.");
++  process.exitCode = 1;
++});
+\ No newline at end of file
+
+========== NEW FILE: scripts/test-db-persistence-offline.ts ==========
+import assert from 'node:assert/strict';
+
+// Set environment before importing the database modules.
+process.env.DATABASE_URL = '';
+process.env.EDOCASTI_EXPECTED_DATABASE_NAME = 'ecasti_offline_mock_db';
+process.env.EDOCASTI_USE_POSTGRES_STATE = 'true';
+delete process.env.EDOCASTI_READ_ONLY_DATA;
+
+const writes: Array<Record<string, any>> = [];
+let storedState: Record<string, any>;
+let revision = 7;
+let failNextUpdate = false;
+let releasedClients = 0;
+
+const mockPool = {
+  async query(sql: string, params: any[] = []) {
+    const client = await mockPool.connect();
+    try {
+      return await client.query(sql, params);
+    } finally {
+      client.release();
+    }
+  },
+
+  async connect() {
+    return {
+      async query(sql: string, params: any[] = []) {
+        const normalized = String(sql).replace(/\s+/g, ' ').trim();
+
+        if (normalized.includes('current_database()')) {
+          return {
+            rows: [{ database_name: 'ecasti_offline_mock_db' }],
+            rowCount: 1,
+          };
+        }
+
+        if (
+          normalized === 'BEGIN' ||
+          normalized === 'COMMIT' ||
+          normalized === 'ROLLBACK' ||
+          normalized.startsWith('CREATE TABLE') ||
+          normalized.includes('pg_advisory_xact_lock')
+        ) {
+          return { rows: [], rowCount: 0 };
+        }
+
+        if (normalized.includes('SELECT state, revision')) {
+          if (storedState === undefined) {
+            return { rows: [], rowCount: 0 };
+          }
+          return {
+            rows: [{ state: storedState, revision: String(revision) }],
+            rowCount: 1,
+          };
+        }
+
+        if (normalized.startsWith('UPDATE ecasti_application_state')) {
+          if (failNextUpdate) {
+            failNextUpdate = false;
+            throw new Error('Intentional offline mock write failure');
+          }
+
+          const expectedRevision = Number(params[1]);
+
+          if (expectedRevision !== revision) {
+            return { rows: [], rowCount: 0 };
+          }
+
+          storedState = JSON.parse(params[0]);
+          revision += 1;
+
+          writes.push(storedState);
+
+          return {
+            rows: [{ revision: String(revision) }],
+            rowCount: 1,
+          };
+        }
+
+        throw new Error(`Unexpected mocked SQL: ${normalized}`);
+      },
+
+      release() {
+        releasedClients += 1;
+      },
+    };
+  },
+};
+
+async function main() {
+  const neon = await import('../server/neon');
+  neon.setPgPoolOverrideForTesting(mockPool);
+
+  try {
+    const { db } = await import('../server/db');
+
+    // An empty PostgreSQL state table must fail closed.
+    storedState = undefined;
+    const emptyStateRevision = revision;
+
+    await assert.rejects(
+      db.initializePersistentStore(),
+      /PostgreSQL state table is empty/
+    );
+
+    assert.equal(revision, emptyStateRevision);
+    assert.equal(storedState, undefined);
+    assert.equal(writes.length, 0);
+
+    console.log('[PASS] Empty PostgreSQL state refuses seed initialization.');
+
+    // Now simulate an already-migrated database with existing state.
+    storedState = JSON.parse(JSON.stringify(db.getState()));
+
+    await db.initializePersistentStore();
+
+    const startingRevision = revision;
+    writes.length = 0;
+
+    // Queue two snapshots without awaiting between saveState calls.
+    const first = {
+      ...db.getState(),
+      offlineQueueMarker: 'first',
+    };
+
+    const second = {
+      ...db.getState(),
+      offlineQueueMarker: 'second',
+    };
+
+    db.saveState(first);
+    db.saveState(second);
+
+    await db.flushPendingWrites();
+
+    assert.equal(writes.length, 2);
+    assert.equal(writes[0].offlineQueueMarker, 'first');
+    assert.equal(writes[1].offlineQueueMarker, 'second');
+    assert.equal(revision, startingRevision + 2);
+
+    console.log('[PASS] Queued snapshots persisted in order.');
+    console.log('[PASS] Revision incremented once per successful write.');
+    console.log('[PASS] flushPendingWrites resolved after successful writes.');
+
+    // Verify that a failed write is surfaced by flushPendingWrites.
+    const beforeFailureRevision = revision;
+    failNextUpdate = true;
+
+    db.saveState({
+      ...db.getState(),
+      offlineQueueMarker: 'intentional-failure',
+    });
+
+    await assert.rejects(
+      db.flushPendingWrites(),
+      /PostgreSQL persistence failed/
+    );
+
+    assert.equal(revision, beforeFailureRevision);
+
+    console.log('[PASS] Failed write is reported by flushPendingWrites.');
+
+    // Reinitialize the mock-backed singleton to clear the failed queue.
+    await db.initializePersistentStore();
+
+    db.saveState({
+      ...db.getState(),
+      offlineQueueMarker: 'after-reinitialize',
+    });
+
+    await db.flushPendingWrites();
+
+    assert.equal(
+      storedState.offlineQueueMarker,
+      'after-reinitialize'
+    );
+
+    console.log('[PASS] Reinitialization restores queue operation.');
+
+    assert.ok(releasedClients >= 4);
+    console.log('[PASS] Mock PostgreSQL clients are released.');
+
+    console.log('\nAll offline persistence queue tests passed.');
+  } finally {
+    neon.setPgPoolOverrideForTesting(null);
+  }
+}
+
+main().catch((error) => {
+  console.error('\nOFFLINE PERSISTENCE TEST FAILED:', error);
+  process.exitCode = 1;
+});
+
+========== NEW FILE: scripts/test-json-state-migration-offline.ts ==========
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const tsxCli = require.resolve('tsx/cli');
+
+const projectRoot = process.cwd();
+const sourceScript = path.join(
+  projectRoot,
+  'scripts',
+  'migrate-json-to-postgres-state.ts'
+);
+
+const fakePg = String.raw`
+const fs = require('node:fs');
+
+class Client {
+  constructor() {
+    this.connected = false;
+    this.state = null;
+    this.revision = 0;
+  }
+
+  async connect() {
+    this.connected = true;
+    record({ type: 'connect' });
+  }
+
+  async end() {
+    record({ type: 'end' });
+  }
+
+  async query(sql, params = []) {
+    const normalized = String(sql).replace(/\s+/g, ' ').trim();
+    record({ type: 'query', sql: normalized });
+
+    if (process.env.MOCK_FAIL_SQL &&
+        normalized.toUpperCase().includes(process.env.MOCK_FAIL_SQL.toUpperCase())) {
+      throw new Error('Intentional mocked SQL failure');
+    }
+
+    if (normalized.includes('current_database()')) {
+      return {
+        rows: [{ database_name: process.env.MOCK_DATABASE || 'ecasti_staging_db' }],
+        rowCount: 1
+      };
+    }
+
+    if (normalized.includes('information_schema.tables')) {
+      return {
+        rows: [{ exists: process.env.MOCK_TABLE_EXISTS === 'true' }],
+        rowCount: 1
+      };
+    }
+
+    if (normalized.startsWith('SELECT revision, updated_at')) {
+      const exists = process.env.MOCK_ROW_EXISTS === 'true';
+      return {
+        rows: exists ? [{ revision: 7, updated_at: '2026-01-01' }] : [],
+        rowCount: exists ? 1 : 0
+      };
+    }
+
+    if (normalized.startsWith('BEGIN')) return { rows: [], rowCount: 0 };
+    if (normalized.startsWith('COMMIT')) return { rows: [], rowCount: 0 };
+    if (normalized.startsWith('ROLLBACK')) return { rows: [], rowCount: 0 };
+    if (normalized.startsWith('CREATE TABLE')) return { rows: [], rowCount: 0 };
+
+    if (normalized.startsWith('INSERT') || normalized.startsWith('UPDATE')) {
+      this.state = JSON.parse(params[0]);
+      this.revision = normalized.startsWith('UPDATE') ? 8 : 1;
+      return {
+        rows: [{ revision: String(this.revision) }],
+        rowCount: 1
+      };
+    }
+
+    if (normalized.startsWith('SELECT state, revision')) {
+      return {
+        rows: [{ state: this.state, revision: String(this.revision) }],
+        rowCount: 1
+      };
+    }
+
+    throw new Error('Unexpected mocked SQL: ' + normalized);
+  }
+}
+
+function record(entry) {
+  const file = process.env.MOCK_QUERY_LOG;
+  const entries = fs.existsSync(file)
+    ? JSON.parse(fs.readFileSync(file, 'utf8'))
+    : [];
+  entries.push(entry);
+  fs.writeFileSync(file, JSON.stringify(entries, null, 2));
+}
+
+module.exports = { Client };
+`;
+
+function assert(condition: boolean, message: string): void {
+  if (!condition) throw new Error(message);
+}
+
+function readLog(file: string): any[] {
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
+function runCase(
+  name: string,
+  options: {
+    args?: string[];
+    expectedDatabase?: string;
+    actualDatabase?: string;
+    tableExists?: boolean;
+    rowExists?: boolean;
+    failSql?: string;
+    expectedExit: number;
+  }
+): { log: any[]; output: string } {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ecasti-json-offline-'));
+
+  try {
+    const scriptDir = path.join(temp, 'scripts');
+    const pgDir = path.join(temp, 'node_modules', 'pg');
+    const dataDir = path.join(temp, 'data');
+
+    fs.mkdirSync(scriptDir, { recursive: true });
+    fs.mkdirSync(pgDir, { recursive: true });
+    fs.mkdirSync(dataDir, { recursive: true });
+
+    fs.copyFileSync(sourceScript, path.join(scriptDir, 'migration.ts'));
+
+    fs.writeFileSync(
+      path.join(pgDir, 'package.json'),
+      JSON.stringify({ name: 'pg', version: '0.0.0-mock', main: 'index.js' })
+    );
+    fs.writeFileSync(path.join(pgDir, 'index.js'), fakePg);
+
+    const sourceState = {
+      students: [{ id: 'student-test-1' }],
+      courses: [{ id: 'course-test-1' }],
+      settings: { institution: 'Offline Test' }
+    };
+
+    fs.writeFileSync(
+      path.join(dataDir, 'edocasti_db.json'),
+      JSON.stringify(sourceState)
+    );
+
+    const logPath = path.join(temp, 'queries.json');
+    fs.writeFileSync(logPath, '[]');
+
+    const env = {
+      ...process.env,
+      NODE_ENV: 'test',
+      EDOCASTI_EXPECTED_DATABASE_NAME:
+        options.expectedDatabase ?? 'ecasti_staging_db',
+      EDOCASTI_LOCAL_DATABASE_URL: 'postgres://mock.invalid/mock',
+      DATABASE_URL: '',
+      MOCK_DATABASE: options.actualDatabase ?? 'ecasti_staging_db',
+      MOCK_TABLE_EXISTS: String(options.tableExists ?? false),
+      MOCK_ROW_EXISTS: String(options.rowExists ?? false),
+      MOCK_QUERY_LOG: logPath
+    };
+
+    delete (env as any).MOCK_FAIL_SQL;
+    if (options.failSql) {
+      env.MOCK_FAIL_SQL = options.failSql;
+    }
+
+    const commandArgs = [
+      tsxCli,
+      path.join(scriptDir, 'migration.ts'),
+      ...(options.args ?? [])
+    ];
+
+    const result = spawnSync(process.execPath, commandArgs, {
+      cwd: temp,
+      env,
+      encoding: 'utf8',
+      shell: false
+    });
+
+    const log = readLog(logPath);
+    const output = (result.stdout || '') + (result.stderr || '');
+
+    assert(
+      result.status === options.expectedExit,
+      `${name}: expected exit ${options.expectedExit}, got ${result.status}.\n${output}`
+    );
+
+    return { log, output };
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+function hasWriteSql(log: any[]): boolean {
+  return log.some(entry => {
+    if (entry.type !== 'query') return false;
+    const sql = String(entry.sql).toUpperCase();
+    return /\b(CREATE|ALTER|DROP|INSERT|UPDATE|DELETE|TRUNCATE|BEGIN|COMMIT)\b/.test(sql);
+  });
+}
+
+function hasQuery(log: any[], prefix: string): boolean {
+  return log.some(entry =>
+    entry.type === 'query' &&
+    String(entry.sql).toUpperCase().startsWith(prefix.toUpperCase())
+  );
+}
+
+function pass(name: string): void {
+  console.log('[PASS] ' + name);
+}
+
+function main(): void {
+  assert(
+    fs.existsSync(sourceScript),
+    'Migration source script does not exist.'
+  );
+
+  // 1. Missing expected identity must fail before connecting.
+  const missingIdentity = runCase('Missing expected identity', {
+    expectedDatabase: '',
+    expectedExit: 1
+  });
+  assert(!missingIdentity.log.some(x => x.type === 'connect'), 'Connected without expected identity.');
+  pass('Missing expected database rejected before connection');
+
+  // 2. Unapproved expected database must fail before connecting.
+  const unapproved = runCase('Unapproved expected identity', {
+    expectedDatabase: 'production_database',
+    expectedExit: 1
+  });
+  assert(!unapproved.log.some(x => x.type === 'connect'), 'Connected with unapproved identity.');
+  pass('Unapproved expected database rejected before connection');
+
+  // 3. Actual database mismatch must not inspect application state.
+  const mismatch = runCase('Database mismatch', {
+    actualDatabase: 'wrong_database',
+    expectedExit: 1
+  });
+  assert(!hasQuery(mismatch.log, 'SELECT EXISTS'), 'Inspected application table after identity mismatch.');
+  pass('Database identity mismatch rejected before state inspection');
+
+  // 4. Dry-run without a table must remain read-only.
+  const dryMissing = runCase('Dry-run missing table', {
+    expectedExit: 0
+  });
+  assert(!hasWriteSql(dryMissing.log), 'Dry-run issued a write or transaction statement.');
+  assert(dryMissing.output.includes('DRY-RUN: READ ONLY'), 'Dry-run confirmation missing.');
+  pass('Dry-run with absent table issued no writes');
+
+  // 5. Dry-run with existing row must remain read-only.
+  const dryExisting = runCase('Dry-run existing row', {
+    tableExists: true,
+    rowExists: true,
+    expectedExit: 1
+  });
+  assert(!hasWriteSql(dryExisting.log), 'Existing-row dry-run issued a write.');
+  assert(hasQuery(dryExisting.log, 'SELECT revision'), 'Existing row was not inspected.');
+  assert(
+    dryExisting.output.includes('State row already exists'),
+    'Existing-row dry-run did not report the overwrite protection.'
+  );
+  pass('Dry-run refuses existing row without performing writes');
+
+  // 6. Existing row must not be overwritten without --replace.
+  const protectedRow = runCase('Existing row protection', {
+    args: ['--apply'],
+    tableExists: true,
+    rowExists: true,
+    expectedExit: 1
+  });
+  assert(hasQuery(protectedRow.log, 'ROLLBACK'), 'Existing row refusal did not roll back.');
+  assert(!hasQuery(protectedRow.log, 'UPDATE'), 'Existing row was updated without --replace.');
+  pass('Existing row protected without --replace');
+
+  // 7. Successful apply must use mock SQL and verify stored JSON.
+  const applied = runCase('Mock apply', {
+    args: ['--apply'],
+    expectedExit: 0
+  });
+  assert(hasQuery(applied.log, 'BEGIN'), 'Apply did not begin a transaction.');
+  assert(hasQuery(applied.log, 'INSERT'), 'Apply did not insert the state row.');
+  assert(hasQuery(applied.log, 'COMMIT'), 'Apply did not commit.');
+  assert(applied.log.some(x => x.type === 'end'), 'Client was not closed.');
+  assert(applied.output.includes('MIGRATION_COMPLETE'), 'Apply did not report completion.');
+  pass('Mock apply verified state and committed');
+
+  // 8. Write failure must roll back and close the client.
+  const failedApply = runCase('Mock write failure', {
+    args: ['--apply'],
+    failSql: 'INSERT',
+    expectedExit: 1
+  });
+  assert(hasQuery(failedApply.log, 'ROLLBACK'), 'Failed apply did not roll back.');
+  assert(failedApply.log.some(x => x.type === 'end'), 'Client was not closed after failure.');
+  pass('Mock write failure rolled back and closed client');
+
+  console.log('\nAll offline JSON migration checks passed.');
+}
+
+try {
+  main();
+} catch (error) {
+  console.error('\nOFFLINE JSON MIGRATION TEST FAILED:', error);
+  process.exitCode = 1;
+}
+
+========== NEW FILE: scripts/test-migration-runner-offline.ts ==========
+import assert from 'node:assert/strict';
+
+process.env.DATABASE_URL = '';
+process.env.EDOCASTI_EXPECTED_DATABASE_NAME = 'ecasti_offline_mock_db';
+process.env.EDOCASTI_MIGRATIONS_DRY_RUN = 'true';
+
+type Scenario = {
+  invalidColumn?: boolean;
+  missingConstraint?: boolean;
+  extraConstraint?: boolean;
+};
+
+let scenario: Scenario = {};
+const statements: string[] = [];
+
+const validColumns = [
+  {
+    column_name: 'singleton_id',
+    data_type: 'smallint',
+    not_null: true,
+    default_expression: null,
+  },
+  {
+    column_name: 'state',
+    data_type: 'jsonb',
+    not_null: true,
+    default_expression: null,
+  },
+  {
+    column_name: 'revision',
+    data_type: 'bigint',
+    not_null: true,
+    default_expression: '1',
+  },
+  {
+    column_name: 'updated_at',
+    data_type: 'timestamp with time zone',
+    not_null: true,
+    default_expression: 'now()',
+  },
+];
+
+const validConstraints = [
+  {
+    constraint_type: 'p',
+    definition: 'PRIMARY KEY (singleton_id)',
+  },
+  {
+    constraint_type: 'c',
+    definition: 'CHECK ((singleton_id = 1))',
+  },
+  {
+    constraint_type: 'c',
+    definition: 'CHECK ((revision > 0))',
+  },
+];
+
+const mockPool = {
+  async connect() {
+    return {
+      async query(sql: string, params?: any[]) {
+        statements.push(sql);
+
+        const normalized = sql.toLowerCase().replace(/\s+/g, ' ').trim();
+
+        // Database identity check performed by getPgClient().
+        if (normalized.includes('current_database()')) {
+          return {
+            rows: [{ database_name: 'ecasti_offline_mock_db' }],
+          };
+        }
+
+        // Migration ledger is deliberately absent.
+        if (normalized.includes('information_schema.tables')) {
+          const table = params?.[0];
+
+          return {
+            rows: table === 'ecasti_application_state'
+              ? [{ exists: 1 }]
+              : [],
+          };
+        }
+
+        // Structural inspection of migration 011.
+        if (normalized.includes('from pg_attribute')) {
+          const columns = validColumns.map((column) => ({ ...column }));
+
+          if (scenario.invalidColumn) {
+            columns[0].data_type = 'integer';
+          }
+
+          return { rows: columns };
+        }
+
+        if (normalized.includes('from pg_constraint')) {
+          const constraints = validConstraints.map((constraint) => ({
+            ...constraint,
+          }));
+
+          if (scenario.missingConstraint) {
+            constraints.pop();
+          }
+
+          if (scenario.extraConstraint) {
+            constraints.push({
+              constraint_type: 'u',
+              definition: 'UNIQUE (revision)',
+            });
+          }
+
+          return { rows: constraints };
+        }
+
+        // The runner should not need any other query in this dry-run setup.
+        if (normalized.includes('information_schema.columns')) {
+          return { rows: [] };
+        }
+
+        throw new Error(
+          `Unexpected SQL in offline mock: ${sql}`
+        );
+      },
+
+      release() {
+        // No real connection exists.
+      },
+    };
+  },
+};
+
+async function main() {
+  const neon = await import('../server/neon');
+
+  neon.setPgPoolOverrideForTesting(mockPool);
+
+  // Import only after the dry-run environment variable is configured.
+  const migrations = await import('../server/services/migrations');
+
+  const originalLog = console.log;
+  const originalWarn = console.warn;
+
+  async function runScenario(
+    name: string,
+    input: Scenario,
+    expectedMessage: string
+  ) {
+    scenario = input;
+    statements.length = 0;
+
+    const output: string[] = [];
+
+    console.log = (...args: any[]) => {
+      output.push(args.map(String).join(' '));
+    };
+
+    console.warn = (...args: any[]) => {
+      output.push(args.map(String).join(' '));
+    };
+
+    try {
+      await migrations.runPendingMigrations();
+
+      const combined = output.join('\n');
+
+      assert.ok(
+        combined.includes(expectedMessage),
+        `${name}: expected output to include "${expectedMessage}".\n${combined}`
+      );
+
+      // No persistent writes, DDL, or transaction commands are permitted.
+      const forbidden = statements.filter((sql) =>
+        /\b(create|alter|drop|insert|update|delete|truncate|begin|commit|rollback)\b/i.test(sql)
+      );
+
+      assert.deepEqual(
+        forbidden,
+        [],
+        `${name}: dry-run issued a write or transaction statement`
+      );
+
+      originalLog(`[PASS] ${name}`);
+    } finally {
+      console.log = originalLog;
+      console.warn = originalWarn;
+    }
+  }
+
+  try {
+    await runScenario(
+      'Valid application-state schema',
+      {},
+      'would backfill 011_staging_durable_application_state'
+    );
+
+    await runScenario(
+      'Invalid column type',
+      { invalidColumn: true },
+      'would apply 011_staging_durable_application_state'
+    );
+
+    await runScenario(
+      'Missing required constraint',
+      { missingConstraint: true },
+      'would apply 011_staging_durable_application_state'
+    );
+
+    await runScenario(
+      'Unexpected additional constraint',
+      { extraConstraint: true },
+      'would apply 011_staging_durable_application_state'
+    );
+
+    originalLog('\nAll offline migration-runner checks passed.');
+  } finally {
+    neon.setPgPoolOverrideForTesting(null);
+  }
+}
+
+main().catch((error) => {
+  console.error('\nOFFLINE MIGRATION TEST FAILED:', error);
+  process.exitCode = 1;
+});
+

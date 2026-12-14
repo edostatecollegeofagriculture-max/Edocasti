@@ -1179,6 +1179,12 @@ export function payIndividualFeeItem(
   channel: string,
   actorName: string
 ) {
+  const err: any = new Error(
+    'Online payment settlement is disabled until verified payment-provider integration is configured.'
+  );
+  err.statusCode = 503;
+  err.code = 'PAYMENT_PROVIDER_NOT_CONFIGURED';
+  throw err;
   const before = buildStudentFeeSummary(state, student);
   const item = before.items.find((i) => i.id === feeItemId);
   if (!item) {
@@ -1211,6 +1217,12 @@ export function payConsolidatedOutstanding(
   channel: string,
   actorName: string
 ) {
+  const err: any = new Error(
+    'Online payment settlement is disabled until verified payment-provider integration is configured.'
+  );
+  err.statusCode = 503;
+  err.code = 'PAYMENT_PROVIDER_NOT_CONFIGURED';
+  throw err;
   const before = buildStudentFeeSummary(state, student);
   const targetItems = includeOptional
     ? before.outstandingItems

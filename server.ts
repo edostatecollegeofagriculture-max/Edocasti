@@ -16,8 +16,8 @@ const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
 async function startServer() {
   if (process.env.EDOCASTI_READ_ONLY_DATA !== 'true') {
-    await db.initializePersistentStore();
     await runPendingMigrations();
+    await db.initializePersistentStore();
   } else {
     console.log('[EDOCASTI] Read-only inspection: PostgreSQL initialization and migrations skipped.');
   }
@@ -68,6 +68,62 @@ async function startServer() {
   app.use(express.json({ limit: '16mb' }));
   app.use(express.urlencoded({ extended: true, limit: '16mb' }));
 
+  // EDOCASTI_RESPONSE_DURABILITY_GUARD
+  // Do not report a successful mutation until queued PostgreSQL writes are confirmed.
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(
+      req.method.toUpperCase()
+    );
+
+    if (
+      !isMutation ||
+      process.env.EDOCASTI_USE_POSTGRES_STATE !== 'true'
+    ) {
+      next();
+      return;
+    }
+
+    const originalJson = res.json.bind(res);
+    let responseStarted = false;
+
+    res.json = ((body: any) => {
+      if (responseStarted) return res;
+      responseStarted = true;
+
+      // Preserve validation, authorization and other unsuccessful responses.
+      if (res.statusCode >= 400) {
+        originalJson(body);
+        return res;
+      }
+
+      void db.flushPendingWrites()
+        .then(() => {
+          if (!res.headersSent && !res.writableEnded) {
+            originalJson(body);
+          }
+        })
+        .catch((error: unknown) => {
+          console.error(
+            '[EDOCASTI] Mutation response withheld because persistence could not be confirmed:',
+            error instanceof Error ? error.message : 'Unknown persistence error'
+          );
+
+          if (!res.headersSent && !res.writableEnded) {
+            res.statusCode = 503;
+            originalJson({
+              success: false,
+              message: 'The operation could not be confirmed as persisted. Please check the current record before retrying.',
+            });
+          } else if (!res.writableEnded) {
+            res.end();
+          }
+        });
+
+      return res;
+    }) as Response['json'];
+
+    next();
+  });
   app.get('/api/health', async (_req: Request, res: Response) => {
     const pgConnected = process.env.EDOCASTI_READ_ONLY_DATA === 'true'
       ? false

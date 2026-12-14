@@ -1,0 +1,25 @@
+﻿EDOCASTI PHASE 3 VALIDATION
+Generated: 2026-12-14 20:48:43
+Directory: C:\Users\EDSG-JOOPSA\Documents\Apps\ecastintdmon_staging
+Branch: main
+HEAD: 4796f986d4fad74174193ae2139641d9b61291e0
+
+[INFO] Git branch - main
+[INFO] Git HEAD - 4796f986d4fad74174193ae2139641d9b61291e0
+[PASS] Locked TypeScript compiler - Version 7.0.2
+[FAIL] Targeted TypeScript check - Exit code 1
+[FAIL] Full project TypeScript check - Exit code 1
+[PASS] scripts/test-db-persistence-offline.ts - Offline test completed
+[PASS] scripts/test-migration-runner-offline.ts - Offline test completed
+[PASS] scripts/test-json-state-migration-offline.ts - Offline test completed
+[PASS] Git diff check - No whitespace errors
+[PASS] Package manifests - Both files unchanged
+[PASS] .gitignore staging - No staged .gitignore change
+
+LIMITATIONS:
+- No application server was started.
+- No live database was accessed.
+- No migrations were executed.
+- No password reset was performed.
+- No commit or push was performed.
+- This is not deployment authorization.

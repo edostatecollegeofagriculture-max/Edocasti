@@ -38,3 +38,6 @@ continued
 apiRouter_tail.txt
 _review_*.txt
 
+
+data/
+.env

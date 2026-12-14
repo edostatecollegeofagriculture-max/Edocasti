@@ -36,10 +36,10 @@ const MIGRATIONS_DIR = path.resolve(process.cwd(), 'database', 'migrations');
  * Files not listed here are ignored entirely by the runner.
  * To enable a new migration, add its filename (without .sql) to this list.
  *
- * NOTE: 006-010 and 011 are intentionally excluded â€” the core-entities and
- * academic-progression migrations require data-path changes that are out of
- * scope for the fee-catalog feature. The staging state table from 011 is
- * already present and is backfilled below.
+ * Migrations 006-010 remain deferred pending their required data-path work.
+ * Migration 011 is included because the durable application-state table is
+ * part of the staging persistence boundary. Existing installations are
+ * backfilled only after strict structural schema validation.
  */
 const ALLOWED_MIGRATIONS: readonly string[] = [
   '001_fee_management_schema',
@@ -202,18 +202,151 @@ async function recordMigration(
 // Backfill: detect pre-existing schema and record it as already applied
 // ---------------------------------------------------------------------------
 
+async function applicationStateSchemaIsValid(): Promise<boolean | null> {
+  // This is evidence-only inspection. It must never create or alter the table.
+  if (!(await tableExists('ecasti_application_state'))) return null;
+
+  const client = await getPgClient();
+  if (!client) {
+    throw new Error(
+      '[EDOCASTI] Migrations: unable to inspect application-state schema.'
+    );
+  }
+
+  try {
+    const columnResult = await client.query(`
+      SELECT
+        a.attname AS column_name,
+        format_type(a.atttypid, a.atttypmod) AS data_type,
+        a.attnotnull AS not_null,
+        pg_get_expr(ad.adbin, ad.adrelid) AS default_expression
+      FROM pg_attribute a
+      JOIN pg_class c ON c.oid = a.attrelid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      LEFT JOIN pg_attrdef ad
+        ON ad.adrelid = a.attrelid
+       AND ad.adnum = a.attnum
+      WHERE n.nspname = 'public'
+        AND c.relname = 'ecasti_application_state'
+        AND c.relkind IN ('r', 'p')
+        AND a.attnum > 0
+        AND NOT a.attisdropped
+      ORDER BY a.attnum
+    `);
+
+    const expectedColumns: Record<string, {
+      type: string;
+      defaultValues: string[];
+    }> = {
+      singleton_id: {
+        type: 'smallint',
+        defaultValues: [''],
+      },
+      state: {
+        type: 'jsonb',
+        defaultValues: [''],
+      },
+      revision: {
+        type: 'bigint',
+        defaultValues: ['1', "'1'::bigint", '1::bigint', "'1'::int8"],
+      },
+      updated_at: {
+        type: 'timestamp with time zone',
+        defaultValues: ['now()'],
+      },
+    };
+
+    const columns = columnResult.rows || [];
+
+    // Require exactly the four columns defined by migration 011.
+    if (columns.length !== 4) { throw new Error('[EDOCASTI] Migrations: existing ecasti_application_state table has an invalid schema; refusing to mark migration 011 as applied.'); }
+
+    for (const column of columns) {
+      const name = String(column.column_name || '');
+      const expected = expectedColumns[name];
+
+      if (!expected) { throw new Error('[EDOCASTI] Migrations: existing ecasti_application_state table has an invalid schema; refusing to mark migration 011 as applied.'); }
+
+      const actualType = String(column.data_type || '').toLowerCase().trim();
+      if (actualType !== expected.type) { throw new Error('[EDOCASTI] Migrations: existing ecasti_application_state table has an invalid schema; refusing to mark migration 011 as applied.'); }
+
+      if (column.not_null !== true) { throw new Error('[EDOCASTI] Migrations: existing ecasti_application_state table has an invalid schema; refusing to mark migration 011 as applied.'); }
+
+      const actualDefault = String(
+        column.default_expression ?? ''
+      ).toLowerCase().replace(/\s+/g, '');
+
+      if (!expected.defaultValues.includes(actualDefault)) { throw new Error('[EDOCASTI] Migrations: existing ecasti_application_state table has an invalid schema; refusing to mark migration 011 as applied.'); }
+    }
+
+    const constraintResult = await client.query(`
+      SELECT
+        con.contype AS constraint_type,
+        pg_get_constraintdef(con.oid) AS definition
+      FROM pg_constraint con
+      JOIN pg_class c ON c.oid = con.conrelid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public'
+        AND c.relname = 'ecasti_application_state'
+        AND c.relkind IN ('r', 'p')
+    `);
+
+    const constraints = (constraintResult.rows || []).map((row: any) => ({
+      type: String(row.constraint_type || ''),
+      definition: String(row.definition || '')
+        .toLowerCase()
+        .replace(/\s+/g, ''),
+    }));
+
+    const primaryKeys = constraints.filter(
+      (constraint) => constraint.type === 'p'
+    );
+
+    const normalizedChecks = constraints
+      .filter((constraint) => constraint.type === 'c')
+      .map((constraint) => constraint.definition);
+
+    // Require exactly one primary key and exactly the two expected checks.
+    const schemaValid = (
+      constraints.length === 3 &&
+      primaryKeys.length === 1 &&
+      primaryKeys[0].definition === 'primarykey(singleton_id)' &&
+      normalizedChecks.length === 2 &&
+      normalizedChecks.includes('check((singleton_id=1))') &&
+      normalizedChecks.includes('check((revision>0))')
+    );
+
+    if (!schemaValid) {
+      throw new Error(
+        '[EDOCASTI] Migrations: existing ecasti_application_state table has an invalid schema; refusing to mark migration 011 as applied.'
+      );
+    }
+
+    return true;
+  } finally {
+    client.release();
+  }
+}
+
 async function shouldBackfill(name: string): Promise<boolean> {
+  // Migration 011 requires structural evidence, not just a matching table name.
+  if (name === '011_staging_durable_application_state') {
+    return (await applicationStateSchemaIsValid()) === true;
+  }
+
   const evidence = BACKFILL_EVIDENCE[name];
   if (!evidence) return false;
 
   for (const check of evidence) {
     if (!(await tableExists(check.table))) return false;
+
     if (check.columns) {
       for (const col of check.columns) {
         if (!(await columnExists(check.table, col))) return false;
       }
     }
   }
+
   return true;
 }
 
@@ -285,23 +418,47 @@ async function applyMigration(mig: MigrationFile): Promise<void> {
 export async function runPendingMigrations(): Promise<void> {
   if (!isPostgresConfigured()) {
     console.log(
-      '[EDOCASTI] Migrations: DATABASE_URL not configured â€” skipping migration runner.'
+      '[EDOCASTI] Migrations: DATABASE_URL not configured; skipping migration runner.'
     );
     return;
   }
 
   console.log(
-    `[EDOCASTI] Migrations: starting${DRY_RUN ? ' (DRY RUN â€” nothing will be written)' : ''}`
+    `[EDOCASTI] Migrations: starting${DRY_RUN ? ' (DRY RUN - nothing will be written)' : ''}`
   );
 
-  await ensureLedgerTable();
-  const applied = await readApplied();
+  // A dry run must not create the ledger table.
+  const ledgerExists = await tableExists('schema_migrations');
 
-  const migrationFiles: MigrationFile[] = ALLOWED_MIGRATIONS.map(loadMigrationFile);
+  if (!ledgerExists && !DRY_RUN) {
+    await ensureLedgerTable();
+  }
+
+  // When the ledger is absent during dry-run, treat it as empty in memory.
+  const applied = ledgerExists
+    ? await readApplied()
+    : new Map<string, AppliedRow>();
+
+  // A ledger entry is not proof that the live table still has the right schema.
+  const applicationStateSchemaValid =
+    await applicationStateSchemaIsValid();
+
+  if (
+    applied.has('011_staging_durable_application_state') &&
+    applicationStateSchemaValid !== true
+  ) {
+    throw new Error(
+      '[EDOCASTI] Migrations: migration 011 is recorded as applied, but its application-state table is missing or invalid.'
+    );
+  }
+
+  const migrationFiles: MigrationFile[] =
+    ALLOWED_MIGRATIONS.map(loadMigrationFile);
 
   // Check for checksum drift on already-applied migrations.
   for (const mig of migrationFiles) {
     const existing = applied.get(mig.name);
+
     if (existing && existing.checksum !== mig.checksum) {
       throw new Error(
         `[EDOCASTI] Migrations: checksum mismatch for ${mig.name}.\n` +
@@ -313,10 +470,16 @@ export async function runPendingMigrations(): Promise<void> {
     }
   }
 
-  const pendingBeforeBackfill = migrationFiles.filter((m) => !applied.has(m.name));
-  const pending = await backfillExistingSchema(pendingBeforeBackfill, applied);
+  const pendingBeforeBackfill = migrationFiles.filter(
+    (migration) => !applied.has(migration.name)
+  );
 
-    if (pending.length === 0) {
+  const pending = await backfillExistingSchema(
+    pendingBeforeBackfill,
+    applied
+  );
+
+  if (pending.length === 0) {
     console.log(
       `[EDOCASTI] Migrations: 0 pending, ${applied.size} already tracked. Schema up to date.`
     );
@@ -327,11 +490,13 @@ export async function runPendingMigrations(): Promise<void> {
 
   for (const mig of pending) {
     if (DRY_RUN) {
-      console.log(`[EDOCASTI] Migrations DRY RUN: would apply ${mig.name}`);
+      console.log(
+        `[EDOCASTI] Migrations DRY RUN: would apply ${mig.name}`
+      );
     } else {
       await applyMigration(mig);
     }
   }
 
-    console.log('[EDOCASTI] Migrations: complete.');
+  console.log('[EDOCASTI] Migrations: complete.');
 }

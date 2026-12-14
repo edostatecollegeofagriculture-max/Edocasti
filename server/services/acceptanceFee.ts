@@ -5,14 +5,17 @@ const ALLOWED_CHANNELS = new Set(['Remita', 'Bank Transfer', 'Interswitch', 'Car
 
 export function resolveAcceptanceFeeAmount(state: Record<string, any>, student?: Record<string, any> | null): number {
   const cmsAcceptanceFee = Number(state.settings?.acceptanceFee || 0);
-  const fallbackFee = Number.isFinite(cmsAcceptanceFee) && cmsAcceptanceFee > 0 ? cmsAcceptanceFee : DEFAULT_ACCEPTANCE_FEE;
+  const fallbackFee = Number.isFinite(cmsAcceptanceFee) && cmsAcceptanceFee > 0 ? cmsAcceptanceFee : 0;
   const schedules = (state.feeSchedules || []).filter(
     (fee: any) =>
       String(fee.category || '').trim().toLowerCase() === 'acceptance' &&
       typeof fee.amount === 'number' &&
       fee.amount > 0
   );
-  if (schedules.length === 0) return fallbackFee;
+  if (schedules.length === 0) {
+    if (fallbackFee > 0) return fallbackFee;
+    throw new Error('CMS_CONFIG_MISSING: acceptanceFee');
+  }
 
   if (student) {
     const currentSession = state.settings?.currentSession;
@@ -74,6 +77,12 @@ export function settleStudentAcceptanceFeeMock(
   student: Record<string, any>,
   requestedChannel?: string | null
 ) {
+  const err: any = new Error(
+    'Online payment settlement is disabled until verified payment-provider integration is configured.'
+  );
+  err.statusCode = 503;
+  err.code = 'PAYMENT_PROVIDER_NOT_CONFIGURED';
+  throw err;
   const existingAmount = student.acceptanceFeeAmount;
   const amount =
     existingAmount && Number(existingAmount) > 0

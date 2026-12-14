@@ -1,0 +1,4 @@
+﻿[2026-12-14 20:54:49] Branch: main
+[2026-12-14 20:54:49] HEAD: 4796f986d4fad74174193ae2139641d9b61291e0
+[2026-12-14 20:54:49] FAIL: Payment block did not match the inspected simulated-settlement implementation.
+[2026-12-14 20:54:49] If a source write occurred, restore only from the timestamped backups listed above after reviewing the report.

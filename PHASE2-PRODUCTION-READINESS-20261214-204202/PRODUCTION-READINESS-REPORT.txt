@@ -1,0 +1,163 @@
+
+=== GIT STATUS ===
+ M .gitignore
+ M scripts/migrate-json-to-postgres-state.ts
+ M scripts/patch-state-courses.cjs
+ M scripts/reset-admin-password.ts
+ M server.ts
+ M server/db.ts
+ M server/neon.ts
+ M server/services/migrations.ts
+?? PHASE2-CODE-REVIEW.txt
+?? PHASE2-FINAL-SAFETY-BACKUP-20261214-200252/
+?? PHASE2-REMAINING-SAFETY-20261214-200915/
+?? PHASE2-REVIEW.txt
+?? PHASE2-THREE-CORRECTIONS-20261214-202220/
+?? scripts/test-db-persistence-offline.ts
+?? scripts/test-json-state-migration-offline.ts
+?? scripts/test-migration-runner-offline.ts
+
+
+=== MUTATION ROUTE INVENTORY ===
+api.ts:239 apiRouter.post(
+api.ts:256 apiRouter.post(
+api.ts:273 apiRouter.post(
+api.ts:290 apiRouter.post(
+api.ts:307 apiRouter.post(
+api.ts:324 apiRouter.post(
+api.ts:512 apiRouter.post('/auth/login', (req: AuthenticatedRequest, res: Response) => {
+api.ts:602 apiRouter.post('/auth/register-applicant', (req: AuthenticatedRequest, res: Response) => {
+api.ts:668 apiRouter.put('/auth/profile', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+api.ts:722 apiRouter.post('/auth/change-password', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+api.ts:748 apiRouter.post('/auth/forgot-password', (req: AuthenticatedRequest, res: Response) => {
+api.ts:822 apiRouter.post('/auth/reset-password', (req: AuthenticatedRequest, res: Response) => {
+api.ts:898 apiRouter.put(
+api.ts:1069 apiRouter.put(
+api.ts:1162 apiRouter.post(
+api.ts:1241 apiRouter.patch(
+api.ts:1300 apiRouter.put(
+api.ts:1429 apiRouter.post(
+api.ts:1473 apiRouter.delete(
+api.ts:1525 apiRouter.post(
+api.ts:1552 apiRouter.put(
+api.ts:1576 apiRouter.delete(
+api.ts:1794 apiRouter.post(
+api.ts:1889 apiRouter.put(
+api.ts:1988 apiRouter.patch(
+api.ts:2021 apiRouter.patch(
+api.ts:2070 apiRouter.delete(
+api.ts:2096 apiRouter.post(
+api.ts:2136 apiRouter.put(
+api.ts:2159 apiRouter.delete(
+api.ts:2202 apiRouter.post(
+api.ts:2268 apiRouter.put(
+api.ts:2331 apiRouter.delete(
+api.ts:2366 apiRouter.post(
+api.ts:2401 apiRouter.put(
+api.ts:2427 apiRouter.delete(
+api.ts:2889 apiRouter.post('/admissions/upload-guest-document', (req: AuthenticatedRequest, res: Response) => {
+api.ts:2896 apiRouter.post(
+api.ts:2995 apiRouter.post('/admissions/apply', (req: AuthenticatedRequest, res: Response) => {
+api.ts:3355 apiRouter.patch(
+api.ts:3384 apiRouter.post(
+api.ts:3414 apiRouter.patch(
+api.ts:3437 apiRouter.put(
+api.ts:3463 apiRouter.delete(
+api.ts:3534 apiRouter.patch(
+api.ts:3632 apiRouter.post('/admissions/:appId/decline-offer', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+api.ts:3646 apiRouter.post('/admissions/:appId/pay-acceptance', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+api.ts:3697 apiRouter.post('/admissions/:appId/accept-offer', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+api.ts:3770 apiRouter.post(
+api.ts:3868 apiRouter.post(
+api.ts:4058 apiRouter.post('/students/me/documents', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+api.ts:4188 apiRouter.post(
+api.ts:4260 apiRouter.put(
+api.ts:4304 apiRouter.delete(
+api.ts:4525 apiRouter.post('/registrations/register', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+api.ts:4681 apiRouter.post(
+api.ts:4734 apiRouter.patch(
+api.ts:4782 apiRouter.patch(
+api.ts:4861 apiRouter.put(
+api.ts:4913 apiRouter.delete(
+api.ts:5099 apiRouter.post(
+api.ts:5218 apiRouter.post('/complaints', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+api.ts:5295 apiRouter.patch(
+api.ts:5348 apiRouter.post(
+api.ts:5458 apiRouter.post(
+api.ts:5543 apiRouter.post(
+api.ts:5622 apiRouter.delete(
+api.ts:5669 apiRouter.patch(
+api.ts:5728 apiRouter.patch(
+api.ts:5819 apiRouter.patch(
+api.ts:5894 apiRouter.patch(
+api.ts:6019 apiRouter.patch(
+api.ts:6083 apiRouter.put(
+api.ts:6194 apiRouter.patch(
+api.ts:6359 apiRouter.delete(
+api.ts:6492 apiRouter.post(
+api.ts:6713 apiRouter.put(
+api.ts:6758 apiRouter.delete(
+api.ts:6784 apiRouter.post(
+api.ts:6846 apiRouter.put(
+api.ts:6926 apiRouter.delete(
+api.ts:6967 apiRouter.post('/finance/pay', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+api.ts:7042 apiRouter.post('/finance/pay-acceptance', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+api.ts:7118 apiRouter.post('/finance/pay-item', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+api.ts:7175 apiRouter.post('/finance/pay-consolidated', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+api.ts:7244 apiRouter.post(
+api.ts:7308 apiRouter.delete(
+api.ts:7346 apiRouter.post(
+api.ts:7382 apiRouter.put(
+api.ts:7404 apiRouter.delete(
+api.ts:7421 apiRouter.delete(
+api.ts:7461 apiRouter.post(
+api.ts:7510 apiRouter.put(
+api.ts:7535 apiRouter.delete(
+api.ts:7577 apiRouter.post('/support', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+api.ts:7626 apiRouter.post('/support/:ticketId/reply', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+api.ts:7687 apiRouter.patch(
+api.ts:7731 apiRouter.delete(
+api.ts:7858 apiRouter.post(
+api.ts:7908 apiRouter.put(
+api.ts:7950 apiRouter.delete(
+api.ts:7976 apiRouter.patch(
+api.ts:8001 apiRouter.post(
+api.ts:8058 apiRouter.put(
+api.ts:8118 apiRouter.delete(
+api.ts:8148 apiRouter.put(
+documentsV2.ts:241 documentsV2Router.post(
+documentsV2.ts:539 documentsV2Router.put(
+documentsV2.ts:586 documentsV2Router.delete(
+fees.ts:187 feesRouter.post('/catalog', requireBursaryAuthority, async (req: AuthenticatedRequest, res: Response) => {
+fees.ts:211 feesRouter.patch('/catalog/:itemId', requireBursaryAuthority, async (req: AuthenticatedRequest, res: Response) => {
+fees.ts:229 feesRouter.post('/catalog/:itemId/designate', requireBursaryAuthority, async (req: AuthenticatedRequest, res: Response) => {
+fees.ts:240 feesRouter.delete('/catalog/:itemId', requireBursaryAuthority, async (req: AuthenticatedRequest, res: Response) => {
+fees.ts:272 feesRouter.post('/schedules', requireBursaryAuthority, async (req: AuthenticatedRequest, res: Response) => {
+fees.ts:288 feesRouter.post('/schedules/:scheduleId/items', requireBursaryAuthority, async (req: AuthenticatedRequest, res: Response) => {
+fees.ts:313 feesRouter.patch('/schedules/:scheduleId/items/:itemId', requireBursaryAuthority, async (req: AuthenticatedRequest, res: Response) => {
+fees.ts:339 feesRouter.delete('/schedules/:scheduleId/items/:itemId', requireBursaryAuthority, async (req: AuthenticatedRequest, res: Response) => {
+fees.ts:353 feesRouter.post('/schedules/:scheduleId/clone', requireBursaryAuthority, async (req: AuthenticatedRequest, res: Response) => {
+fees.ts:377 feesRouter.post('/schedules/:scheduleId/publish', requireBursaryAuthority, async (req: AuthenticatedRequest, res: Response) => {
+fees.ts:390 feesRouter.post('/schedules/:scheduleId/unpublish', requireBursaryAuthority, async (req: AuthenticatedRequest, res: Response) => {
+fees.ts:403 feesRouter.patch('/schedules/:scheduleId/active', requireBursaryAuthority, async (req: AuthenticatedRequest, res: Response) => {
+fees.ts:441 feesRouter.post('/payments', requireBursaryAuthority, async (req: AuthenticatedRequest, res: Response) => {
+progression.ts:259 progressionRouter.post(
+progression.ts:484 progressionRouter.post(
+progression.ts:649 progressionRouter.post(
+progression.ts:747 progressionRouter.post(
+progression.ts:803 progressionRouter.post(
+progression.ts:976 progressionRouter.post(
+progression.ts:983 progressionRouter.post(
+progression.ts:992 progressionRouter.post(
+progression.ts:1189 activeBulkAdvanceLocks.delete(lockKey);
+progression.ts:1215 progressionRouter.post(
+progression.ts:1275 progressionRouter.patch(
+progression.ts:1331 progressionRouter.post(
+progression.ts:1414 progressionRouter.post(
+progression.ts:1553 progressionRouter.post(
+progression.ts:1756 progressionRouter.post(
+progression.ts:1809 progressionRouter.post(
+progression.ts:1941 progressionRouter.delete(
+progression.ts:1976 progressionRouter.post(
+progression.ts:2010 progressionRouter.post(
+

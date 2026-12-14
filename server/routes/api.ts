@@ -65,6 +65,19 @@ import {
 
 const apiRouter = Router();
 
+const paymentProviderUnavailable = (
+  _req: AuthenticatedRequest,
+  res: Response
+): void => {
+  res.status(503).json({
+    success: false,
+    code: 'PAYMENT_PROVIDER_NOT_CONFIGURED',
+    message: 'Online payment settlement is temporarily unavailable because verified payment-provider integration is not configured. No payment has been recorded.',
+    paymentRecorded: false,
+  });
+};
+
+
 // Reject state-changing HTTP methods before they reach route handlers.
 apiRouter.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   if (
@@ -6964,7 +6977,7 @@ apiRouter.get('/finance/invoices', authenticateToken, (req: AuthenticatedRequest
   return res.json({ success: true, invoices });
 });
 
-apiRouter.post('/finance/pay', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post('/finance/pay', authenticateToken, paymentProviderUnavailable, (req: AuthenticatedRequest, res: Response) => {
   const { invoiceId, channel } = req.body || {};
   const state = db.getState();
   const invoice = (state.invoices || []).find((i: any) => i.id === invoiceId);
@@ -7039,7 +7052,7 @@ apiRouter.post('/finance/pay', authenticateToken, (req: AuthenticatedRequest, re
   });
 });
 
-apiRouter.post('/finance/pay-acceptance', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post('/finance/pay-acceptance', authenticateToken, paymentProviderUnavailable, (req: AuthenticatedRequest, res: Response) => {
   const state = db.getState();
   const actor = req.user!;
   const student = (state.students || []).find((s: any) => s.userId === actor.id);
@@ -7115,7 +7128,7 @@ apiRouter.get(
   }
 );
 
-apiRouter.post('/finance/pay-item', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post('/finance/pay-item', authenticateToken, paymentProviderUnavailable, (req: AuthenticatedRequest, res: Response) => {
   const state = db.getState();
   const actor = req.user!;
   const student = (state.students || []).find((s: any) => s.userId === actor.id);
@@ -7172,7 +7185,7 @@ apiRouter.post('/finance/pay-item', authenticateToken, (req: AuthenticatedReques
   }
 });
 
-apiRouter.post('/finance/pay-consolidated', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post('/finance/pay-consolidated', authenticateToken, paymentProviderUnavailable, (req: AuthenticatedRequest, res: Response) => {
   const state = db.getState();
   const actor = req.user!;
   const student = (state.students || []).find((s: any) => s.userId === actor.id);
