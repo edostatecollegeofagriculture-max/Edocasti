@@ -1,13 +1,13 @@
 {
   "mode": "LOCAL_FILE_ONLY",
   "status": "BLOCKED",
-  "sourceHash": "2247f06ac2cc25a66efdb63e9e08ed815492c751c9b547e6d8a1f467ed36c705",
+  "sourceHash": "772cf19dcd7ab6437d31f2028a871e6cae64d9e591fbbc8ad0645f09cbe2db92",
   "migrationHash": "5c39f7e9bc082a8d5e76bed29f25d72c241c0dc2624d04861c3f37e0f0452268",
   "totals": {
     "collections": 9,
-    "records": 60,
+    "records": 179,
     "mappedFields": 102,
-    "findings": 2
+    "findings": 3
   },
   "summaries": [
     {
@@ -25,7 +25,7 @@
     },
     {
       "collection": "users",
-      "records": 15,
+      "records": 18,
       "mappedFields": 14,
       "missingRequired": [],
       "optionalGaps": [
@@ -35,11 +35,11 @@
         },
         {
           "field": "photoUrl",
-          "count": 14
+          "count": 17
         },
         {
           "field": "departmentId",
-          "count": 12
+          "count": 15
         },
         {
           "field": "schoolId",
@@ -47,27 +47,27 @@
         },
         {
           "field": "lastLogin",
-          "count": 6
+          "count": 11
         }
       ],
       "duplicateIDs": 0
     },
     {
       "collection": "departments",
-      "records": 10,
+      "records": 22,
       "mappedFields": 5,
       "missingRequired": [],
       "optionalGaps": [
         {
           "field": "hodUserId",
-          "count": 10
+          "count": 22
         }
       ],
       "duplicateIDs": 0
     },
     {
       "collection": "programmes",
-      "records": 12,
+      "records": 25,
       "mappedFields": 8,
       "missingRequired": [],
       "optionalGaps": [],
@@ -75,10 +75,15 @@
     },
     {
       "collection": "courses",
-      "records": 8,
+      "records": 107,
       "mappedFields": 11,
       "missingRequired": [],
-      "optionalGaps": [],
+      "optionalGaps": [
+        {
+          "field": "lecturerId",
+          "count": 84
+        }
+      ],
       "duplicateIDs": 0
     },
     {
@@ -95,17 +100,13 @@
         {
           "field": "otherNames",
           "count": 1
-        },
-        {
-          "field": "feeActivationRequiredAt",
-          "count": 1
         }
       ],
       "duplicateIDs": 0
     },
     {
       "collection": "students",
-      "records": 4,
+      "records": 1,
       "mappedFields": 16,
       "missingRequired": [
         {
@@ -113,17 +114,12 @@
           "count": 1
         }
       ],
-      "optionalGaps": [
-        {
-          "field": "photoUrl",
-          "count": 3
-        }
-      ],
+      "optionalGaps": [],
       "duplicateIDs": 0
     },
     {
       "collection": "invoices",
-      "records": 4,
+      "records": 0,
       "mappedFields": 10,
       "missingRequired": [],
       "optionalGaps": [],
@@ -131,9 +127,14 @@
     },
     {
       "collection": "payments",
-      "records": 2,
+      "records": 1,
       "mappedFields": 10,
-      "missingRequired": [],
+      "missingRequired": [
+        {
+          "field": "invoiceId",
+          "count": 1
+        }
+      ],
       "optionalGaps": [],
       "duplicateIDs": 0
     }
@@ -151,6 +152,13 @@
       "collection": "students",
       "reason": "Required source value missing",
       "field": "emergencyContact",
+      "count": 1
+    },
+    {
+      "type": "BLOCK",
+      "collection": "payments",
+      "reason": "Required source value missing",
+      "field": "invoiceId",
       "count": 1
     }
   ],

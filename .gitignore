@@ -41,3 +41,9 @@ _review_*.txt
 
 data/
 .env
+
+# Local phase backup/review folders (never commit)
+PHASE2-*/
+PHASE3-*/
+PHASE2-*.txt
+PHASE3-*.txt

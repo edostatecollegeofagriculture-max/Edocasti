@@ -1,0 +1,21 @@
+﻿{
+    "mode":  "LOCAL_DISPOSABLE_POSTGRESQL_TESTS",
+    "server":  "127.0.0.1:5433",
+    "databases":  {
+                      "freshRepeat":  "ecasti_mig010_fresh_20261214221130",
+                      "rollback":  "ecasti_mig010_rollback_20261214221130",
+                      "mismatch":  "ecasti_mig010_mismatch_20261214221130"
+                  },
+    "freshApplication":  {
+                             "repeatApplication":  "PASS",
+                             "tables":  9,
+                             "foreignKeys":  5,
+                             "indexes":  14
+                         },
+    "mismatchConstraintTest":  "PASS",
+    "rollbackTest":  "PASS",
+    "originalLocalDatabaseTouched":  false,
+    "stagingDatabaseTouched":  false,
+    "sourceJsonModified":  false,
+    "databasesAutomaticallyDropped":  false
+}

@@ -1,4 +1,4 @@
-﻿import { utcNowIso } from '../db';
+import { utcNowIso } from '../db';
 
 
 const ALLOWED_CHANNELS = new Set(['Remita', 'Bank Transfer', 'Interswitch', 'Card']);
@@ -141,8 +141,7 @@ export function settleStudentAcceptanceFeeMock(
     };
     return { student, invoice: invObj, transaction: txObj, alreadyPaid: true };
   }
-
-  const channel = requestedChannel && ALLOWED_CHANNELS.has(requestedChannel) ? requestedChannel : 'Remita';
+  const channel: string = 'Remita';
 
   let invoice = invoices.find(
     (inv) =>

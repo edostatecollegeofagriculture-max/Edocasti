@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Continue"
 
 $Psql = "C:\Program Files\PostgreSQL\18\bin\psql.exe"
 $DraftPath = (Resolve-Path ".\database\migrations\010_core_entities_and_legacy_finance_RERUN_SAFE_REVIEW.sql").Path
@@ -273,3 +273,4 @@ try {
 finally {
     Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
 }
+

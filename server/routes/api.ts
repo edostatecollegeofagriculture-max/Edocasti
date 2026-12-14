@@ -1,4 +1,4 @@
-﻿import crypto from 'node:crypto';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import jwt from 'jsonwebtoken';
@@ -6611,7 +6611,7 @@ apiRouter.post(
     if (!gate.eligible) {
       const docLabel = docType === 'FINAL_CERTIFICATE' ? 'certificate' : 'transcript';
       const detailText = gate.blockingItems
-        .map((b) => `${b.title}: â‚¦${b.balanceRemaining.toLocaleString('en-NG')}`)
+        .map((b) => `${b.title}: ₦${b.balanceRemaining.toLocaleString('en-NG')}`)
         .join('; ');
       return res.status(409).json({
         success: false,
@@ -7154,6 +7154,13 @@ apiRouter.post('/finance/pay-item', authenticateToken, paymentProviderUnavailabl
       channel,
       `${actor.fullName} (Self-Service)`
     );
+    if (!outcome?.paidItem) {
+      return res.status(409).json({
+        success: false,
+        message: 'Payment did not produce a settled fee item.',
+      });
+    }
+    const paidItem = outcome.paidItem;
     db.saveState();
     db.logAudit({
       userId: actor.id,
@@ -7163,7 +7170,7 @@ apiRouter.post('/finance/pay-item', authenticateToken, paymentProviderUnavailabl
       details: {
         studentId: student.id,
         feeItemId,
-        feeTitle: outcome.paidItem.title,
+        feeTitle: paidItem.title,
         amount: outcome.payment.amount,
         reference: outcome.payment.reference,
         channel,
@@ -7173,7 +7180,7 @@ apiRouter.post('/finance/pay-item', authenticateToken, paymentProviderUnavailabl
     });
     return res.json({
       success: true,
-      message: `${outcome.paidItem.title} (â‚¦${Number(outcome.payment.amount).toLocaleString('en-NG')}) settled successfully.`,
+      message: `${paidItem.title} (₦${Number(outcome.payment.amount).toLocaleString('en-NG')}) settled successfully.`,
       payment: outcome.payment,
       summary: outcome.summary,
     });
@@ -7227,7 +7234,7 @@ apiRouter.post('/finance/pay-consolidated', authenticateToken, paymentProviderUn
     });
     return res.json({
       success: true,
-      message: `Consolidated payment of â‚¦${Number(outcome.totalPaidNow).toLocaleString('en-NG')} settled across ${outcome.paidItemCount} outstanding item(s).`,
+      message: `Consolidated payment of ₦${Number(outcome.totalPaidNow).toLocaleString('en-NG')} settled across ${outcome.paidItemCount} outstanding item(s).`,
       totalPaidNow: outcome.totalPaidNow,
       paidItemCount: outcome.paidItemCount,
       payments: outcome.payments,

@@ -1,6 +1,6 @@
 {
   "mode": "FILE_ONLY",
-  "status": "MANIFEST_VALID",
+  "status": "BLOCKED",
   "checks": [
     {
       "label": "File exists: ./data/edocasti_db.json",
@@ -48,7 +48,7 @@
     },
     {
       "label": "Manifest source hash matches",
-      "passed": true
+      "passed": false
     },
     {
       "label": "Manifest simulation hash matches",
@@ -96,7 +96,7 @@
     },
     {
       "label": "Source count reconciles: users",
-      "passed": true
+      "passed": false
     },
     {
       "label": "Source array exists: departments",
@@ -108,7 +108,7 @@
     },
     {
       "label": "Source count reconciles: departments",
-      "passed": true
+      "passed": false
     },
     {
       "label": "Source array exists: programmes",
@@ -120,7 +120,7 @@
     },
     {
       "label": "Source count reconciles: programmes",
-      "passed": true
+      "passed": false
     },
     {
       "label": "Source array exists: courses",
@@ -132,7 +132,7 @@
     },
     {
       "label": "Source count reconciles: courses",
-      "passed": true
+      "passed": false
     },
     {
       "label": "Source array exists: applications",
@@ -156,7 +156,7 @@
     },
     {
       "label": "Source count reconciles: students",
-      "passed": true
+      "passed": false
     },
     {
       "label": "Source array exists: invoices",
@@ -168,7 +168,7 @@
     },
     {
       "label": "Source count reconciles: invoices",
-      "passed": true
+      "passed": false
     },
     {
       "label": "Source array exists: payments",
@@ -180,14 +180,24 @@
     },
     {
       "label": "Source count reconciles: payments",
-      "passed": true
+      "passed": false
     },
     {
       "label": "Source count independently reconciles",
-      "passed": true
+      "passed": false
     }
   ],
-  "failures": [],
+  "failures": [
+    "Manifest source hash matches",
+    "Source count reconciles: users",
+    "Source count reconciles: departments",
+    "Source count reconciles: programmes",
+    "Source count reconciles: courses",
+    "Source count reconciles: students",
+    "Source count reconciles: invoices",
+    "Source count reconciles: payments",
+    "Source count independently reconciles"
+  ],
   "safety": {
     "databaseConnected": false,
     "sqlExecuted": false,

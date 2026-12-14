@@ -1178,13 +1178,17 @@ export function payIndividualFeeItem(
   feeItemId: string,
   channel: string,
   actorName: string
-) {
+): { payment: any; summary: any; paidItem: any } {
   const err: any = new Error(
     'Online payment settlement is disabled until verified payment-provider integration is configured.'
   );
   err.statusCode = 503;
   err.code = 'PAYMENT_PROVIDER_NOT_CONFIGURED';
   throw err;
+  // DEAD CODE AFTER UNCONDITIONAL THROW — payment settlement suspended.
+  // Commented out to remove unreachable code (tsc errors TS18048/TS2345).
+  // Re-enable together with payment-provider integration (see Phase C).
+  /*
   const before = buildStudentFeeSummary(state, student);
   const item = before.items.find((i) => i.id === feeItemId);
   if (!item) {
@@ -1208,6 +1212,7 @@ export function payIndividualFeeItem(
   );
   const summary = buildStudentFeeSummary(state, student);
   return { payment, summary, paidItem: item };
+  */
 }
 
 export function payConsolidatedOutstanding(
