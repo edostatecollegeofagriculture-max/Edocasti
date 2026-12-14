@@ -16,6 +16,7 @@ const HOST = '127.0.0.1';
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
 async function startServer() {
+  const productionConfig = validateProductionEnvironment();
   if (process.env.EDOCASTI_READ_ONLY_DATA !== 'true') {
     await runPendingMigrations();
     await db.initializePersistentStore();
@@ -24,22 +25,34 @@ async function startServer() {
   }
 
   const app = express();
-  app.set('trust proxy', 1);\n  app.disable('x-powered-by');\n  app.use((_req: Request, res: Response, next: NextFunction) => {\n    res.setHeader('X-Content-Type-Options', 'nosniff');\n    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');\n    res.setHeader('X-Frame-Options', 'DENY');\n    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');\n    if (IS_PRODUCTION) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');\n    next();\n  });
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (IS_PRODUCTION) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    next();
+  });
 
   const corsOriginsRaw = (process.env.CORS_ORIGIN || '').trim();
-  const allowedOrigins = corsOriginsRaw
+  const allowedOrigins = productionConfig?.corsOrigins || (corsOriginsRaw
     ? corsOriginsRaw.split(',').map((o) => o.trim()).filter(Boolean)
-    : null;
+    : null);
 
   app.use((req: Request, res: Response, next: NextFunction) => {
     const origin = req.headers.origin;
-    if (!allowedOrigins) {
+    if (!allowedOrigins && !IS_PRODUCTION) {
       res.setHeader('Access-Control-Allow-Origin', origin || '*');
     } else if (origin && allowedOrigins.includes(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
     }
-    if (origin && allowedOrigins && !allowedOrigins.includes(origin)) {\n      if (req.method === 'OPTIONS') return res.status(403).end();\n    }\n    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    if (origin && allowedOrigins && !allowedOrigins.includes(origin)) {
+      if (req.method === 'OPTIONS') return res.status(403).end();
+    }
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Idempotency-Key');
     if (req.method === 'OPTIONS') {
       res.status(204).end();
@@ -129,9 +142,12 @@ async function startServer() {
     const pgConnected = process.env.EDOCASTI_READ_ONLY_DATA === 'true'
       ? false
       : await testPostgresConnection();
-    res.json({
-      status: 'UP',
-      database: pgConnected ? 'POSTGRES_CONNECTED' : 'LOCAL_JSON_FILE',
+    const ready = IS_PRODUCTION
+      ? pgConnected && process.env.EDOCASTI_USE_POSTGRES_STATE === 'true'
+      : true;
+    res.status(ready ? 200 : 503).json({
+      status: ready ? 'UP' : 'NOT_READY',
+      database: pgConnected ? 'POSTGRES_CONNECTED' : (IS_PRODUCTION ? 'UNAVAILABLE' : 'LOCAL_JSON_FILE'),
       service: 'EDOCASTI College Portal API',
       timestamp: utcNowIso(),
     });
