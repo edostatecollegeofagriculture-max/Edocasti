@@ -1,0 +1,436 @@
+
+============================================================
+CURRICULUM API
+============================================================
+
+import { Router, Response } from 'express';
+import {
+  AuthenticatedRequest,
+  authenticateToken,
+  requireRoles,
+} from './authMiddleware';
+import { db } from './db';
+import {
+  addCurriculumCourse,
+  createCurriculumMapping,
+  getCurriculumMapping,
+  listCurriculumMappings,
+  removeCurriculumCourse,
+  reviewCurriculumMapping,
+  submitCurriculumMapping,
+} from './academicCurriculumMappingService';
+
+export const academicCurriculumMappingApiRouter = Router();
+
+const mappingReaders = [
+  'SUPER_ADMIN',
+  'INSTITUTION_ADMIN',
+  'RECTOR',
+  'REGISTRAR',
+  'DEAN',
+  'HOD',
+  'EXAM_OFFICER',
+];
+
+const mappingPreparers = [
+  'SUPER_ADMIN',
+  'INSTITUTION_ADMIN',
+  'DEAN',
+  'HOD',
+  'REGISTRAR',
+];
+
+function hasProgrammeScope(req: AuthenticatedRequest, programmeId: string): boolean {
+  const user = req.user;
+  if (!user) return false;
+  if (['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'REGISTRAR', 'RECTOR'].includes(user.role)) return true;
+
+  const state = db.getState();
+  const programme = state.programmes.find((item) => item.id === programmeId);
+  if (!programme) return false;
+
+  if (user.role === 'HOD' || user.role === 'EXAM_OFFICER') {
+    return Boolean(user.departmentId && user.departmentId === programme.departmentId);
+  }
+
+  if (user.role === 'DEAN') {
+    const department = state.departments.find((item) => item.id === programme.departmentId);
+    return Boolean(user.schoolId && department?.schoolId === user.schoolId);
+  }
+
+  return false;
+}
+
+function readableProgrammeIds(req: AuthenticatedRequest): string[] | null {
+  const user = req.user;
+  if (!user) return [];
+  if (['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'REGISTRAR', 'RECTOR'].includes(user.role)) return null;
+  const state = db.getState();
+  if (user.role === 'HOD' || user.role === 'EXAM_OFFICER') {
+    if (!user.departmentId) return [];
+    return state.programmes.filter((programme) => programme.departmentId === user.departmentId).map((programme) => programme.id);
+  }
+  if (user.role === 'DEAN') {
+    if (!user.schoolId) return [];
+    const departmentIds = new Set(state.departments.filter((department) => department.schoolId === user.schoolId).map((department) => department.id));
+    return state.programmes.filter((programme) => departmentIds.has(programme.departmentId)).map((programme) => programme.id);
+  }
+  return [];
+}
+
+function audit(
+  req: AuthenticatedRequest,
+  action: string,
+  mappingId: string,
+  details: Record<string, unknown> = {}
+) {
+  db.logAudit({
+    userId: req.user!.id,
+    userEmail: req.user!.email,
+    action,
+    resource: 'ACADEMIC_CURRICULUM_MAPPING',
+    details: { mappingId, ...details },
+    ipAddress: req.ip,
+  });
+}
+
+function sendServiceError(res: Response, error: unknown) {
+  const message = error instanceof Error ? error.message : 'The curriculum mapping request could not be completed.';
+  const notFound = /not found|not part of/i.test(message);
+  const conflict = /only a |only the |cannot |must be |already |current mapping|review their own|at least one|rejection reason/i.test(message);
+  return res.status(notFound ? 404 : conflict ? 409 : 400).json({
+    success: false,
+    message,
+  });
+}
+
+// Read mapping headers and course snapshots.
+academicCurriculumMappingApiRouter.get(
+  '/mappings',
+  authenticateToken,
+  requireRoles(...mappingReaders),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const programmeId = typeof req.query.programmeId === 'string' ? req.query.programmeId.trim() : undefined;
+      const cohortSession = typeof req.query.cohortSession === 'string' ? req.query.cohortSession.trim() : undefined;
+      const scopedIds = readableProgrammeIds(req);
+      if (scopedIds !== null) {
+        if (programmeId && !scopedIds.includes(programmeId)) return res.status(403).json({ success: false, message: 'You do not have read access to this programme.' });
+        if (scopedIds.length === 0) return res.json({ success: true, mappings: [] });
+        const mappings = await listCurriculumMappings({ programmeId, programmeIds: programmeId ? undefined : scopedIds, cohortSession });
+        return res.json({ success: true, mappings });
+      }
+      const mappings = await listCurriculumMappings({ programmeId, cohortSession });
+      return res.json({ success: true, mappings });
+    } catch {
+      return res.status(503).json({
+        success: false,
+        message: 'Curriculum mapping storage is unavailable. Confirm that migration 006 has been installed in the target environment.',
+      });
+    }
+  }
+);
+
+academicCurriculumMappingApiRouter.get(
+  '/mappings/:mappingId',
+  authenticateToken,
+  requireRoles(...mappingReaders),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const mapping = await getCurriculumMapping(req.params.mappingId);
+      if (!mapping) return res.status(404).json({ success: false, message: 'Curriculum mapping not found.' });
+      if (!hasProgrammeScope(req, mapping.programmeId)) return res.status(403).json({ success: false, message: 'You do not have read access to this programme.' });
+      return res.json({ success: true, mapping });
+    } catch {
+      return res.status(503).json({
+        success: false,
+        message: 'Curriculum mapping storage is unavailable. Confirm that migration 006 has been installed in the target environment.',
+      });
+    }
+  }
+);
+
+// A mapping draft is prepared by an authorized academic officer.
+academicCurriculumMappingApiRouter.post(
+  '/mappings',
+  authenticateToken,
+  requireRoles(...mappingPreparers),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const programmeId = typeof req.body?.programmeId === 'string' ? req.body.programmeId.trim() : '';
+    const cohortSession = typeof req.body?.cohortSession === 'string' ? req.body.cohortSession.trim() : '';
+    if (!programmeId || !cohortSession) {
+      return res.status(400).json({ success: false, message: 'Programme ID and cohort session are required.' });
+    }
+
+    const state = db.getState();
+    const programme = state.programmes.find((item) => item.id === programmeId);
+    if (!programme) return res.status(404).json({ success: false, message: 'Programme not found in the institutional catalogue.' });
+    if (!hasProgrammeScope(req, programmeId)) return res.status(403).json({ success: false, message: 'You do not have academic authority over this programme.' });
+    if (programme.qualification !== 'ND') {
+      return res.status(422).json({ success: false, message: 'This curriculum mapping workflow currently supports ND programmes only.' });
+    }
+
+    try {
+      const mapping = await createCurriculumMapping({
+        programmeId,
+        cohortSession,
+        preparedBy: req.user!.id,
+      });
+      audit(req, 'CURRICULUM_MAPPING_CREATED', mapping.id, {
+        programmeId,
+        cohortSession,
+        version: mapping.version,
+      });
+      return res.status(201).json({ success: true, mapping });
+    } catch (error) {
+      return sendServiceError(res, error);
+    }
+  }
+);
+
+// Add a snapshot of an existing catalogue course to a draft mapping.
+academicCurriculumMappingApiRouter.post(
+  '/mappings/:mappingId/courses',
+  authenticateToken,
+  requireRoles(...mappingPreparers),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const courseId = typeof req.body?.courseId === 'string' ? req.body.courseId.trim() : '';
+    if (!courseId) return res.status(400).json({ success: false, message: 'Course ID is required.' });
+
+    try {
+      const mapping = await getCurriculumMapping(req.params.mappingId);
+      if (!mapping) return res.status(404).json({ success: false, message: 'Curriculum mapping not found.' });
+      if (!hasProgrammeScope(req, mapping.programmeId)) return res.status(403).json({ success: false, message: 'You do not have academic authority over this programme.' });
+      if (mapping.status !== 'DRAFT') return res.status(409).json({ success: false, message: 'Courses can only be changed while a mapping is in DRAFT status.' });
+
+      const state = db.getState();
+      const programme = state.programmes.find((item) => item.id === mapping.programmeId);
+      const course = state.courses.find((item) => item.id === courseId);
+      if (!programme || !course) return res.status(404).json({ success: false, message: 'Programme or course was not found in the institutional catalogue.' });
+      if (!['ND I', 'ND II'].includes(course.level)) {
+        return res.status(422).json({ success: false, message: 'Only ND I and ND II courses can be added to this mapping.' });
+      }
+      if (course.programmeId && course.programmeId !== programme.id) {
+        return res.status(422).json({ success: false, message: 'The selected course belongs to a different programme.' });
+      }
+      if (!course.programmeId && course.departmentId !== programme.departmentId) {
+        return res.status(422).json({ success: false, message: 'The selected course is not assigned to this programme or its department.' });
+      }
+
+      const result = await addCurriculumCourse(req.params.mappingId, {
+        courseId: course.id,
+        courseCode: course.code,
+        courseTitle: course.title,
+        level: course.level,
+        semester: course.semester,
+        creditUnits: course.creditUnits,
+        compulsory: course.isCompulsory,
+      });
+      audit(req, 'CURRICULUM_MAPPING_COURSE_ADDED', mapping.id, {
+        courseId: course.id,
+        courseCode: course.code,
+      });
+      return res.status(201).json({ success: true, course: result });
+    } catch (error) {
+      return sendServiceError(res, error);
+    }
+  }
+);
+
+academicCurriculumMappingApiRouter.delete(
+  '/mappings/:mappingId/courses/:courseId',
+  authenticateToken,
+  requireRoles(...mappingPreparers),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const mapping = await getCurriculumMapping(req.params.mappingId);
+      if (!mapping) return res.status(404).json({ success: false, message: 'Curriculum mapping not found.' });
+      if (!hasProgrammeScope(req, mapping.programmeId)) return res.status(403).json({ success: false, message: 'You do not have academic authority over this programme.' });
+      const result = await removeCurriculumCourse(req.params.mappingId, req.params.courseId);
+      audit(req, 'CURRICULUM_MAPPING_COURSE_REMOVED', req.params.mappingId, {
+        courseId: req.params.courseId,
+      });
+      return res.json({ success: true, result });
+    } catch (error) {
+      return sendServiceError(res, error);
+    }
+  }
+);
+
+academicCurriculumMappingApiRouter.post(
+  '/mappings/:mappingId/submit',
+  authenticateToken,
+  requireRoles(...mappingPreparers),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const mapping = await getCurriculumMapping(req.params.mappingId);
+      if (!mapping) return res.status(404).json({ success: false, message: 'Curriculum mapping not found.' });
+      if (!hasProgrammeScope(req, mapping.programmeId)) return res.status(403).json({ success: false, message: 'You do not have academic authority over this programme.' });
+      const result = await submitCurriculumMapping(req.params.mappingId, req.user!.id);
+      audit(req, 'CURRICULUM_MAPPING_SUBMITTED', req.params.mappingId);
+      return res.json({ success: true, result });
+    } catch (error) {
+      return sendServiceError(res, error);
+    }
+  }
+);
+
+// Only the Registrar role (or platform SUPER_ADMIN override) can decide a submitted mapping.
+academicCurriculumMappingApiRouter.post(
+  '/mappings/:mappingId/review',
+  authenticateToken,
+  requireRoles('REGISTRAR', 'SUPER_ADMIN'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const decision = req.body?.decision;
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : undefined;
+    if (!['APPROVE', 'REJECT'].includes(decision)) {
+      return res.status(400).json({ success: false, message: 'Decision must be APPROVE or REJECT.' });
+    }
+    if (decision === 'REJECT' && !reason) {
+      return res.status(400).json({ success: false, message: 'A reason is required when rejecting a mapping.' });
+    }
+
+    try {
+      const result = await reviewCurriculumMapping(
+        req.params.mappingId,
+        req.user!.id,
+        decision,
+        reason
+      );
+      audit(req, decision === 'APPROVE' ? 'CURRICULUM_MAPPING_APPROVED' : 'CURRICULUM_MAPPING_REJECTED', req.params.mappingId, {
+        decision,
+        reason: decision === 'REJECT' ? reason : undefined,
+        isCurrent: 'isCurrent' in result ? result.isCurrent : undefined,
+      });
+      return res.json({ success: true, result });
+    } catch (error) {
+      return sendServiceError(res, error);
+    }
+  }
+);
+
+============================================================
+DOCUMENT ISSUANCE ROUTES
+============================================================
+
+ 2920:             .map((r) => {
+ 2921:               const crs = state.courses.find((c) => c.id === r.courseId);
+ 2922:               return {
+ 2923:                 ...r,
+ 2924:                 courseCode: crs?.code || r.courseId,
+ 2925:                 courseTitle: crs?.title || 'Academic Course',
+ 2926:                 creditUnits: crs?.creditUnits || 3,
+ 2927:               };
+ 2928:             })
+ 2929:         : undefined;
+ 2930: 
+ 2931:       return {
+ 2932:         ...doc,
+ 2933:         photoUrl: doc.photoUrl || student.photoUrl || usr?.photoUrl || '',
+ 2934:         paymentStatus,
+ 2935:         resultsSnapshot: publishedResults,
+ 2936:       };
+ 2937:     });
+ 2938:   const myDocs = [...admissionLetter, ...issuedDocs];
+ 2939: 
+ 2940:   return res.json({ success: true, documents: myDocs });
+ 2941: });
+ 2942: 
+ 2943: apiRouter.post(
+ 2944:   '/documents/generate',
+ 2945:   authenticateToken,
+ 2946:   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'REGISTRAR'),
+ 2947:   (req: AuthenticatedRequest, res: Response) => {
+ 2948:     const { studentId, type, feeAmount, remarks, classification } = req.body;
+ 2949:     if (!studentId || !type || !['TRANSCRIPT', 'FINAL_CERTIFICATE'].includes(type)) {
+ 2950:       return res.status(400).json({ success: false, message: 'Valid studentId and document type (TRANSCRIPT or FINAL_CERTIFICATE) are required.' });
+ 2951:     }
+ 2952: 
+ 2953:     const state = db.getState();
+ 2954:     const student = state.students.find((s) => s.id === studentId);
+ 2955:     if (!student) return res.status(404).json({ success: false, message: 'Student not found.' });
+ 2956: 
+ 2957:     const usr = state.users.find((u) => u.id === student.userId);
+ 2958:     const prog = state.programmes.find((p) => p.id === student.programmeId);
+ 2959:     const dept = state.departments.find((d) => d.id === student.departmentId);
+ 2960:     const sch = state.schools.find((s) => s.id === student.schoolId);
+ 2961:     const app = state.applications.find((a) => a.userId === student.userId);
+ 2962: 
+ 2963:     const existing = (state.issuedDocuments || []).find((d) => d.studentId === studentId && d.type === type);
+ 2964:     if (existing) {
+ 2965:       return res.status(409).json({ success: false, message: `${type === 'TRANSCRIPT' ? 'Transcript' : 'Final Certificate'} has already been generated for this student.` });
+ 2966:     }
+ 2967: 
+ 2968:     const defaultFee =
+ 2969:       type === 'TRANSCRIPT'
+ 2970:         ? state.settings.transcriptFee || 10000
+ 2971:         : state.settings.certificateFee || 25000;
+ 2972:     const resolvedFee = feeAmount !== undefined ? Number(feeAmount) : defaultFee;
+ 2973: 
+ 2974:     const inv: Invoice = {
+ 2975:       id: 'inv-doc-' + Date.now(),
+ 2976:       invoiceNumber: `INV/${state.settings.currentSession.slice(0, 4)}/${Math.floor(10000 + Math.random() * 90000)}`,
+ 2977:       studentId: student.id,
+ 2978:       session: state.settings.currentSession,
+ 2979:       title: type === 'TRANSCRIPT' ? 'Official Academic Transcript Processing Fee' : 'Final Graduation Certificate Issuance Fee',
+ 2980:       amount: resolvedFee,
+ 2981:       amountPaid: resolvedFee <= 0 ? 0 : 0,
+ 2982:       status: resolvedFee <= 0 ? 'PAID' : 'UNPAID',
+ 2983:       dueDate: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString().split('T')[0],
+ 2984:       createdAt: new Date().toISOString(),
+ 2985:     };
+ 2986:     state.invoices.push(inv);
+ 2987: 
+ 2988:     const docNumber = `${type === 'TRANSCRIPT' ? 'TRN' : 'CERT'}/EDOCASTI/${new Date().getFullYear()}/${String((state.issuedDocuments?.length || 0) + 1).padStart(4, '0')}`;
+ 2989:     const doc: IssuedDocument = {
+ 2990:       id: 'doc-' + Date.now(),
+ 2991:       studentId: student.id,
+ 2992:       matricNumber: student.matricNumber,
+ 2993:       studentName: usr?.fullName || 'Student',
+ 2994:       programmeName: prog?.name || 'National Diploma Programme',
+ 2995:       departmentName: dept?.name || '',
+ 2996:       schoolName: sch?.name || '',
+ 2997:       level: student.level,
+ 2998:       photoUrl: student.photoUrl || usr?.photoUrl || app?.photoUrl || '',
+ 2999:       type,
+ 3000:       documentNumber: docNumber,
+ 3001:       title: type === 'TRANSCRIPT' ? 'Official Academic Transcript' : 'Final Diploma / Graduation Certificate',
+ 3002:       session: state.settings.currentSession,
+ 3003:       cgpa: student.cgpa,
+ 3004:       classification: classification || computeHonoursClassification(student.cgpa),
+ 3005:       remarks: remarks || 'Completed all academic & practical requirements in good standing.',
+ 3006:       feeAmount: resolvedFee,
+ 3007:       invoiceId: inv.id,
+ 3008:       generatedBy: `${req.user!.fullName} (${req.user!.role})`,
+ 3009:       generatedAt: new Date().toISOString(),
+ 3010:     };
+ 3011: 
+ 3012:     if (!state.issuedDocuments) state.issuedDocuments = [];
+ 3013:     state.issuedDocuments.unshift(doc);
+ 3014:     db.saveState();
+ 3015: 
+ 3016:     db.logAudit({
+ 3017:       userId: req.user!.id,
+ 3018:       userEmail: req.user!.email,
+ 3019:       action: `${type}_GENERATED`,
+ 3020:       resource: 'ISSUED_DOCUMENT',
+ 3021:       details: { documentNumber: docNumber, studentId: student.id, feeAmount: resolvedFee },
+ 3022:       ipAddress: req.ip,
+ 3023:     });
+ 3024: 
+ 3025:     return res.status(201).json({ success: true, document: { ...doc, paymentStatus: inv.status }, invoice: inv });
+ 3026:   }
+ 3027: );
+ 3028: 
+ 3029: apiRouter.put(
+ 3030:   '/documents/:id',
+ 3031:   authenticateToken,
+ 3032:   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'REGISTRAR'),
+ 3033:   (req: AuthenticatedRequest, res: Response) => {
+ 3034:     const { id } = req.params;
+ 3035:     const state = db.getState();
+ 3036:     const doc = (state.issuedDocuments || []).find((d) => d.id === id);
+ 3037:     if (!doc) return res.status(404).json({ success: false, message: 'Document not found.' });
+ 3038:     const { classification, remarks, feeAmount } = req.body;
+ 3039:     if (classification !== undefined) doc.classification = classification;
+ 3040:     if (remarks !== undefined) doc.remarks = remarks;

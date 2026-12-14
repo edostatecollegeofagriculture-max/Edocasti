@@ -1,0 +1,386 @@
+
+$ErrorActionPreference = "Stop"
+
+# ============================================================
+# EDOCASTI READ-ONLY COMPATIBILITY AND MIGRATION-RISK AUDIT
+# No application, database, or institutional data modifications.
+# ============================================================
+
+$OriginalRoot = "C:\Users\EDSG-JOOPSA\Documents\Apps\ecastintdmon"
+$UpdatedRoot  = "C:\Users\EDSG-JOOPSA\Documents\Apps\ecastintdmon_updated"
+$StagingRoot  = "C:\Users\EDSG-JOOPSA\Documents\Apps\ecastintdmon_staging"
+$BackupRoot   = "C:\Users\EDSG-JOOPSA\Documents\EDOCASTI-SAFETY-BACKUPS\20261214-010745"
+
+$OriginalData = Join-Path $OriginalRoot "data\edocasti_db.json"
+$StagingData  = Join-Path $StagingRoot "data\edocasti_db.json"
+$PostgresSnapshot = Join-Path $BackupRoot "postgres-state.json"
+
+$ExpectedStagingHash = "B640E29BFF819F975790A8B13450F821677BC6EC01D5CD905DBBCE420B96623B"
+
+$Timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$ReportFile = Join-Path $BackupRoot "EDOCASTI-COMPATIBILITY-AUDIT-$Timestamp.txt"
+
+# ----------------------------
+# Preconditions
+# ----------------------------
+
+foreach ($Path in @($OriginalRoot, $UpdatedRoot, $StagingRoot, $BackupRoot)) {
+    if (!(Test-Path -LiteralPath $Path -PathType Container)) {
+        throw "Required directory missing: $Path"
+    }
+}
+
+foreach ($Path in @($OriginalData, $StagingData)) {
+    if (!(Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "Required JSON file missing: $Path"
+    }
+}
+
+if (Test-Path -LiteralPath $ReportFile) {
+    throw "Report already exists. No changes made."
+}
+
+$Report = New-Object System.Collections.Generic.List[string]
+
+function Add-Report {
+    param([string]$Text)
+    $Report.Add($Text)
+}
+
+function Get-Sha256 {
+    param([string]$Path)
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+}
+
+function Get-JsonRoot {
+    param([string]$Path)
+
+    $Parsed = Get-Content -LiteralPath $Path -Raw |
+        ConvertFrom-Json -ErrorAction Stop
+
+    # PostgreSQL snapshot may wrap its state in a "state" property.
+    if ($Parsed.PSObject.Properties.Name -contains "state") {
+        if ($Parsed.state -is [System.Management.Automation.PSCustomObject]) {
+            return $Parsed.state
+        }
+    }
+
+    return $Parsed
+}
+
+function Get-CollectionMetadata {
+    param($Root)
+
+    $Result = @{}
+
+    foreach ($Property in $Root.PSObject.Properties) {
+        $Value = $Property.Value
+
+        if ($Value -is [System.Array]) {
+            $FieldSet = @{}
+
+            foreach ($Record in $Value) {
+                if ($null -ne $Record -and
+                    $Record -is [System.Management.Automation.PSCustomObject]) {
+
+                    foreach ($Field in $Record.PSObject.Properties.Name) {
+                        $FieldSet[$Field] = $true
+                    }
+                }
+            }
+
+            $Result[$Property.Name] = [PSCustomObject]@{
+                Count  = $Value.Count
+                Fields = @($FieldSet.Keys | Sort-Object)
+            }
+        }
+        elseif ($Value -is [System.Management.Automation.PSCustomObject]) {
+            $Result[$Property.Name] = [PSCustomObject]@{
+                Count  = $null
+                Fields = @($Value.PSObject.Properties.Name | Sort-Object)
+            }
+        }
+    }
+
+    return $Result
+}
+
+function Compare-CollectionMetadata {
+    param(
+        [string]$LabelA,
+        [hashtable]$A,
+        [string]$LabelB,
+        [hashtable]$B
+    )
+
+    Add-Report ""
+    Add-Report "COMPARISON: $LabelA versus $LabelB"
+    Add-Report ("-" * 70)
+
+    $AllNames = @($A.Keys + $B.Keys | Sort-Object -Unique)
+
+    foreach ($Name in $AllNames) {
+        $Left = $A[$Name]
+        $Right = $B[$Name]
+
+        if (!$Left) {
+            Add-Report "NEW COLLECTION IN ${LabelB}: $Name"
+            continue
+        }
+
+        if (!$Right) {
+            Add-Report "MISSING COLLECTION IN ${LabelB}: $Name"
+            continue
+        }
+
+        if ($null -ne $Left.Count -and $null -ne $Right.Count) {
+            if ($Left.Count -ne $Right.Count) {
+                Add-Report "COUNT DIFFERENCE: $Name | $LabelA=$($Left.Count) | $LabelB=$($Right.Count)"
+            }
+        }
+
+        $LeftFields = @($Left.Fields)
+        $RightFields = @($Right.Fields)
+
+        $MissingFields = @($LeftFields | Where-Object { $_ -notin $RightFields })
+        $NewFields = @($RightFields | Where-Object { $_ -notin $LeftFields })
+
+        if ($MissingFields.Count -gt 0) {
+            Add-Report "FIELDS ABSENT IN ${LabelB}: $Name | $($MissingFields -join ', ')"
+        }
+
+        if ($NewFields.Count -gt 0) {
+            Add-Report "ADDITIONAL FIELDS IN ${LabelB}: $Name | $($NewFields -join ', ')"
+        }
+    }
+
+    Add-Report "End of comparison."
+}
+
+# ----------------------------
+# Read and validate JSON
+# ----------------------------
+
+Add-Report "EDOCASTI COMPATIBILITY AND MIGRATION-RISK AUDIT"
+Add-Report "Generated: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
+Add-Report "MODE: READ-ONLY"
+Add-Report "No record values or personal information are included."
+Add-Report ""
+
+$OriginalHash = Get-Sha256 $OriginalData
+$StagingHash = Get-Sha256 $StagingData
+
+Add-Report "1. DATA FILE INTEGRITY"
+Add-Report "Original local JSON SHA256: $OriginalHash"
+Add-Report "Staging JSON SHA256: $StagingHash"
+Add-Report "Expected staging SHA256: $ExpectedStagingHash"
+Add-Report "Staging baseline matches: $($StagingHash -eq $ExpectedStagingHash)"
+
+$OriginalJson = Get-JsonRoot $OriginalData
+$StagingJson = Get-JsonRoot $StagingData
+
+$OriginalMeta = Get-CollectionMetadata $OriginalJson
+$StagingMeta = Get-CollectionMetadata $StagingJson
+
+Compare-CollectionMetadata `
+    -LabelA "ORIGINAL LOCAL DATA" `
+    -A $OriginalMeta `
+    -LabelB "STAGING DATA" `
+    -B $StagingMeta
+
+# ----------------------------
+# PostgreSQL snapshot
+# ----------------------------
+
+$PostgresMeta = $null
+
+if (Test-Path -LiteralPath $PostgresSnapshot -PathType Leaf) {
+    try {
+        $PostgresJson = Get-JsonRoot $PostgresSnapshot
+        $PostgresMeta = Get-CollectionMetadata $PostgresJson
+
+        Add-Report ""
+        Add-Report "2. POSTGRESQL SNAPSHOT"
+        Add-Report "Snapshot SHA256: $(Get-Sha256 $PostgresSnapshot)"
+        Add-Report "Snapshot JSON parsing: SUCCESS"
+
+        Compare-CollectionMetadata `
+            -LabelA "ORIGINAL LOCAL DATA" `
+            -A $OriginalMeta `
+            -LabelB "POSTGRESQL SNAPSHOT" `
+            -B $PostgresMeta
+
+        Compare-CollectionMetadata `
+            -LabelA "POSTGRESQL SNAPSHOT" `
+            -A $PostgresMeta `
+            -LabelB "STAGING DATA" `
+            -B $StagingMeta
+    }
+    catch {
+        Add-Report "POSTGRESQL SNAPSHOT COULD NOT BE ANALYSED: $($_.Exception.GetType().Name)"
+    }
+}
+else {
+    Add-Report ""
+    Add-Report "2. POSTGRESQL SNAPSHOT"
+    Add-Report "Snapshot file not found at expected path."
+}
+
+# ----------------------------
+# Source file comparisons
+# ----------------------------
+
+Add-Report ""
+Add-Report "3. IMPORTANT SOURCE FILE COMPARISONS"
+Add-Report ("-" * 70)
+
+$SourceFiles = @(
+    "server\db.ts",
+    "server.ts",
+    "server\neon.ts",
+    "server\services\migrations.ts",
+    "server\routes\api.ts",
+    "server\routes\documentsV2.ts",
+    "server\routes\progression.ts",
+    "server\routes\fees.ts",
+    "package.json"
+)
+
+foreach ($Relative in $SourceFiles) {
+    $OriginalFile = Join-Path $OriginalRoot $Relative
+    $UpdatedFile = Join-Path $UpdatedRoot $Relative
+    $StagingFile = Join-Path $StagingRoot $Relative
+
+    Add-Report ""
+    Add-Report "FILE: $Relative"
+
+    if ((Test-Path $OriginalFile) -and (Test-Path $UpdatedFile)) {
+        $OH = Get-Sha256 $OriginalFile
+        $UH = Get-Sha256 $UpdatedFile
+
+        Add-Report "Original versus updated: $(if ($OH -eq $UH) {'IDENTICAL'} else {'DIFFERENT'})"
+    }
+    else {
+        Add-Report "Original/updated comparison unavailable: one or both files missing."
+    }
+
+    if ((Test-Path -LiteralPath $UpdatedFile) -and (Test-Path -LiteralPath $StagingFile)) {
+        $UH = Get-Sha256 $UpdatedFile
+        $SH = Get-Sha256 $StagingFile
+
+        Add-Report "Updated versus staging: $(if ($UH -eq $SH) {'IDENTICAL'} else {'DIFFERENT'})"
+    }
+    else {
+        Add-Report "Updated/staging comparison unavailable."
+    }
+}
+
+# ----------------------------
+# Static migration-risk scan
+# ----------------------------
+
+Add-Report ""
+Add-Report "4. STATIC MIGRATION AND DATA-MUTATION RISK SCAN"
+Add-Report ("-" * 70)
+Add-Report "Only filenames, line numbers and risk categories are reported."
+Add-Report "No source code contents or record values are printed."
+
+$ScanFiles = @(
+    "server\db.ts",
+    "server.ts",
+    "server\services\migrations.ts",
+    "server\routes\api.ts",
+    "server\routes\documentsV2.ts",
+    "server\routes\progression.ts",
+    "server\routes\fees.ts"
+)
+
+$Patterns = [ordered]@{
+    "SEED GENERATION" = 'generateSeedData|seedDemo|reseedDatabase|emptyDatabase'
+    "AUTOMATIC RECONCILIATION" = 'reconcileLoadedState|reconcileStudent|reassessAndSync|repairMojibake'
+    "PERSISTENCE OPERATIONS" = 'saveState|writeFileSync|renameSync|unlinkSync'
+    "DATABASE SCHEMA MIGRATION" = 'runPendingMigrations|ALTER TABLE|CREATE TABLE|DROP TABLE'
+    "SQL DATA MUTATION" = '\b(INSERT INTO|UPDATE\s+\w+|DELETE FROM)\b'
+    "AUTOMATIC DATA DEFAULTS" = 'currentSession|_v2AcademicMigrationApplied|isActive\s*=|isPublished\s*='
+}
+
+foreach ($Relative in $ScanFiles) {
+    $Path = Join-Path $UpdatedRoot $Relative
+
+    if (!(Test-Path $Path)) {
+        Add-Report "MISSING SOURCE FILE: $Relative"
+        continue
+    }
+
+    $Lines = Get-Content -LiteralPath $Path
+
+    foreach ($Category in $Patterns.Keys) {
+        $Hits = @()
+
+        for ($i = 0; $i -lt $Lines.Count; $i++) {
+            if ($Lines[$i] -match $Patterns[$Category]) {
+                $Hits += ($i + 1)
+            }
+        }
+
+        if ($Hits.Count -gt 0) {
+            Add-Report "$Category | $Relative | line numbers: $($Hits -join ', ')"
+        }
+    }
+}
+
+# ----------------------------
+# Known safety baseline
+# ----------------------------
+
+Add-Report ""
+Add-Report "5. STAGING SAFETY BASELINE"
+Add-Report ("-" * 70)
+
+Add-Report "Expected staging data hash matches: $($StagingHash -eq $ExpectedStagingHash)"
+Add-Report "Original data file was read only."
+Add-Report "Updated source files were read only."
+Add-Report "Staging source files were read only."
+Add-Report "PostgreSQL was not contacted."
+Add-Report "No application process was started."
+Add-Report "No migrations were executed."
+Add-Report "No database writes were performed."
+
+# ----------------------------
+# Limitations and conclusion
+# ----------------------------
+
+Add-Report ""
+Add-Report "6. AUDIT LIMITATIONS"
+Add-Report ("-" * 70)
+Add-Report "This is a static structural assessment, not a complete runtime compatibility proof."
+Add-Report "Record counts do not establish record-level equivalence."
+Add-Report "Field names are aggregated across records; optional and nested structures may require deeper review."
+Add-Report "Static pattern matches require manual inspection to determine actual execution paths."
+Add-Report "No production migration or data reconciliation is authorized by this report."
+
+Add-Report ""
+Add-Report "END OF REPORT"
+
+# ----------------------------
+# Write report only
+# ----------------------------
+
+[System.IO.File]::WriteAllLines(
+    $ReportFile,
+    $Report,
+    [System.Text.UTF8Encoding]::new($false)
+)
+
+Write-Host ""
+Write-Host "=============================================="
+Write-Host "EDOCASTI COMPATIBILITY AUDIT COMPLETED"
+Write-Host "=============================================="
+Write-Host "Report: $ReportFile"
+Write-Host "Original data SHA256: $OriginalHash"
+Write-Host "Staging data SHA256:  $StagingHash"
+Write-Host "Staging baseline matches: $($StagingHash -eq $ExpectedStagingHash)"
+Write-Host ""
+Write-Host "No application or database data was modified."
+Write-Host "No server was started."
+Write-Host "No PostgreSQL connection was attempted."

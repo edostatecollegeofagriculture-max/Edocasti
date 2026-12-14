@@ -1,0 +1,1905 @@
+import crypto from 'node:crypto';
+import { getPgClient } from '../neon';
+
+function reqText(value: unknown, field: string, maxLen = 150): string {
+  if (typeof value !== 'string') {
+    throw new Error(`${field} must be text.`);
+  }
+  const res = value.trim();
+  if (!res) {
+    throw new Error(`${field} is required.`);
+  }
+  if (res.length > maxLen) {
+    throw new Error(`${field} cannot exceed ${maxLen} characters.`);
+  }
+  return res;
+}
+
+function validateAmount(value: unknown, field = 'Fee amount'): number {
+  if (typeof value === 'boolean' || typeof value !== 'number') {
+    throw new Error(`${field} must be a positive number.`);
+  }
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error(`${field} must be a positive number.`);
+  }
+  const rounded = Math.round(value * 100) / 100;
+  if (Math.abs(value - rounded) > 1e-7) {
+    throw new Error(`${field} cannot have more than two decimal places.`);
+  }
+  return rounded;
+}
+
+function money(value: unknown): number {
+  const val = Number(value);
+  if (!Number.isFinite(val)) {
+    throw new Error('Invalid monetary value returned by the database.');
+  }
+  return Math.round(val * 100) / 100;
+}
+
+function isoOrNull(val: unknown): string | null {
+  if (val === null || val === undefined) return null;
+  if (val instanceof Date) {
+    return val.toISOString().replace(/\.\d{3}Z$/, 'Z');
+  }
+  return String(val);
+}
+
+export async function writeFeeAuditLog(
+  client: { query: (text: string, params?: any[]) => Promise<any> },
+  actorUserId: string,
+  action: string,
+  resourceType: string,
+  resourceId: string | null = null,
+  details: Record<string, any> | null = null,
+  ipAddress: string | null = null
+): Promise<void> {
+  const actor = (actorUserId || '').trim();
+  const act = (action || '').trim();
+  const resType = (resourceType || '').trim();
+  if (!actor || !act || !resType) {
+    throw new Error('Fee audit requires an actor user ID, action and resource type.');
+  }
+  if (act.length > 100 || resType.length > 100) {
+    throw new Error('Fee audit action or resource type is too long.');
+  }
+  const resId = (resourceId || '').trim() || null;
+  const ipAddr = (ipAddress || '').trim() || null;
+  const det = details !== null && details !== undefined ? details : {};
+  if (typeof det !== 'object' || Array.isArray(det)) {
+    throw new Error('Fee audit details must be a JSON object.');
+  }
+  await client.query(
+    `
+    INSERT INTO fee_audit_logs (
+      id, actor_user_id, action, resource_type, resource_id, details, ip_address
+    )
+    VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+    `,
+    [crypto.randomUUID(), actor, act, resType, resId, JSON.stringify(det), ipAddr]
+  );
+}
+
+// ==================== FEE CATALOG & DOCUMENT FEE CODES ====================
+
+export const DOCUMENT_FEE_CODES = {
+  TRANSCRIPT: 'TRANSCRIPT_PROCESSING_FEE',
+  FINAL_CERTIFICATE: 'FINAL_GRADUATION_CERTIFICATE_FEE',
+} as const;
+
+export type DesignatedDocumentFeeCode =
+  (typeof DOCUMENT_FEE_CODES)[keyof typeof DOCUMENT_FEE_CODES];
+
+export const ALLOWED_DESIGNATED_FEE_CODES = new Set<string>([
+  DOCUMENT_FEE_CODES.TRANSCRIPT,
+  DOCUMENT_FEE_CODES.FINAL_CERTIFICATE,
+]);
+
+export class DocumentFeeCatalogError extends Error {
+  public readonly code:
+    | 'DOCUMENT_FEE_CATALOG_UNAVAILABLE'
+    | 'DOCUMENT_FEE_NOT_DESIGNATED'
+    | 'DOCUMENT_FEE_INACTIVE'
+    | 'DOCUMENT_FEE_INVALID_AMOUNT'
+    | 'DOCUMENT_FEE_DUPLICATE_DESIGNATION';
+  public readonly statusCode: number;
+  public readonly feeCode: DesignatedDocumentFeeCode;
+
+  constructor(
+    code: DocumentFeeCatalogError['code'],
+    statusCode: number,
+    feeCode: DesignatedDocumentFeeCode,
+    message: string
+  ) {
+    super(message);
+    this.name = 'DocumentFeeCatalogError';
+    this.code = code;
+    this.statusCode = statusCode;
+    this.feeCode = feeCode;
+  }
+}
+
+function normalizeOptionalFeeCode(value: unknown): DesignatedDocumentFeeCode | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') {
+    throw new Error('Fee code must be text.');
+  }
+  const clean = value.trim().toUpperCase();
+  if (!clean) return null;
+  if (!ALLOWED_DESIGNATED_FEE_CODES.has(clean)) {
+    throw new Error(
+      `Invalid fee code "${clean}". Allowed designated codes are ${DOCUMENT_FEE_CODES.TRANSCRIPT} and ${DOCUMENT_FEE_CODES.FINAL_CERTIFICATE}.`
+    );
+  }
+  return clean as DesignatedDocumentFeeCode;
+}
+
+function normalizeRequiredFeeCode(value: unknown): DesignatedDocumentFeeCode {
+  const code = normalizeOptionalFeeCode(value);
+  if (!code) {
+    throw new Error(
+      `A valid designated fee code is required (${DOCUMENT_FEE_CODES.TRANSCRIPT} or ${DOCUMENT_FEE_CODES.FINAL_CERTIFICATE}).`
+    );
+  }
+  return code;
+}
+
+function mapCatalogRow(row: Record<string, any>) {
+  return {
+    id: row.id,
+    name: row.name,
+    amount: Number(row.amount),
+    feeType: row.fee_type,
+    category: row.category,
+    isActive: Boolean(row.is_active),
+    description: row.description,
+    feeCode: row.fee_code ?? null,
+    createdAt: isoOrNull(row.created_at),
+    updatedAt: isoOrNull(row.updated_at),
+  };
+}
+
+export async function listFeeCatalogItems(includeInactive = false) {
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+  try {
+    const res = await client.query(
+      `
+      SELECT id, name, amount, fee_type, category, is_active,
+             description, fee_code, created_at, updated_at
+        FROM fee_catalog
+       WHERE ($1::boolean OR is_active = TRUE)
+       ORDER BY created_at DESC, name ASC
+      `,
+      [includeInactive]
+    );
+    return res.rows.map(mapCatalogRow);
+  } finally {
+    client.release();
+  }
+}
+
+export async function createFeeCatalogItem(params: {
+  actorUserId: string;
+  name: string;
+  amount: unknown;
+  feeType: string;
+  category: string;
+  description?: string | null;
+  feeCode?: string | null;
+  ipAddress?: string | null;
+}) {
+  const actor = reqText(params.actorUserId, 'Actor user ID', 256);
+  const cleanName = reqText(params.name, 'Fee name');
+  const cleanAmount = validateAmount(params.amount);
+  if (params.feeType !== 'ONE_TIME' && params.feeType !== 'PER_SESSION') {
+    throw new Error('Invalid fee type.');
+  }
+  if (params.category !== 'COMPULSORY' && params.category !== 'OPTIONAL') {
+    throw new Error('Invalid fee category.');
+  }
+  const cleanFeeCode = normalizeOptionalFeeCode(params.feeCode);
+  let cleanDesc = '';
+  if (params.description !== undefined && params.description !== null) {
+    if (typeof params.description !== 'string' || params.description.length > 5000) {
+      throw new Error('Description cannot exceed 5000 characters.');
+    }
+    cleanDesc = params.description.trim();
+  }
+
+  const itemId = crypto.randomUUID();
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+  try {
+    await client.query('BEGIN');
+    if (cleanFeeCode) {
+      const dupCheck = await client.query(
+        'SELECT id, name FROM fee_catalog WHERE fee_code = $1 FOR SHARE',
+        [cleanFeeCode]
+      );
+      if (dupCheck.rows.length > 0) {
+        const err = new Error(
+          `Another fee catalog item ("${dupCheck.rows[0].name}") is already designated as ${cleanFeeCode}.`
+        );
+        (err as any).statusCode = 409;
+        throw err;
+      }
+    }
+    const res = await client.query(
+      `
+      INSERT INTO fee_catalog (
+        id, name, amount, fee_type, category, is_active,
+        description, fee_code, created_at, updated_at
+      )
+      VALUES ($1, $2, $3, $4, $5, TRUE, $6, $7, NOW(), NOW())
+      RETURNING id, name, amount, fee_type, category, is_active,
+                description, fee_code, created_at, updated_at
+      `,
+      [itemId, cleanName, cleanAmount, params.feeType, params.category, cleanDesc, cleanFeeCode]
+    );
+    const item = mapCatalogRow(res.rows[0]);
+    await writeFeeAuditLog(
+      client,
+      actor,
+      'FEE_CATALOG_CREATED',
+      'FEE_CATALOG_ITEM',
+      itemId,
+      {
+        name: cleanName,
+        amount: cleanAmount,
+        feeType: params.feeType,
+        category: params.category,
+        feeCode: cleanFeeCode,
+      },
+      params.ipAddress ?? null
+    );
+    await client.query('COMMIT');
+    return item;
+  } catch (err: any) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (err?.code === '23505') {
+      const dupErr = new Error(
+        `Another fee catalog item is already designated with code ${cleanFeeCode}.`
+      );
+      (dupErr as any).statusCode = 409;
+      throw dupErr;
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function updateFeeCatalogItem(
+  actorUserId: string,
+  itemId: string,
+  updates: Record<string, any>,
+  ipAddress: string | null = null
+) {
+  const actor = reqText(actorUserId, 'Actor user ID', 256);
+  const cid = reqText(itemId, 'Fee catalog ID', 256);
+
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+  try {
+    await client.query('BEGIN');
+    const existingRes = await client.query(
+      `
+      SELECT id, name, amount, fee_type, category, is_active,
+             description, fee_code, created_at, updated_at
+        FROM fee_catalog
+       WHERE id = $1 FOR UPDATE
+      `,
+      [cid]
+    );
+    if (existingRes.rows.length === 0) {
+      throw new Error('Fee catalog item was not found.');
+    }
+    const existing = mapCatalogRow(existingRes.rows[0]);
+
+    if ('feeCode' in updates && updates.feeCode !== existing.feeCode) {
+      const err = new Error(
+        'Designated fee identifiers cannot be changed or reassigned through ordinary fee editing.'
+      );
+      (err as any).statusCode = 400;
+      throw err;
+    }
+
+    const name = 'name' in updates ? reqText(updates.name, 'Fee name') : existing.name;
+    const amount = 'amount' in updates ? validateAmount(updates.amount) : existing.amount;
+    const feeType = 'feeType' in updates ? updates.feeType : existing.feeType;
+    if (feeType !== 'ONE_TIME' && feeType !== 'PER_SESSION') {
+      throw new Error('Invalid fee type.');
+    }
+    const category = 'category' in updates ? updates.category : existing.category;
+    if (category !== 'COMPULSORY' && category !== 'OPTIONAL') {
+      throw new Error('Invalid fee category.');
+    }
+    const isActive = 'isActive' in updates ? updates.isActive : existing.isActive;
+    if (typeof isActive !== 'boolean') {
+      throw new Error('Active status must be true or false.');
+    }
+    let description = existing.description;
+    if ('description' in updates) {
+      const descVal = updates.description;
+      if (descVal === null || descVal === undefined) {
+        description = '';
+      } else if (typeof descVal !== 'string' || descVal.length > 5000) {
+        throw new Error('Description cannot exceed 5000 characters.');
+      } else {
+        description = descVal.trim();
+      }
+    }
+
+    const updatedRes = await client.query(
+      `
+      UPDATE fee_catalog
+         SET name = $1, amount = $2, fee_type = $3,
+             category = $4, is_active = $5,
+             description = $6, updated_at = NOW()
+       WHERE id = $7
+       RETURNING id, name, amount, fee_type, category, is_active,
+                 description, fee_code, created_at, updated_at
+      `,
+      [name, amount, feeType, category, isActive, description, cid]
+    );
+    const item = mapCatalogRow(updatedRes.rows[0]);
+    const changed = ['name', 'amount', 'feeType', 'category', 'isActive', 'description'].filter(
+      (k) => k in updates
+    );
+    await writeFeeAuditLog(
+      client,
+      actor,
+      'FEE_CATALOG_UPDATED',
+      'FEE_CATALOG_ITEM',
+      cid,
+      { changedFields: changed, feeCode: existing.feeCode },
+      ipAddress
+    );
+    await client.query('COMMIT');
+    return item;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function designateFeeCatalogItem(
+  actorUserId: string,
+  itemId: string,
+  feeCodeInput: unknown,
+  ipAddress: string | null = null
+) {
+  const actor = reqText(actorUserId, 'Actor user ID', 256);
+  const cid = reqText(itemId, 'Fee catalog ID', 256);
+  const targetCode = normalizeRequiredFeeCode(feeCodeInput);
+
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+  try {
+    await client.query('BEGIN');
+    const existingRes = await client.query(
+      `
+      SELECT id, name, amount, fee_type, category, is_active,
+             description, fee_code, created_at, updated_at
+        FROM fee_catalog
+       WHERE id = $1 FOR UPDATE
+      `,
+      [cid]
+    );
+    if (existingRes.rows.length === 0) {
+      throw new Error('Fee catalog item was not found.');
+    }
+    const existing = mapCatalogRow(existingRes.rows[0]);
+    if (existing.feeCode) {
+      const err = new Error(
+        `This fee catalog item already carries permanent designation ${existing.feeCode} and cannot be reassigned.`
+      );
+      (err as any).statusCode = 409;
+      throw err;
+    }
+
+    const dupRes = await client.query(
+      'SELECT id, name FROM fee_catalog WHERE fee_code = $1 AND id <> $2 FOR SHARE',
+      [targetCode, cid]
+    );
+    if (dupRes.rows.length > 0) {
+      const err = new Error(
+        `Another fee catalog item ("${dupRes.rows[0].name}") is already designated as ${targetCode}.`
+      );
+      (err as any).statusCode = 409;
+      throw err;
+    }
+
+    const updRes = await client.query(
+      `
+      UPDATE fee_catalog
+         SET fee_code = $1, updated_at = NOW()
+       WHERE id = $2
+       RETURNING id, name, amount, fee_type, category, is_active,
+                 description, fee_code, created_at, updated_at
+      `,
+      [targetCode, cid]
+    );
+    const item = mapCatalogRow(updRes.rows[0]);
+    await writeFeeAuditLog(
+      client,
+      actor,
+      'FEE_CATALOG_DESIGNATED',
+      'FEE_CATALOG_ITEM',
+      cid,
+      { name: item.name, feeCode: targetCode, amount: item.amount },
+      ipAddress
+    );
+    await client.query('COMMIT');
+    return item;
+  } catch (err: any) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (err?.code === '23505') {
+      const dupErr = new Error(
+        `Another fee catalog item is already designated with code ${targetCode}.`
+      );
+      (dupErr as any).statusCode = 409;
+      throw dupErr;
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function resolveDesignatedDocumentFee(
+  docType: 'TRANSCRIPT' | 'FINAL_CERTIFICATE'
+) {
+  const feeCode = DOCUMENT_FEE_CODES[docType];
+  const label =
+    docType === 'TRANSCRIPT'
+      ? 'Transcript processing fee'
+      : 'Final graduation certificate issuance fee';
+
+  const client = await getPgClient();
+  if (!client) {
+    throw new DocumentFeeCatalogError(
+      'DOCUMENT_FEE_CATALOG_UNAVAILABLE',
+      503,
+      feeCode,
+      `Cannot resolve ${label} (${feeCode}): PostgreSQL Bursary Fee Catalog is unavailable.`
+    );
+  }
+
+  try {
+    const res = await client.query(
+      `
+      SELECT id, name, amount, fee_type, category, is_active,
+             description, fee_code, created_at, updated_at
+        FROM fee_catalog
+       WHERE fee_code = $1
+      `,
+      [feeCode]
+    );
+
+    if (res.rows.length === 0) {
+      throw new DocumentFeeCatalogError(
+        'DOCUMENT_FEE_NOT_DESIGNATED',
+        409,
+        feeCode,
+        `${label} is not configured in the Bursary Fee Catalog. Bursary must create and activate a fee catalog item designated as ${feeCode}.`
+      );
+    }
+
+    if (res.rows.length > 1) {
+      throw new DocumentFeeCatalogError(
+        'DOCUMENT_FEE_DUPLICATE_DESIGNATION',
+        409,
+        feeCode,
+        `Multiple Bursary Fee Catalog items are designated as ${feeCode}. Ensure only one item holds ${feeCode}.`
+      );
+    }
+
+    const row = res.rows[0];
+    if (!row.is_active) {
+      throw new DocumentFeeCatalogError(
+        'DOCUMENT_FEE_INACTIVE',
+        409,
+        feeCode,
+        `${label} (${feeCode}, "${row.name}") is currently inactive in the Bursary Fee Catalog.`
+      );
+    }
+
+    const numericAmount = Number(row.amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      throw new DocumentFeeCatalogError(
+        'DOCUMENT_FEE_INVALID_AMOUNT',
+        409,
+        feeCode,
+        `${label} (${feeCode}) has an invalid monetary amount in the Bursary Fee Catalog.`
+      );
+    }
+
+    const item = mapCatalogRow(row);
+    item.amount = money(numericAmount);
+    return item;
+  } finally {
+    client.release();
+  }
+}
+
+export async function resolveDocumentCatalogFeeSafe(
+  docType: 'TRANSCRIPT' | 'FINAL_CERTIFICATE'
+): Promise<
+  | {
+      ok: true;
+      feeCatalogItemId: string;
+      feeCode: DesignatedDocumentFeeCode;
+      feeName: string;
+      amount: number;
+    }
+  | {
+      ok: false;
+      errorCode: string;
+      feeCode: DesignatedDocumentFeeCode;
+      message: string;
+      statusCode: number;
+    }
+> {
+  try {
+    const item = await resolveDesignatedDocumentFee(docType);
+    return {
+      ok: true,
+      feeCatalogItemId: item.id,
+      feeCode: item.feeCode as DesignatedDocumentFeeCode,
+      feeName: item.name,
+      amount: item.amount,
+    };
+  } catch (err) {
+    if (err instanceof DocumentFeeCatalogError) {
+      return {
+        ok: false,
+        errorCode: err.code,
+        feeCode: err.feeCode,
+        message: err.message,
+        statusCode: err.statusCode,
+      };
+    }
+    const feeCode = DOCUMENT_FEE_CODES[docType];
+    return {
+      ok: false,
+      errorCode: 'DOCUMENT_FEE_CATALOG_UNAVAILABLE',
+      feeCode,
+      message: `Unable to resolve designated Bursary catalog fee (${feeCode}).`,
+      statusCode: 503,
+    };
+  }
+}
+
+export async function deleteFeeCatalogItem(
+  itemId: string,
+  actorUserId: string,
+  ipAddress: string | null = null
+) {
+  const cid = reqText(itemId, 'Fee catalog ID', 256);
+  const actor = reqText(actorUserId, 'Actor user ID', 256);
+
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+  try {
+    await client.query('BEGIN');
+    const found = await client.query('SELECT id FROM fee_catalog WHERE id = $1 FOR UPDATE', [cid]);
+    if (found.rows.length === 0) {
+      throw new Error('Fee catalog item was not found.');
+    }
+    const usedRes = await client.query(
+      `
+      SELECT (
+        EXISTS (SELECT 1 FROM program_fee_schedule_items WHERE fee_catalog_item_id = $1)
+        OR EXISTS (SELECT 1 FROM student_fee_obligations WHERE fee_catalog_item_id = $1)
+      ) AS is_used
+      `,
+      [cid]
+    );
+    const isUsed = Boolean(usedRes.rows[0]?.is_used);
+    if (isUsed) {
+      await client.query('UPDATE fee_catalog SET is_active = FALSE, updated_at = NOW() WHERE id = $1', [cid]);
+      await writeFeeAuditLog(
+        client,
+        actor,
+        'FEE_CATALOG_DEACTIVATED',
+        'FEE_CATALOG_ITEM',
+        cid,
+        { reason: 'Item is referenced by a schedule or student obligation.' },
+        ipAddress
+      );
+      await client.query('COMMIT');
+      return { id: cid, deleted: false, deactivated: true };
+    }
+
+    await client.query('DELETE FROM fee_catalog WHERE id = $1', [cid]);
+    await writeFeeAuditLog(
+      client,
+      actor,
+      'FEE_CATALOG_DELETED',
+      'FEE_CATALOG_ITEM',
+      cid,
+      { reason: 'Item had no schedule or student obligation references.' },
+      ipAddress
+    );
+    await client.query('COMMIT');
+    return { id: cid, deleted: true, deactivated: false };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+// ==================== PROGRAMME FEE SCHEDULES ====================
+
+function mapScheduleSummary(row: Record<string, any>) {
+  return {
+    id: String(row.id),
+    programmeId: String(row.programme_id),
+    session: String(row.session),
+    level: String(row.level),
+    status: String(row.status),
+    isActive: Boolean(row.is_active),
+    createdAt: isoOrNull(row.created_at),
+    publishedAt: isoOrNull(row.published_at),
+    createdBy: String(row.created_by),
+    itemCount: Number(row.item_count),
+    totalAmount: Number(row.total_amount),
+  };
+}
+
+function mapScheduleItem(row: Record<string, any>) {
+  const baseAmount = Number(row.base_amount_snapshot);
+  const override =
+    row.amount_override === null || row.amount_override === undefined
+      ? null
+      : Number(row.amount_override);
+  return {
+    id: String(row.id),
+    scheduleId: String(row.schedule_id),
+    feeCatalogItemId: String(row.fee_catalog_item_id),
+    baseAmountSnapshot: baseAmount,
+    amountOverride: override,
+    effectiveAmount: override !== null ? override : baseAmount,
+    feeNameSnapshot: String(row.fee_name_snapshot),
+    feeCategorySnapshot: row.fee_category_snapshot,
+    feeTypeSnapshot: row.fee_type_snapshot,
+    allocationPriority: Number(row.allocation_priority),
+  };
+}
+
+function validatePriority(val: unknown): number {
+  const priority = val === null || val === undefined ? 100 : val;
+  if (
+    typeof priority === 'boolean' ||
+    typeof priority !== 'number' ||
+    !Number.isInteger(priority) ||
+    priority < 0 ||
+    priority > 2147483647
+  ) {
+    throw new Error('Allocation priority must be a non-negative whole number.');
+  }
+  return priority;
+}
+
+async function lockDraftSchedule(
+  client: { query: (text: string, params?: any[]) => Promise<any> },
+  scheduleId: string
+) {
+  const sid = reqText(scheduleId, 'Schedule ID');
+  const res = await client.query(
+    'SELECT id, status, is_active FROM program_fee_schedule WHERE id = $1 FOR UPDATE',
+    [sid]
+  );
+  if (res.rows.length === 0) {
+    throw new Error('Fee schedule was not found.');
+  }
+  const schedule = res.rows[0];
+  if (schedule.status !== 'DRAFT') {
+    throw new Error('Published schedules cannot be edited. Unpublish the schedule first.');
+  }
+  return schedule;
+}
+
+export async function listProgramFeeSchedules(includeInactive = false) {
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+  try {
+    const res = await client.query(
+      `
+      SELECT s.id, s.programme_id, s.session, s.level, s.status,
+             s.is_active, s.created_at, s.published_at, s.created_by,
+             COUNT(si.id)::integer AS item_count,
+             COALESCE(SUM(COALESCE(si.amount_override, si.base_amount_snapshot)), 0)::numeric(12,2) AS total_amount
+        FROM program_fee_schedule s
+        LEFT JOIN program_fee_schedule_items si ON si.schedule_id = s.id
+       WHERE ($1::boolean = TRUE OR s.is_active = TRUE)
+       GROUP BY s.id
+       ORDER BY s.created_at DESC
+      `,
+      [includeInactive]
+    );
+    return res.rows.map(mapScheduleSummary);
+  } finally {
+    client.release();
+  }
+}
+
+export async function getProgramFeeSchedule(scheduleId: string) {
+  const sid = reqText(scheduleId, 'Schedule ID');
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+  try {
+    const schedRes = await client.query(
+      `
+      SELECT s.id, s.programme_id, s.session, s.level, s.status,
+             s.is_active, s.created_at, s.published_at, s.created_by,
+             COUNT(si.id)::integer AS item_count,
+             COALESCE(SUM(COALESCE(si.amount_override, si.base_amount_snapshot)), 0)::numeric(12,2) AS total_amount
+        FROM program_fee_schedule s
+        LEFT JOIN program_fee_schedule_items si ON si.schedule_id = s.id
+       WHERE s.id = $1
+       GROUP BY s.id
+      `,
+      [sid]
+    );
+    if (schedRes.rows.length === 0) {
+      throw new Error('Fee schedule was not found.');
+    }
+    const itemsRes = await client.query(
+      `
+      SELECT * FROM program_fee_schedule_items
+       WHERE schedule_id = $1
+       ORDER BY CASE fee_category_snapshot WHEN 'COMPULSORY' THEN 0 ELSE 1 END,
+                allocation_priority ASC, fee_name_snapshot ASC
+      `,
+      [sid]
+    );
+    return {
+      schedule: mapScheduleSummary(schedRes.rows[0]),
+      items: itemsRes.rows.map(mapScheduleItem),
+    };
+  } finally {
+    client.release();
+  }
+}
+
+export async function createProgramFeeSchedule(params: {
+  programmeId: string;
+  session: string;
+  level: string;
+  actorUserId: string;
+  ipAddress?: string | null;
+}) {
+  const actor = reqText(params.actorUserId, 'Actor user ID');
+  const pid = reqText(params.programmeId, 'Programme ID');
+  const sess = reqText(params.session, 'Academic session');
+  const lvl = reqText(params.level, 'Level');
+  const sid = crypto.randomUUID();
+
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+  try {
+    await client.query('BEGIN');
+    try {
+      await client.query(
+        `
+        INSERT INTO program_fee_schedule (
+          id, programme_id, session, level, status, is_active, created_at, created_by
+        )
+        VALUES ($1, $2, $3, $4, 'DRAFT', TRUE, NOW(), $5)
+        `,
+        [sid, pid, sess, lvl, actor]
+      );
+    } catch (err: any) {
+      if (err?.code === '23505') {
+        throw new Error(
+          'An active schedule already exists for this programme, session and level. Deactivate it before creating another.'
+        );
+      }
+      throw err;
+    }
+    await writeFeeAuditLog(
+      client,
+      actor,
+      'FEE_SCHEDULE_CREATED',
+      'PROGRAM_FEE_SCHEDULE',
+      sid,
+      { programmeId: pid, session: sess, level: lvl },
+      params.ipAddress ?? null
+    );
+    await client.query('COMMIT');
+    return { id: sid };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function addFeeScheduleItem(params: {
+  scheduleId: string;
+  feeCatalogItemId: string;
+  amountOverride: unknown;
+  allocationPriority: unknown;
+  actorUserId: string;
+  ipAddress?: string | null;
+}) {
+  const actor = reqText(params.actorUserId, 'Actor user ID');
+  const sid = reqText(params.scheduleId, 'Schedule ID');
+  const catId = reqText(params.feeCatalogItemId, 'Fee catalog item ID');
+  const override =
+    params.amountOverride === null || params.amountOverride === undefined
+      ? null
+      : validateAmount(params.amountOverride, 'Amount override');
+  const priority = validatePriority(params.allocationPriority);
+  const itemId = crypto.randomUUID();
+
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+  try {
+    await client.query('BEGIN');
+    await lockDraftSchedule(client, sid);
+    const catRes = await client.query(
+      'SELECT id, name, amount, fee_type, category FROM fee_catalog WHERE id = $1 AND is_active = TRUE FOR SHARE',
+      [catId]
+    );
+    if (catRes.rows.length === 0) {
+      throw new Error('Active fee catalog item was not found.');
+    }
+    const catalog = catRes.rows[0];
+    const baseAmount = Number(catalog.amount);
+    const effectiveAmount = override !== null ? override : baseAmount;
+    await client.query(
+      `
+      INSERT INTO program_fee_schedule_items (
+        id, schedule_id, fee_catalog_item_id, amount_override, base_amount_snapshot,
+        fee_name_snapshot, fee_category_snapshot, fee_type_snapshot, allocation_priority
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      `,
+      [
+        itemId,
+        sid,
+        catId,
+        override,
+        baseAmount,
+        catalog.name,
+        catalog.category,
+        catalog.fee_type,
+        priority,
+      ]
+    );
+    await writeFeeAuditLog(
+      client,
+      actor,
+      'FEE_SCHEDULE_ITEM_ADDED',
+      'PROGRAM_FEE_SCHEDULE',
+      sid,
+      {
+        scheduleItemId: itemId,
+        feeCatalogItemId: catId,
+        baseAmountSnapshot: baseAmount,
+        amountOverride: override,
+        effectiveAmount,
+        allocationPriority: priority,
+      },
+      params.ipAddress ?? null
+    );
+    await client.query('COMMIT');
+    return { id: itemId, effectiveAmount };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function updateFeeScheduleItem(params: {
+  scheduleId: string;
+  itemId: string;
+  updates: Record<string, any>;
+  actorUserId: string;
+  ipAddress?: string | null;
+}) {
+  const actor = reqText(params.actorUserId, 'Actor user ID');
+  const sid = reqText(params.scheduleId, 'Schedule ID');
+  const iid = reqText(params.itemId, 'Schedule item ID');
+  const hasOverride = 'amountOverride' in params.updates;
+  const hasPriority =
+    params.updates.allocationPriority !== undefined && params.updates.allocationPriority !== null;
+  const reqOverride = hasOverride
+    ? params.updates.amountOverride === null || params.updates.amountOverride === undefined
+      ? null
+      : validateAmount(params.updates.amountOverride, 'Amount override')
+    : null;
+  const reqPriority = hasPriority ? validatePriority(Number(params.updates.allocationPriority)) : null;
+
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+  try {
+    await client.query('BEGIN');
+    await lockDraftSchedule(client, sid);
+    const existingRes = await client.query(
+      `
+      SELECT id, base_amount_snapshot, amount_override, allocation_priority
+        FROM program_fee_schedule_items
+       WHERE id = $1 AND schedule_id = $2 FOR UPDATE
+      `,
+      [iid, sid]
+    );
+    if (existingRes.rows.length === 0) {
+      throw new Error('Schedule item was not found.');
+    }
+    const existing = existingRes.rows[0];
+    const amountOverride = hasOverride
+      ? reqOverride
+      : existing.amount_override === null || existing.amount_override === undefined
+      ? null
+      : Number(existing.amount_override);
+    const priority = hasPriority ? (reqPriority as number) : Number(existing.allocation_priority);
+    await client.query(
+      'UPDATE program_fee_schedule_items SET amount_override = $1, allocation_priority = $2 WHERE id = $3 AND schedule_id = $4',
+      [amountOverride, priority, iid, sid]
+    );
+    const effectiveAmount =
+      amountOverride !== null ? amountOverride : Number(existing.base_amount_snapshot);
+    await writeFeeAuditLog(
+      client,
+      actor,
+      'FEE_SCHEDULE_ITEM_UPDATED',
+      'PROGRAM_FEE_SCHEDULE',
+      sid,
+      {
+        scheduleItemId: iid,
+        amountOverride,
+        allocationPriority: priority,
+        effectiveAmount,
+        changedAmountOverride: hasOverride,
+        changedAllocationPriority: hasPriority,
+      },
+      params.ipAddress ?? null
+    );
+    await client.query('COMMIT');
+    return { id: iid, effectiveAmount };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function removeFeeScheduleItem(params: {
+  scheduleId: string;
+  itemId: string;
+  actorUserId: string;
+  ipAddress?: string | null;
+}) {
+  const actor = reqText(params.actorUserId, 'Actor user ID');
+  const sid = reqText(params.scheduleId, 'Schedule ID');
+  const iid = reqText(params.itemId, 'Schedule item ID');
+
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+  try {
+    await client.query('BEGIN');
+    await lockDraftSchedule(client, sid);
+    const delRes = await client.query(
+      'DELETE FROM program_fee_schedule_items WHERE id = $1 AND schedule_id = $2 RETURNING id, fee_catalog_item_id',
+      [iid, sid]
+    );
+    if (delRes.rows.length === 0) {
+      throw new Error('Schedule item was not found.');
+    }
+    await writeFeeAuditLog(
+      client,
+      actor,
+      'FEE_SCHEDULE_ITEM_REMOVED',
+      'PROGRAM_FEE_SCHEDULE',
+      sid,
+      { scheduleItemId: iid, feeCatalogItemId: delRes.rows[0].fee_catalog_item_id },
+      params.ipAddress ?? null
+    );
+    await client.query('COMMIT');
+    return { id: iid, removed: true };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function cloneProgramFeeSchedule(params: {
+  sourceScheduleId: string;
+  programmeId?: string | null;
+  session?: string | null;
+  level?: string | null;
+  actorUserId: string;
+  ipAddress?: string | null;
+}) {
+  const actor = reqText(params.actorUserId, 'Actor user ID');
+  const srcId = reqText(params.sourceScheduleId, 'Source schedule ID');
+  const newId = crypto.randomUUID();
+
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+  try {
+    await client.query('BEGIN');
+    const srcRes = await client.query(
+      'SELECT id, programme_id, session, level FROM program_fee_schedule WHERE id = $1 FOR SHARE',
+      [srcId]
+    );
+    if (srcRes.rows.length === 0) {
+      throw new Error('Source fee schedule was not found.');
+    }
+    const src = srcRes.rows[0];
+    const pid = params.programmeId ? reqText(params.programmeId, 'Programme ID') : String(src.programme_id);
+    const sess = params.session ? reqText(params.session, 'Academic session') : String(src.session);
+    const lvl = params.level ? reqText(params.level, 'Level') : String(src.level);
+
+    await client.query(
+      `
+      INSERT INTO program_fee_schedule (
+        id, programme_id, session, level, status, is_active, created_at, created_by
+      )
+      VALUES ($1, $2, $3, $4, 'DRAFT', FALSE, NOW(), $5)
+      `,
+      [newId, pid, sess, lvl, actor]
+    );
+    await client.query(
+      `
+      INSERT INTO program_fee_schedule_items (
+        id, schedule_id, fee_catalog_item_id, amount_override, base_amount_snapshot,
+        fee_name_snapshot, fee_category_snapshot, fee_type_snapshot, allocation_priority
+      )
+      SELECT gen_random_uuid()::text, $1, fee_catalog_item_id, amount_override, base_amount_snapshot,
+             fee_name_snapshot, fee_category_snapshot, fee_type_snapshot, allocation_priority
+        FROM program_fee_schedule_items
+       WHERE schedule_id = $2
+      `,
+      [newId, srcId]
+    );
+    await writeFeeAuditLog(
+      client,
+      actor,
+      'FEE_SCHEDULE_CLONED',
+      'PROGRAM_FEE_SCHEDULE',
+      newId,
+      { sourceScheduleId: srcId, programmeId: pid, session: sess, level: lvl, isActive: false },
+      params.ipAddress ?? null
+    );
+    await client.query('COMMIT');
+    return { id: newId, isActive: false };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function publishProgramFeeSchedule(
+  scheduleId: string,
+  actorUserId: string,
+  ipAddress: string | null = null
+) {
+  const actor = reqText(actorUserId, 'Actor user ID');
+  const sid = reqText(scheduleId, 'Schedule ID');
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+  try {
+    await client.query('BEGIN');
+    const rowRes = await client.query(
+      'SELECT id, status, is_active FROM program_fee_schedule WHERE id = $1 FOR UPDATE',
+      [sid]
+    );
+    if (rowRes.rows.length === 0) {
+      throw new Error('Fee schedule was not found.');
+    }
+    const row = rowRes.rows[0];
+    if (!row.is_active) {
+      throw new Error('Activate the schedule before publishing it.');
+    }
+    if (row.status === 'PUBLISHED') {
+      throw new Error('This fee schedule is already published.');
+    }
+    const cntRes = await client.query(
+      'SELECT COUNT(*)::integer AS item_count FROM program_fee_schedule_items WHERE schedule_id = $1',
+      [sid]
+    );
+    if (Number(cntRes.rows[0].item_count) < 1) {
+      throw new Error('Add at least one fee item before publishing the schedule.');
+    }
+    await client.query(
+      "UPDATE program_fee_schedule SET status = 'PUBLISHED', published_at = NOW() WHERE id = $1",
+      [sid]
+    );
+    await writeFeeAuditLog(
+      client,
+      actor,
+      'FEE_SCHEDULE_PUBLISHED',
+      'PROGRAM_FEE_SCHEDULE',
+      sid,
+      { status: 'PUBLISHED' },
+      ipAddress
+    );
+    await client.query('COMMIT');
+    return { id: sid, status: 'PUBLISHED' };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function unpublishProgramFeeSchedule(
+  scheduleId: string,
+  actorUserId: string,
+  ipAddress: string | null = null
+) {
+  const actor = reqText(actorUserId, 'Actor user ID');
+  const sid = reqText(scheduleId, 'Schedule ID');
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+  try {
+    await client.query('BEGIN');
+    const rowRes = await client.query(
+      'SELECT id, status FROM program_fee_schedule WHERE id = $1 FOR UPDATE',
+      [sid]
+    );
+    if (rowRes.rows.length === 0) {
+      throw new Error('Fee schedule was not found.');
+    }
+    if (rowRes.rows[0].status !== 'PUBLISHED') {
+      throw new Error('Only published schedules can be unpublished.');
+    }
+    await client.query(
+      "UPDATE program_fee_schedule SET status = 'DRAFT', published_at = NULL WHERE id = $1",
+      [sid]
+    );
+    await writeFeeAuditLog(
+      client,
+      actor,
+      'FEE_SCHEDULE_UNPUBLISHED',
+      'PROGRAM_FEE_SCHEDULE',
+      sid,
+      { status: 'DRAFT' },
+      ipAddress
+    );
+    await client.query('COMMIT');
+    return { id: sid, status: 'DRAFT' };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function setFeeScheduleActive(
+  scheduleId: string,
+  active: boolean,
+  actorUserId: string,
+  ipAddress: string | null = null
+) {
+  const actor = reqText(actorUserId, 'Actor user ID');
+  const sid = reqText(scheduleId, 'Schedule ID');
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+  try {
+    await client.query('BEGIN');
+    const rowRes = await client.query(
+      'SELECT id, status, is_active FROM program_fee_schedule WHERE id = $1 FOR UPDATE',
+      [sid]
+    );
+    if (rowRes.rows.length === 0) {
+      throw new Error('Fee schedule was not found.');
+    }
+    const row = rowRes.rows[0];
+    if (Boolean(row.is_active) === active) {
+      throw new Error(active ? 'This schedule is already active.' : 'This schedule is already inactive.');
+    }
+    if (active && row.status !== 'DRAFT') {
+      throw new Error('An inactive schedule must be a draft before it can be activated.');
+    }
+    if (!active) {
+      await client.query(
+        "UPDATE program_fee_schedule SET is_active = FALSE, status = 'DRAFT', published_at = NULL WHERE id = $1",
+        [sid]
+      );
+    } else {
+      try {
+        await client.query('UPDATE program_fee_schedule SET is_active = TRUE WHERE id = $1', [sid]);
+      } catch (err: any) {
+        if (err?.code === '23505') {
+          throw new Error(
+            'Another active schedule already exists for this programme, session and level. Deactivate it first.'
+          );
+        }
+        throw err;
+      }
+    }
+    await writeFeeAuditLog(
+      client,
+      actor,
+      active ? 'FEE_SCHEDULE_ACTIVATED' : 'FEE_SCHEDULE_DEACTIVATED',
+      'PROGRAM_FEE_SCHEDULE',
+      sid,
+      { isActive: active, status: 'DRAFT' },
+      ipAddress
+    );
+    await client.query('COMMIT');
+    return { id: sid, isActive: active };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+// ==================== STUDENT OBLIGATIONS & PAYMENTS ====================
+
+export async function getStudentFeesPg(studentId: string) {
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+  try {
+    const res = await client.query(
+      `
+      SELECT id, student_id, programme_id, session, level, fee_catalog_item_id,
+             fee_name_snapshot, fee_type_snapshot, fee_category_snapshot,
+             allocation_priority_snapshot, amount_due, amount_paid, balance,
+             status, due_date, source, generated_at
+        FROM student_fee_obligations
+       WHERE student_id = $1
+       ORDER BY session DESC, allocation_priority_snapshot ASC, generated_at ASC, id ASC
+      `,
+      [studentId]
+    );
+    return res.rows;
+  } finally {
+    client.release();
+  }
+}
+
+export async function getStudentPaymentHistoryPg(studentId: string) {
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+  try {
+    const payRes = await client.query(
+      `
+      SELECT p.id, p.receipt_number, p.student_id, p.amount, p.method,
+             p.recorded_by, p.recorded_at, p.notes, p.session,
+             p.allocation_category, p.fee_catalog_item_id
+        FROM student_payments p
+       WHERE p.student_id = $1
+       ORDER BY p.recorded_at DESC, p.id DESC
+      `,
+      [studentId]
+    );
+    const allocRes = await client.query(
+      `
+      SELECT a.id, a.payment_id, a.obligation_id, a.fee_catalog_item_id,
+             a.fee_name_snapshot, a.fee_category_snapshot, a.amount_allocated
+        FROM student_payment_allocations a
+        INNER JOIN student_payments p ON p.id = a.payment_id
+       WHERE p.student_id = $1
+       ORDER BY p.recorded_at DESC, a.id ASC
+      `,
+      [studentId]
+    );
+    return { payments: payRes.rows, allocations: allocRes.rows };
+  } finally {
+    client.release();
+  }
+}
+
+function makeReceiptNumber(): string {
+  const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const suffix = crypto.randomBytes(5).toString('hex').toUpperCase();
+  return `EDO-FEE-${day}-${suffix}`;
+}
+
+export async function recordFeePayment(params: {
+  studentId: string;
+  amount: unknown;
+  method: string;
+  recordedBy: string;
+  idempotencyKey: string;
+  notes?: string | null;
+  session?: string | null;
+  ipAddress?: string | null;
+  allocationCategory?: string | null;
+  feeCatalogItemId?: string | null;
+}) {
+  const sid = (params.studentId || '').trim();
+  const recBy = (params.recordedBy || '').trim();
+  const meth = (params.method || '').trim();
+  const idem = (params.idempotencyKey || '').trim();
+  const cleanAmount = validateAmount(params.amount, 'Payment amount');
+
+  if (!sid || !recBy || !meth || !idem) {
+    throw new Error('Student, payment method, recording user and idempotency key are required.');
+  }
+  if (idem.length > 200) {
+    throw new Error('Idempotency key is too long.');
+  }
+  const allocCat = params.allocationCategory ?? null;
+  if (allocCat !== null && allocCat !== 'COMPULSORY' && allocCat !== 'OPTIONAL') {
+    throw new Error('Payment category must be COMPULSORY or OPTIONAL.');
+  }
+  const feeCatId = (params.feeCatalogItemId || '').trim() || null;
+  if (feeCatId && feeCatId.length > 256) {
+    throw new Error('Fee item ID is too long.');
+  }
+  if (allocCat && feeCatId) {
+    throw new Error('Select either a payment category or an individual fee item, not both.');
+  }
+
+  const cleanNotes =
+    typeof params.notes === 'string' && params.notes.trim() ? params.notes.trim() : null;
+  const cleanSession =
+    typeof params.session === 'string' && params.session.trim() ? params.session.trim() : null;
+
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+  try {
+    await client.query('BEGIN');
+    const existingRes = await client.query(
+      `
+      SELECT id, receipt_number, student_id, amount, method, recorded_by,
+             recorded_at, notes, session, allocation_category, fee_catalog_item_id
+        FROM student_payments
+       WHERE idempotency_key = $1
+      `,
+      [idem]
+    );
+    if (existingRes.rows.length > 0) {
+      const existing = existingRes.rows[0];
+      const same =
+        existing.student_id === sid &&
+        money(existing.amount) === cleanAmount &&
+        existing.method === meth &&
+        existing.recorded_by === recBy &&
+        (existing.notes || null) === cleanNotes &&
+        (existing.session || null) === cleanSession &&
+        (existing.allocation_category || null) === allocCat &&
+        (existing.fee_catalog_item_id || null) === feeCatId;
+      if (!same) {
+        throw new Error('This idempotency key has already been used for a different payment request.');
+      }
+      const allocRes = await client.query(
+        `
+        SELECT obligation_id, fee_catalog_item_id, fee_name_snapshot,
+               fee_category_snapshot, amount_allocated
+          FROM student_payment_allocations
+         WHERE payment_id = $1
+         ORDER BY id
+        `,
+        [existing.id]
+      );
+      await client.query('COMMIT');
+      return {
+        id: existing.id,
+        receiptNumber: existing.receipt_number,
+        studentId: existing.student_id,
+        amount: money(existing.amount),
+        method: existing.method,
+        recordedBy: existing.recorded_by,
+        recordedAt: isoOrNull(existing.recorded_at),
+        allocations: allocRes.rows.map((r: any) => ({
+          obligationId: r.obligation_id,
+          feeCatalogItemId: r.fee_catalog_item_id,
+          feeName: r.fee_name_snapshot,
+          category: r.fee_category_snapshot,
+          amountAllocated: money(r.amount_allocated),
+        })),
+      };
+    }
+
+    const obRes = await client.query(
+      `
+      SELECT id, fee_catalog_item_id, fee_name_snapshot, fee_category_snapshot,
+             allocation_priority_snapshot, amount_due, amount_paid, balance, due_date, generated_at
+        FROM student_fee_obligations
+       WHERE student_id = $1 AND balance > 0
+         AND ($2::text IS NULL OR fee_category_snapshot = $2)
+         AND ($3::text IS NULL OR fee_catalog_item_id = $3)
+       ORDER BY CASE fee_category_snapshot WHEN 'COMPULSORY' THEN 0 ELSE 1 END ASC,
+                allocation_priority_snapshot ASC, due_date ASC NULLS LAST,
+                generated_at ASC, id ASC
+       FOR UPDATE
+      `,
+      [sid, allocCat, feeCatId]
+    );
+    const obligations = obRes.rows;
+    const totalOutstanding =
+      Math.round(obligations.reduce((sum: number, r: any) => sum + money(r.balance), 0) * 100) /
+      100;
+    if (cleanAmount > totalOutstanding) {
+      throw new Error(
+        `Payment exceeds the student's outstanding balance of ${totalOutstanding.toFixed(2)}.`
+      );
+    }
+    if (totalOutstanding <= 0) {
+      throw new Error('This student has no outstanding fee obligations.');
+    }
+
+    const paymentId = crypto.randomUUID();
+    const receiptNumber = makeReceiptNumber();
+    const recordedAt = new Date();
+    const payInsert = await client.query(
+      `
+      INSERT INTO student_payments (
+        id, receipt_number, idempotency_key, student_id, amount, method,
+        recorded_by, recorded_at, notes, session, allocation_category, fee_catalog_item_id
+      )
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+      RETURNING id
+      `,
+      [
+        paymentId,
+        receiptNumber,
+        idem,
+        sid,
+        cleanAmount,
+        meth,
+        recBy,
+        recordedAt.toISOString(),
+        cleanNotes,
+        cleanSession,
+        allocCat,
+        feeCatId,
+      ]
+    );
+    if ((payInsert.rowCount ?? payInsert.rows.length) !== 1) {
+      throw new Error('Payment record could not be created.');
+    }
+
+    let remaining = cleanAmount;
+    const allocations: Array<Record<string, any>> = [];
+    for (const ob of obligations) {
+      if (remaining <= 0) break;
+      const balance = money(ob.balance);
+      const allocated = Math.round(Math.min(balance, remaining) * 100) / 100;
+      if (allocated <= 0) continue;
+      const newPaid = Math.round((money(ob.amount_paid) + allocated) * 100) / 100;
+      const newBalance = Math.round((balance - allocated) * 100) / 100;
+      const status = newBalance === 0 ? 'PAID' : newPaid > 0 ? 'PARTIALLY_PAID' : 'UNPAID';
+
+      await client.query(
+        'UPDATE student_fee_obligations SET amount_paid = $1, balance = $2, status = $3 WHERE id = $4',
+        [newPaid, newBalance, status, ob.id]
+      );
+      await client.query(
+        `
+        INSERT INTO student_payment_allocations (
+          id, payment_id, obligation_id, fee_catalog_item_id,
+          fee_name_snapshot, fee_category_snapshot, amount_allocated
+        )
+        VALUES ($1,$2,$3,$4,$5,$6,$7)
+        `,
+        [
+          crypto.randomUUID(),
+          paymentId,
+          ob.id,
+          ob.fee_catalog_item_id,
+          ob.fee_name_snapshot,
+          ob.fee_category_snapshot,
+          allocated,
+        ]
+      );
+      allocations.push({
+        obligationId: ob.id,
+        feeCatalogItemId: ob.fee_catalog_item_id,
+        feeName: ob.fee_name_snapshot,
+        category: ob.fee_category_snapshot,
+        amountAllocated: allocated,
+      });
+      remaining = Math.round((remaining - allocated) * 100) / 100;
+    }
+
+    if (remaining !== 0) {
+      throw new Error('Payment could not be fully allocated across student fee obligations.');
+    }
+
+    await writeFeeAuditLog(
+      client,
+      recBy,
+      'STUDENT_FEE_PAYMENT_RECORDED',
+      'STUDENT_PAYMENT',
+      paymentId,
+      {
+        receiptNumber,
+        studentId: sid,
+        amount: cleanAmount,
+        method: meth,
+        allocationCategory: allocCat,
+        feeCatalogItemId: feeCatId,
+        allocationCount: allocations.length,
+      },
+      params.ipAddress ?? null
+    );
+    await client.query('COMMIT');
+    return {
+      id: paymentId,
+      receiptNumber,
+      studentId: sid,
+      amount: cleanAmount,
+      method: meth,
+      recordedBy: recBy,
+      recordedAt: isoOrNull(recordedAt),
+      allocations,
+    };
+  } catch (err: any) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (err?.code === '23505') {
+      throw new Error(
+        'This payment request may already have been processed. Check its idempotency key before retrying.'
+      );
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function generateStudentFeeObligations(
+  studentId: string,
+  programmeId: string,
+  session: string,
+  level: string,
+  source: string,
+  actorUserId: string,
+  ipAddress: string | null = null
+) {
+  const actor = reqText(actorUserId, 'Actor user ID');
+  const sid = reqText(studentId, 'Student ID');
+  const pid = reqText(programmeId, 'Programme ID');
+  const sess = reqText(session, 'Academic session');
+  const lvl = reqText(level, 'Student level');
+  if (source !== 'ADMISSION' && source !== 'NEW_SESSION') {
+    throw new Error('Invalid obligation generation source.');
+  }
+
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+  try {
+    await client.query('BEGIN');
+    const schedRes = await client.query(
+      `
+      SELECT id FROM program_fee_schedule
+       WHERE programme_id = $1 AND session = $2 AND level = $3
+         AND status = 'PUBLISHED' AND is_active = TRUE
+       FOR SHARE
+      `,
+      [pid, sess, lvl]
+    );
+    if (schedRes.rows.length === 0) {
+      throw new Error(
+        'No active published fee schedule exists for this programme, session and level.'
+      );
+    }
+    const schedId = schedRes.rows[0].id;
+    const feeCond = source === 'ADMISSION' ? '' : "AND item.fee_type_snapshot = 'PER_SESSION'";
+    const cntRes = await client.query(
+      `
+      SELECT COUNT(*)::integer AS candidate_count
+        FROM program_fee_schedule_items AS item
+       WHERE item.schedule_id = $1 ${feeCond}
+      `,
+      [schedId]
+    );
+    const candidateCount = Number(cntRes.rows[0].candidate_count);
+    if (candidateCount < 1) {
+      throw new Error(
+        source === 'ADMISSION'
+          ? 'The published schedule has no fee items.'
+          : 'The published schedule has no per-session fee items for this session.'
+      );
+    }
+
+    const insRes = await client.query(
+      `
+      INSERT INTO student_fee_obligations (
+        id, student_id, programme_id, session, level, fee_catalog_item_id,
+        fee_name_snapshot, fee_category_snapshot, fee_type_snapshot,
+        allocation_priority_snapshot, amount_due, amount_paid, balance,
+        status, due_date, source, generated_at
+      )
+      SELECT gen_random_uuid()::text, $1, $2, $3, $4, item.fee_catalog_item_id,
+             item.fee_name_snapshot, item.fee_category_snapshot, item.fee_type_snapshot,
+             item.allocation_priority, COALESCE(item.amount_override, item.base_amount_snapshot),
+             0, COALESCE(item.amount_override, item.base_amount_snapshot),
+             'UNPAID', NULL, $5, NOW()
+        FROM program_fee_schedule_items AS item
+       WHERE item.schedule_id = $6 ${feeCond}
+       ON CONFLICT DO NOTHING
+       RETURNING id, amount_due
+      `,
+      [sid, pid, sess, lvl, source, schedId]
+    );
+    const inserted = insRes.rows;
+    const obligationIds = inserted.map((r: any) => r.id);
+    const totalAmount =
+      Math.round(inserted.reduce((sum: number, r: any) => sum + Number(r.amount_due), 0) * 100) /
+      100;
+    const generatedCount = inserted.length;
+    const skippedCount = candidateCount - generatedCount;
+
+    if (generatedCount > 0) {
+      await writeFeeAuditLog(
+        client,
+        actor,
+        'STUDENT_FEE_OBLIGATIONS_GENERATED',
+        'STUDENT',
+        sid,
+        {
+          scheduleId: schedId,
+          programmeId: pid,
+          session: sess,
+          level: lvl,
+          source,
+          generatedCount,
+          skippedCount,
+          totalAmount,
+        },
+        ipAddress
+      );
+    }
+    await client.query('COMMIT');
+    return {
+      studentId: sid,
+      scheduleId: schedId,
+      session: sess,
+      source,
+      generatedCount,
+      skippedCount,
+      totalAmount,
+      obligationIds,
+    };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function activateAdmissionFeeObligations(params: {
+  applicationId: string;
+  studentId: string;
+  programmeId: string;
+  session: string;
+  level: string;
+  activatedBy: string;
+  ipAddress?: string | null;
+}) {
+  const appId = reqText(params.applicationId, 'Application ID', 200);
+  const sid = reqText(params.studentId, 'Student ID', 200);
+  const pid = reqText(params.programmeId, 'Programme ID', 200);
+  const sess = reqText(params.session, 'Academic session', 200);
+  const lvl = reqText(params.level, 'Student level', 200);
+  const actor = reqText(params.activatedBy, 'Activating user ID', 200);
+  const ipAddr = (params.ipAddress || '').trim() || null;
+
+  const lockClient = await getPgClient();
+  if (!lockClient) throw new Error('PostgreSQL is not configured.');
+  let lockAcquired = false;
+  try {
+    await lockClient.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [appId]);
+    lockAcquired = true;
+
+    let alreadyCompleted = false;
+    const client = await getPgClient();
+    if (!client) throw new Error('PostgreSQL is not configured.');
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `
+        INSERT INTO admission_fee_activation_ledger (
+          application_id, student_id, programme_id, academic_session, level, status, activated_by
+        )
+        VALUES ($1,$2,$3,$4,$5,'PENDING',$6)
+        ON CONFLICT (application_id) DO NOTHING
+        `,
+        [appId, sid, pid, sess, lvl, actor]
+      );
+      const rowRes = await client.query(
+        `
+        SELECT application_id, student_id, programme_id, academic_session, level, status
+          FROM admission_fee_activation_ledger
+         WHERE application_id = $1 FOR UPDATE
+        `,
+        [appId]
+      );
+      if (rowRes.rows.length === 0) {
+        throw new Error('Admission activation ledger record could not be loaded.');
+      }
+      const row = rowRes.rows[0];
+      if (
+        row.student_id !== sid ||
+        row.programme_id !== pid ||
+        row.academic_session !== sess ||
+        row.level !== lvl
+      ) {
+        throw new Error('Admission activation details do not match the existing ledger record.');
+      }
+      if (row.status === 'COMPLETED') {
+        alreadyCompleted = true;
+      } else {
+        await client.query(
+          `
+          UPDATE admission_fee_activation_ledger
+             SET status = 'PENDING', attempts = attempts + 1, last_error = NULL, updated_at = NOW()
+           WHERE application_id = $1
+          `,
+          [appId]
+        );
+        await writeFeeAuditLog(
+          client,
+          actor,
+          'ADMISSION_FEE_ACTIVATION_STARTED',
+          'ADMISSION_FEE_ACTIVATION',
+          appId,
+          { studentId: sid, programmeId: pid, session: sess, level: lvl },
+          ipAddr
+        );
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+
+    if (alreadyCompleted) {
+      return {
+        applicationId: appId,
+        studentId: sid,
+        status: 'COMPLETED',
+        alreadyCompleted: true,
+        obligations: null,
+      };
+    }
+
+    let obligations: any;
+    try {
+      obligations = await generateStudentFeeObligations(
+        sid,
+        pid,
+        sess,
+        lvl,
+        'ADMISSION',
+        actor,
+        ipAddr
+      );
+    } catch {
+      const fClient = await getPgClient();
+      if (fClient) {
+        try {
+          await fClient.query('BEGIN');
+          await fClient.query(
+            `
+            UPDATE admission_fee_activation_ledger
+               SET status = 'FAILED', last_error = $1, completed_at = NULL, updated_at = NOW()
+             WHERE application_id = $2
+            `,
+            ['FEE_OBLIGATION_GENERATION_FAILED', appId]
+          );
+          await writeFeeAuditLog(
+            fClient,
+            actor,
+            'ADMISSION_FEE_ACTIVATION_FAILED',
+            'ADMISSION_FEE_ACTIVATION',
+            appId,
+            { studentId: sid, errorCode: 'FEE_OBLIGATION_GENERATION_FAILED' },
+            ipAddr
+          );
+          await fClient.query('COMMIT');
+        } catch {
+          await fClient.query('ROLLBACK').catch(() => {});
+        } finally {
+          fClient.release();
+        }
+      }
+      throw new Error(
+        'Fee obligation generation failed. The admission activation is recorded for retry.'
+      );
+    }
+
+    const cClient = await getPgClient();
+    if (cClient) {
+      try {
+        await cClient.query('BEGIN');
+        const upd = await cClient.query(
+          `
+          UPDATE admission_fee_activation_ledger
+             SET status = 'COMPLETED', last_error = NULL, completed_at = NOW(), updated_at = NOW()
+           WHERE application_id = $1 AND status = 'PENDING'
+          `,
+          [appId]
+        );
+        if ((upd.rowCount ?? 0) !== 1) {
+          throw new Error('Admission activation could not be marked as completed.');
+        }
+        await writeFeeAuditLog(
+          cClient,
+          actor,
+          'ADMISSION_FEE_ACTIVATION_COMPLETED',
+          'ADMISSION_FEE_ACTIVATION',
+          appId,
+          {
+            studentId: sid,
+            programmeId: pid,
+            session: sess,
+            level: lvl,
+            generatedCount: obligations.generatedCount,
+            skippedCount: obligations.skippedCount,
+            totalAmount: obligations.totalAmount,
+          },
+          ipAddr
+        );
+        await cClient.query('COMMIT');
+      } catch (err) {
+        await cClient.query('ROLLBACK').catch(() => {});
+        throw err;
+      } finally {
+        cClient.release();
+      }
+    }
+
+    return {
+      applicationId: appId,
+      studentId: sid,
+      status: 'COMPLETED',
+      alreadyCompleted: false,
+      obligations,
+    };
+  } finally {
+    if (lockAcquired) {
+      await lockClient
+        .query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [appId])
+        .catch(() => {});
+    }
+    lockClient.release();
+  }
+}
+
+export async function listRetryableAdmissionFeeActivations(limit = 50) {
+  const safeLimit = Math.min(Math.max(Number.isFinite(limit) ? Math.trunc(limit) : 50, 1), 200);
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+  try {
+    const res = await client.query(
+      `
+      SELECT application_id AS "applicationId", student_id AS "studentId",
+             programme_id AS "programmeId", academic_session AS "academicSession",
+             level, status, attempts, last_error AS "lastError", activated_at AS "activatedAt"
+        FROM admission_fee_activation_ledger
+       WHERE status IN ('PENDING', 'FAILED')
+       ORDER BY created_at ASC
+       LIMIT $1
+      `,
+      [safeLimit]
+    );
+    return res.rows.map((r: any) => ({
+      ...r,
+      attempts: Number(r.attempts),
+      activatedAt: isoOrNull(r.activatedAt),
+    }));
+  } finally {
+    client.release();
+  }
+}

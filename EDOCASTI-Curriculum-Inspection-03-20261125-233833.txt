@@ -1,0 +1,1255 @@
+
+============================================================
+PROGRESSION API
+============================================================
+
+import { Router, Response } from 'express';
+import { db } from './db';
+import { AuthenticatedRequest, authenticateToken, requireRoles } from './authMiddleware';
+import { neonPool } from './neon';
+import { academicCurriculumMappingApiRouter } from './academicCurriculumMappingApiRouter';
+import { assignStudentCurriculum, getStudentCurriculumAssignment } from './academicCurriculumMappingService';
+import { listStudentCurriculumExceptions, reviewStudentCurriculumException, submitStudentCurriculumException } from './academicCurriculumExceptionService';
+import { initializeStudentProgression, advanceStudentProgression, approveExtensionYearThreeManagementPass } from './academicProgressionDecisionService';
+import { evaluateCourseResults } from './academicResultEvaluation';
+import { listAuthoritativePublishedAcademicResults } from './academicResultNeonService';
+import { canApproveExtensionYearThreeManagementPass, canReadStudentAcademicRecord, canSubmitOwnStudentException } from './academicProgressionAuthorization';
+
+type RequiredCourseRow = {
+  student_id: string;
+  programme_id: string;
+  course_id: string;
+  course_code_snapshot: string;
+  course_title_snapshot: string;
+  course_level_snapshot: string;
+  semester_snapshot: string;
+  credit_units_snapshot: number;
+};
+
+type CourseStatus = 'PASSED' | 'FAILED' | 'MISSING_RESULT' | 'UNPUBLISHED_RESULT';
+
+const PASS_MARK = 40;
+
+// Progression must never use the legacy JSON result store as an authority.
+// Keep this hard-disabled until published attempts, invalidations and source
+// freshness are implemented and verified in Neon with integration coverage.
+const AUTHORITATIVE_RESULT_SOURCE_READY = false;
+
+function requireAuthoritativeResultSource(res: Response): boolean {
+  if (AUTHORITATIVE_RESULT_SOURCE_READY) return true;
+  res.status(503).json({
+    success: false,
+    code: 'AUTHORITATIVE_RESULT_SOURCE_UNAVAILABLE',
+    message: 'Academic eligibility and progression are temporarily unavailable until published results and their freshness are verified from the authoritative Neon result source.',
+  });
+  return false;
+}
+
+export const academicProgressionApiRouter = Router();
+academicProgressionApiRouter.use('/curriculum', academicCurriculumMappingApiRouter);
+
+/**
+ * Read-only ND eligibility preview based on the student's assigned
+ * curriculum snapshots and freshness-verified published results in Neon.
+ *
+ * This endpoint deliberately performs no writes and does not advance
+ * progression state. Migration 006 must be installed before it is used.
+ */
+academicProgressionApiRouter.get(
+  '/students/:studentId/snapshot-eligibility',
+  authenticateToken,
+  requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'REGISTRAR', 'RECTOR'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const studentId = String(req.params.studentId || '').trim();
+
+    if (!studentId || studentId.length > 200) {
+      return res.status(400).json({
+        success: false,
+        message: 'A valid student ID is required.',
+      });
+    }
+
+    if (!requireAuthoritativeResultSource(res)) return;
+    const state = db.getState();
+    const student = state.students.find((item) => item.id === studentId);
+
+    if (!student) {
+      return res.status(404).json({
+        success: false,
+        message: 'Student record not found.',
+      });
+    }
+
+    const programme = state.programmes.find(
+      (item) => item.id === student.programmeId
+    );
+
+    if (programme?.qualification !== 'ND') {
+      return res.status(422).json({
+        success: false,
+        message: 'Snapshot eligibility is currently defined for National Diploma students only.',
+      });
+    }
+
+    try {
+      const requiredResult = await neonPool.query<RequiredCourseRow>(
+        `SELECT
+           student_id,
+           programme_id,
+           course_id,
+           course_code_snapshot,
+           course_title_snapshot,
+           course_level_snapshot,
+           semester_snapshot,
+           credit_units_snapshot
+         FROM student_academic_required_courses
+         WHERE student_id = $1
+           AND is_required = TRUE
+         ORDER BY course_level_snapshot, semester_snapshot, course_code_snapshot`,
+        [studentId]
+      );
+
+      const requiredCourses = requiredResult.rows;
+
+      if (requiredCourses.length === 0) {
+        return res.json({
+          success: true,
+          eligibility: {
+            studentId,
+            programmeId: student.programmeId,
+            eligible: false,
+            eligibilityBasis: 'STUDENT_CURRICULUM_SNAPSHOT',
+            configurationValid: false,
+            passMark: PASS_MARK,
+            requiredCourseCount: 0,
+            passedCourseCount: 0,
+            outstandingCourseCount: 0,
+            missingResultCount: 0,
+            unpublishedResultCount: 0,
+            failedCourseCount: 0,
+            courses: [],
+            warnings: [
+              'No effective required-course snapshots are assigned to this student. Graduation eligibility cannot be confirmed.',
+            ],
+          },
+        });
+      }
+
+      if (requiredCourses.some((course) => course.programme_id !== student.programmeId)) {
+        return res.status(409).json({
+          success: false,
+          message: 'The student curriculum snapshot does not match the student programme. Registry review is required.',
+        });
+      }
+
+      const authoritative = await listAuthoritativePublishedAcademicResults({ studentId });
+      const courses = requiredCourses.map((course) => {
+        const courseResults = authoritative.results
+          .filter((result: any) => result.course_id === course.course_id)
+          .map((result: any) => ({
+            status: 'PUBLISHED' as const,
+            totalScore: result.total_score,
+            grade: result.grade,
+            session: result.academic_session,
+            semester: result.semester,
+          }));
+        const evaluation = evaluateCourseResults(courseResults, PASS_MARK);
+
+        return {
+          courseId: course.course_id,
+          code: course.course_code_snapshot,
+          title: course.course_title_snapshot,
+          level: course.course_level_snapshot,
+          semester: course.semester_snapshot,
+          creditUnits: Number(course.credit_units_snapshot),
+          status: evaluation.status,
+          ...(evaluation.publishedScore === undefined ? {} : { publishedScore: evaluation.publishedScore }),
+          ...(evaluation.publishedGrade === undefined ? {} : { publishedGrade: evaluation.publishedGrade }),
+        };
+      });
+
+      const passedCourseCount = courses.filter(
+        (course) => course.status === 'PASSED'
+      ).length;
+      const failedCourseCount = courses.filter(
+        (course) => course.status === 'FAILED'
+      ).length;
+      const missingResultCount = courses.filter(
+        (course) => course.status === 'MISSING_RESULT'
+      ).length;
+      const unpublishedResultCount = courses.filter(
+        (course) => course.status === 'UNPUBLISHED_RESULT'
+      ).length;
+      const outstandingCourseCount = courses.length - passedCourseCount;
+
+      const warnings: string[] = [];
+      if (outstandingCourseCount > 0) {
+        warnings.push(
+          'One or more required courses remain outstanding, have no result, or have no published result.'
+        );
+      }
+      warnings.push(
+        'This is a read-only course-requirement evaluation. It does not change the student progression record or constitute final institutional clearance.'
+      );
+
+      return res.json({
+        success: true,
+        eligibility: {
+          studentId,
+          programmeId: student.programmeId,
+          eligible: outstandingCourseCount === 0,
+          eligibilityBasis: 'STUDENT_CURRICULUM_SNAPSHOT',
+          configurationValid: true,
+          passMark: PASS_MARK,
+          requiredCourseCount: courses.length,
+          passedCourseCount,
+          outstandingCourseCount,
+          missingResultCount,
+          unpublishedResultCount,
+          failedCourseCount,
+          courses,
+          warnings,
+        },
+      });
+    } catch {
+      // Keep schema/connection details out of the public API response.
+      return res.status(503).json({
+        success: false,
+        message: 'Academic curriculum snapshot data is unavailable. Confirm that migration 006 has been reviewed and installed.',
+      });
+    }
+  }
+);
+
+
+
+/**
+ * Assigns the current approved ND curriculum to a student and creates
+ * immutable required-course snapshots plus an assignment-ledger entry.
+ * The service performs all database writes in one transaction.
+ */
+academicProgressionApiRouter.post(
+  '/students/:studentId/curriculum-assignment',
+  authenticateToken,
+  requireRoles('INSTITUTION_ADMIN', 'REGISTRAR'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const studentId = String(req.params.studentId || '').trim();
+    if (!studentId || studentId.length > 200) {
+      return res.status(400).json({ success: false, message: 'A valid student ID is required.' });
+    }
+
+    const state = db.getState();
+    const student = state.students.find((item) => item.id === studentId);
+    if (!student) return res.status(404).json({ success: false, message: 'Student record not found.' });
+
+    const programme = state.programmes.find((item) => item.id === student.programmeId);
+    if (programme?.qualification !== 'ND') {
+      return res.status(422).json({ success: false, message: 'Automated curriculum assignment currently supports National Diploma students only.' });
+    }
+    if (!student.sessionAdmitted || !student.programmeId) {
+      return res.status(422).json({ success: false, message: 'The student programme and admission cohort must be complete before curriculum assignment.' });
+    }
+
+    try {
+      const result = await assignStudentCurriculum({
+        studentId: student.id,
+        programmeId: student.programmeId,
+        cohortSession: student.sessionAdmitted,
+        assignedBy: req.user!.id,
+      });
+      db.logAudit({
+        userId: req.user!.id,
+        userEmail: req.user!.email,
+        action: result.status === 'REVIEW_REQUIRED' ? 'STUDENT_CURRICULUM_ASSIGNMENT_REVIEW_REQUIRED' : 'STUDENT_CURRICULUM_ASSIGNED',
+        resource: 'STUDENT_ACADEMIC_CURRICULUM',
+        details: {
+          studentId: student.id,
+          programmeId: student.programmeId,
+          cohortSession: student.sessionAdmitted,
+          assignmentId: 'assignmentId' in result ? result.assignmentId : undefined,
+          mappingId: 'mappingId' in result ? result.mappingId : undefined,
+          status: result.status,
+        },
+        ipAddress: req.ip,
+      });
+      return res.status(result.status === 'REVIEW_REQUIRED' ? 202 : 200).json({
+        success: true,
+        assignment: result,
+      });
+    } catch (error) {
+      if (error instanceof Error && /already has a curriculum assignment|existing student assignment|no compulsory course snapshots/i.test(error.message)) {
+        return res.status(409).json({ success: false, message: error.message });
+      }
+      return res.status(503).json({
+        success: false,
+        message: 'Curriculum assignment could not be completed. No partial assignment was committed; verify the temporary database and review the assignment constraints.',
+      });
+    }
+  }
+);
+
+/**
+ * Returns the student's assignment, immutable course snapshots and ledger
+ * status. Programme/school/department scope is enforced before querying Neon.
+ */
+academicProgressionApiRouter.get(
+  '/students/:studentId/curriculum-assignment',
+  authenticateToken,
+  requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'REGISTRAR', 'RECTOR', 'DEAN', 'HOD', 'EXAM_OFFICER', 'STUDENT'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const studentId = String(req.params.studentId || '').trim();
+    if (!studentId || studentId.length > 200) {
+      return res.status(400).json({ success: false, message: 'A valid student ID is required.' });
+    }
+    const student = db.getState().students.find((item) => item.id === studentId);
+    if (!student) return res.status(404).json({ success: false, message: 'Student record not found.' });
+    if (!canReadStudentAcademicRecord(req.user!, student)) {
+      return res.status(403).json({ success: false, message: 'You do not have access to this student academic record.' });
+    }
+
+    try {
+      const result = await getStudentCurriculumAssignment(studentId);
+      if (req.user!.role === 'STUDENT') {
+        return res.json({ success: true, assignment: result.assignment, courses: result.courses ?? [] });
+      }
+      return res.json({ success: true, ...result });
+    } catch {
+      return res.status(503).json({
+        success: false,
+        message: 'Student curriculum assignment data is unavailable. Confirm that migration 006 is installed in the target environment.',
+      });
+    }
+  }
+);
+
+
+/**
+ * Student-specific compulsory-course exception requests.
+ * Submission is limited to the student concerned or Registry administrators.
+ */
+academicProgressionApiRouter.get(
+  '/students/:studentId/curriculum-exceptions',
+  authenticateToken,
+  requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'REGISTRAR', 'RECTOR', 'DEAN', 'HOD', 'EXAM_OFFICER', 'STUDENT'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const studentId = String(req.params.studentId || '').trim();
+    const student = db.getState().students.find((item) => item.id === studentId);
+    if (!student) return res.status(404).json({ success: false, message: 'Student record not found.' });
+    if (!canReadStudentAcademicRecord(req.user!, student)) {
+      return res.status(403).json({ success: false, message: 'You do not have access to this student academic record.' });
+    }
+    try {
+      const exceptions = await listStudentCurriculumExceptions(studentId);
+      return res.json({ success: true, exceptions });
+    } catch {
+      return res.status(503).json({ success: false, message: 'Curriculum exception data is unavailable. Confirm that migration 006 is installed.' });
+    }
+  }
+);
+
+academicProgressionApiRouter.post(
+  '/students/:studentId/curriculum-exceptions',
+  authenticateToken,
+  requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'REGISTRAR', 'STUDENT'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const studentId = String(req.params.studentId || '').trim();
+    const student = db.getState().students.find((item) => item.id === studentId);
+    if (!student) return res.status(404).json({ success: false, message: 'Student record not found.' });
+    if (!canSubmitOwnStudentException(req.user, student)) {
+      return res.status(403).json({ success: false, message: 'Students may submit exceptions only for their own academic record.' });
+    }
+    const programme = db.getState().programmes.find((item) => item.id === student.programmeId);
+    if (programme?.qualification !== 'ND') {
+      return res.status(422).json({ success: false, message: 'Curriculum exceptions currently support National Diploma students only.' });
+    }
+
+    const action = req.body?.action;
+    const courseId = typeof req.body?.courseId === 'string' ? req.body.courseId.trim() : '';
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+    if (!['ADD_COURSE', 'EXCLUDE_COURSE'].includes(action) || !courseId || !reason) {
+      return res.status(400).json({ success: false, message: 'Action, course ID and reason are required.' });
+    }
+    const course = db.getState().courses.find((item) => item.id === courseId);
+    if (!course) return res.status(404).json({ success: false, message: 'Course was not found in the institutional catalogue.' });
+    if (!course.isCompulsory || !['ND I', 'ND II'].includes(course.level)) {
+      return res.status(422).json({ success: false, message: 'Only compulsory ND I or ND II courses can be used for a curriculum exception.' });
+    }
+    if (course.programmeId && course.programmeId !== student.programmeId) {
+      return res.status(422).json({ success: false, message: 'The selected course belongs to a different programme.' });
+    }
+    if (!course.programmeId && course.departmentId !== student.departmentId) {
+      return res.status(422).json({ success: false, message: 'The selected course is not assigned to the student programme or department.' });
+    }
+
+    try {
+      const result = await submitStudentCurriculumException({
+        studentId,
+        courseId: course.id,
+        action,
+        courseCode: course.code,
+        courseTitle: course.title,
+        level: course.level,
+        semester: course.semester,
+        creditUnits: course.creditUnits,
+        submittedBy: req.user!.id,
+        reason,
+      });
+      db.logAudit({
+        userId: req.user!.id,
+        userEmail: req.user!.email,
+        action: 'STUDENT_CURRICULUM_EXCEPTION_SUBMITTED',
+        resource: 'STUDENT_ACADEMIC_CURRICULUM',
+        details: { studentId, exceptionId: result.id, action, courseId },
+        ipAddress: req.ip,
+      });
+      return res.status(201).json({ success: true, exception: result });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Curriculum exception could not be submitted.';
+      const conflict = /already|must have|not currently|not already|no longer current/i.test(message);
+      return res.status(conflict ? 409 : 400).json({ success: false, message });
+    }
+  }
+);
+
+/**
+ * Registry makes an independent decision. The service applies approved
+ * additions/exclusions to the student's effective requirement snapshots.
+ */
+academicProgressionApiRouter.post(
+  '/curriculum-exceptions/:exceptionId/review',
+  authenticateToken,
+  requireRoles('REGISTRAR', 'SUPER_ADMIN'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const decision = req.body?.decision;
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : undefined;
+    if (!['APPROVE', 'REJECT'].includes(decision)) {
+      return res.status(400).json({ success: false, message: 'Decision must be APPROVE or REJECT.' });
+    }
+    if (decision === 'REJECT' && !reason) {
+      return res.status(400).json({ success: false, message: 'A reason is required when rejecting an exception.' });
+    }
+    try {
+      const result = await reviewStudentCurriculumException(
+        req.params.exceptionId,
+        req.user!.id,
+        decision,
+        reason
+      );
+      db.logAudit({
+        userId: req.user!.id,
+        userEmail: req.user!.email,
+        action: decision === 'APPROVE' ? 'STUDENT_CURRICULUM_EXCEPTION_APPROVED' : 'STUDENT_CURRICULUM_EXCEPTION_REJECTED',
+        resource: 'STUDENT_ACADEMIC_CURRICULUM',
+        details: { exceptionId: result.exceptionId, studentId: result.studentId, decision, action: result.action, reason: decision === 'REJECT' ? reason : undefined },
+        ipAddress: req.ip,
+      });
+      return res.json({ success: true, result });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Curriculum exception review could not be completed.';
+      const notFound = /not found/i.test(message);
+      const conflict = /only a |cannot |no longer current|could not be excluded/i.test(message);
+      return res.status(notFound ? 404 : conflict ? 409 : 400).json({ success: false, message });
+    }
+  }
+);
+
+
+/**
+ * Initializes an ND I progression record after a current curriculum assignment
+ * exists. The service writes the initial state and immutable history atomically.
+ */
+academicProgressionApiRouter.post(
+  '/students/:studentId/progression/initialize',
+  authenticateToken,
+  requireRoles('INSTITUTION_ADMIN', 'REGISTRAR'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const studentId = String(req.params.studentId || '').trim();
+    const academicSession = typeof req.body?.academicSession === 'string' ? req.body.academicSession.trim() : '';
+    if (!studentId || !academicSession) {
+      return res.status(400).json({ success: false, message: 'Student ID and academic session are required.' });
+    }
+    const student = db.getState().students.find((item) => item.id === studentId);
+    if (!student) return res.status(404).json({ success: false, message: 'Student record not found.' });
+    const programme = db.getState().programmes.find((item) => item.id === student.programmeId);
+    if (programme?.qualification !== 'ND') {
+      return res.status(422).json({ success: false, message: 'Progression currently supports National Diploma students only.' });
+    }
+    try {
+      const result = await initializeStudentProgression({
+        studentId, programmeId: student.programmeId, academicSession,
+        decidedBy: req.user!.id,
+      });
+      db.logAudit({
+        userId: req.user!.id, userEmail: req.user!.email,
+        action: result.created ? 'STUDENT_PROGRESSION_INITIALIZED' : 'STUDENT_PROGRESSION_ALREADY_INITIALIZED',
+        resource: 'STUDENT_ACADEMIC_PROGRESSION',
+        details: { studentId, academicSession, created: result.created },
+        ipAddress: req.ip,
+      });
+      return res.status(result.created ? 201 : 200).json({ success: true, ...result });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Progression could not be initialized.';
+      return res.status(/required|assignment|programme|snapshots/i.test(message) ? 409 : 503)
+        .json({ success: false, message });
+    }
+  }
+);
+
+/**
+ * Records one progression decision per academic session. Published results
+ * are read from the existing results store; course requirements come only
+ * from the immutable student snapshots in Neon.
+ */
+academicProgressionApiRouter.post(
+  '/students/:studentId/progression/advance',
+  authenticateToken,
+  requireRoles('INSTITUTION_ADMIN', 'REGISTRAR', 'RECTOR'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const studentId = String(req.params.studentId || '').trim();
+    const academicSession = typeof req.body?.academicSession === 'string' ? req.body.academicSession.trim() : '';
+    if (!studentId || !academicSession) {
+      return res.status(400).json({ success: false, message: 'Student ID and academic session are required.' });
+    }
+    if (!requireAuthoritativeResultSource(res)) return;
+    const student = db.getState().students.find((item) => item.id === studentId);
+    if (!student) return res.status(404).json({ success: false, message: 'Student record not found.' });
+    const studentProgramme = db.getState().programmes.find((item) => item.id === student.programmeId);
+    if (studentProgramme?.qualification !== 'ND') {
+      return res.status(422).json({ success: false, message: 'Progression currently supports National Diploma students only.' });
+    }
+    try {
+      const snapshotResult = await neonPool.query<{ course_id: string }>(
+        `SELECT course_id
+           FROM student_academic_required_courses
+          WHERE student_id = $1 AND is_required = TRUE`,
+        [studentId]
+      );
+      if (!snapshotResult.rows.length) {
+        return res.status(409).json({ success: false, message: 'No effective required-course snapshots exist for this student.' });
+      }
+      const authoritative = await listAuthoritativePublishedAcademicResults({ studentId });
+      const passedCourseIds: string[] = [];
+      const missingResultCourseIds: string[] = [];
+      for (const row of snapshotResult.rows) {
+        const courseResults = authoritative.results
+          .filter((item: any) => item.course_id === row.course_id)
+          .map((item: any) => ({
+            status: 'PUBLISHED' as const,
+            totalScore: item.total_score,
+            grade: item.grade,
+            session: item.academic_session,
+            semester: item.semester,
+          }));
+        const evaluation = evaluateCourseResults(courseResults, PASS_MARK);
+        if (evaluation.status === 'PASSED') passedCourseIds.push(row.course_id);
+        if (evaluation.status === 'MISSING_RESULT' || evaluation.status === 'UNPUBLISHED_RESULT') {
+          missingResultCourseIds.push(row.course_id);
+        }
+      }
+      const result = await advanceStudentProgression({
+        studentId, academicSession, passedCourseIds, missingResultCourseIds,
+        decidedBy: req.user!.id,
+      });
+      db.logAudit({
+        userId: req.user!.id, userEmail: req.user!.email,
+        action: 'STUDENT_PROGRESSION_DECISION_RECORDED',
+        resource: 'STUDENT_ACADEMIC_PROGRESSION',
+        details: { studentId, academicSession, fromStage: result.fromStage, toStage: result.toStage,
+          outstandingCourseCount: result.outstandingCourseIds.length, historyId: result.historyId },
+        ipAddress: req.ip,
+      });
+      return res.json({ success: true, progression: result });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Progression decision could not be recorded.';
+      const conflict = /not initialized|already|withdrawn|snapshot|programme|course does not|session/i.test(message);
+      return res.status(conflict ? 409 : 503).json({ success: false, message });
+    }
+  }
+);
+
+/**
+ * The Rector may approve an Extension Year 3 management pass. SUPER_ADMIN
+ * may also perform the action on the Rector's behalf; the authenticated
+ * actor's own ID is recorded as the approver in immutable history.
+ */
+academicProgressionApiRouter.post(
+  '/students/:studentId/progression/management-pass',
+  authenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    const actor = req.user;
+    if (!actor || !canApproveExtensionYearThreeManagementPass(actor)) {
+      return res.status(403).json({ success: false, message: 'Only the Rector or SUPER_ADMIN may approve an Extension Year 3 management pass.' });
+    }
+    const studentId = String(req.params.studentId || '').trim();
+    const academicSession = typeof req.body?.academicSession === 'string' ? req.body.academicSession.trim() : '';
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+    if (!studentId || !academicSession || !reason) {
+      return res.status(400).json({ success: false, message: 'Student ID, academic session and approval reason are required.' });
+    }
+    if (!requireAuthoritativeResultSource(res)) return;
+    const student = db.getState().students.find((item) => item.id === studentId);
+    if (!student) return res.status(404).json({ success: false, message: 'Student record not found.' });
+    const studentProgramme = db.getState().programmes.find((item) => item.id === student.programmeId);
+    if (studentProgramme?.qualification !== 'ND') {
+      return res.status(422).json({ success: false, message: 'Management pass currently supports National Diploma students only.' });
+    }
+    try {
+      const requiredResult = await neonPool.query<{ course_id: string }>(
+        `SELECT course_id FROM student_academic_required_courses
+          WHERE student_id = $1 AND is_required = TRUE`,
+        [studentId]
+      );
+      if (!requiredResult.rows.length) {
+        return res.status(409).json({ success: false, message: 'No effective required-course snapshots exist for this student.' });
+      }
+      const authoritative = await listAuthoritativePublishedAcademicResults({ studentId });
+      const outstandingCourseIds: string[] = [];
+      const missingResultCourseIds: string[] = [];
+      for (const row of requiredResult.rows) {
+        const courseResults = authoritative.results
+          .filter((item: any) => item.course_id === row.course_id)
+          .map((item: any) => ({
+            status: 'PUBLISHED' as const,
+            totalScore: item.total_score,
+            grade: item.grade,
+            session: item.academic_session,
+            semester: item.semester,
+          }));
+        const evaluation = evaluateCourseResults(courseResults, PASS_MARK);
+        if (evaluation.status !== 'PASSED') {
+          outstandingCourseIds.push(row.course_id);
+          if (evaluation.status === 'MISSING_RESULT' || evaluation.status === 'UNPUBLISHED_RESULT') {
+            missingResultCourseIds.push(row.course_id);
+          }
+        }
+      }
+      if (!outstandingCourseIds.length) {
+        return res.status(409).json({ success: false, message: 'All effective required courses have published passing results; use normal academic clearance instead.' });
+      }
+      const result = await approveExtensionYearThreeManagementPass({
+        studentId, academicSession, approverUserId: actor.id, reason,
+        outstandingCourseIds, missingResultCourseIds,
+      });
+      db.logAudit({
+        userId: actor.id, userEmail: actor.email,
+        action: 'STUDENT_EXTENSION_YEAR_THREE_MANAGEMENT_PASS_APPROVED',
+        resource: 'STUDENT_ACADEMIC_PROGRESSION',
+        details: { studentId, academicSession, historyId: result.historyId, reason, actorRole: actor.role, actingOnBehalfOf: actor.role === 'SUPER_ADMIN' ? 'RECTOR' : undefined },
+        ipAddress: req.ip,
+      });
+      return res.json({ success: true, progression: result });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Management pass could not be approved.';
+      return res.status(/not found|programme|only to students|only be available|Extension Year 3|outstanding course/i.test(message) ? 409 : 503)
+        .json({ success: false, message });
+    }
+  }
+);
+
+============================================================
+CURRICULUM EXCEPTIONS
+============================================================
+
+import { randomUUID } from 'node:crypto';
+import type { PoolClient } from 'pg';
+import { neonPool } from './neon';
+
+export type StudentCurriculumExceptionAction = 'ADD_COURSE' | 'EXCLUDE_COURSE';
+export type StudentCurriculumExceptionDecision = 'APPROVE' | 'REJECT';
+
+export interface SubmitStudentCurriculumExceptionInput {
+  studentId: string;
+  courseId: string;
+  action: StudentCurriculumExceptionAction;
+  courseCode: string;
+  courseTitle: string;
+  level: string;
+  semester: string;
+  creditUnits: number;
+  submittedBy: string;
+  reason: string;
+}
+
+async function inTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await neonPool.connect();
+  let open = false;
+  let destroy = false;
+  try {
+    await client.query('BEGIN');
+    open = true;
+    const result = await work(client);
+    await client.query('COMMIT');
+    open = false;
+    return result;
+  } catch (error) {
+    if (open) {
+      try { await client.query('ROLLBACK'); } catch { destroy = true; }
+    }
+    throw error;
+  } finally {
+    client.release(destroy);
+  }
+}
+
+function required(value: unknown, label: string, max = 500): string {
+  if (typeof value !== 'string') throw new Error(`${label} is required.`);
+  const normalized = value.trim();
+  if (!normalized || normalized.length > max) throw new Error(`${label} is invalid.`);
+  return normalized;
+}
+
+function id(prefix: string): string {
+  return `${prefix}-${randomUUID()}`;
+}
+
+export async function submitStudentCurriculumException(input: SubmitStudentCurriculumExceptionInput) {
+  const studentId = required(input.studentId, 'Student ID', 200);
+  const courseId = required(input.courseId, 'Course ID', 200);
+  const submittedBy = required(input.submittedBy, 'Submitter ID', 200);
+  const reason = required(input.reason, 'Exception reason');
+  const courseCode = required(input.courseCode, 'Course code', 80);
+  const courseTitle = required(input.courseTitle, 'Course title', 250);
+  const level = required(input.level, 'Course level', 20);
+  const semester = required(input.semester, 'Semester', 30);
+  if (!['ADD_COURSE', 'EXCLUDE_COURSE'].includes(input.action)) throw new Error('Exception action must be ADD_COURSE or EXCLUDE_COURSE.');
+  if (!['ND I', 'ND II'].includes(level)) throw new Error('Only ND I and ND II courses can be used for curriculum exceptions.');
+  if (!['First Semester', 'Second Semester'].includes(semester)) throw new Error('Course semester is invalid.');
+  if (!Number.isInteger(input.creditUnits) || input.creditUnits <= 0) throw new Error('Course credit units are invalid.');
+
+  return inTransaction(async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`student-curriculum-exception:${studentId}`]);
+    const assignment = await client.query(
+      `SELECT a.mapping_id, a.programme_id, a.cohort_session
+         FROM student_academic_curriculum_assignments a
+         JOIN academic_curriculum_mappings m ON m.id = a.mapping_id
+        WHERE a.student_id = $1 AND a.is_current = TRUE
+          AND m.status = 'APPROVED' AND m.is_current = TRUE
+        FOR UPDATE OF a`,
+      [studentId]
+    );
+    if (!assignment.rows[0]) throw new Error('The student must have a current approved curriculum assignment before submitting an exception.');
+    const current = assignment.rows[0];
+
+    const mappedCourse = await client.query(
+      `SELECT id, course_code_snapshot, course_title_snapshot,
+              course_level_snapshot, semester_snapshot, credit_units_snapshot
+         FROM academic_curriculum_mapping_courses
+        WHERE mapping_id = $1 AND course_id = $2`,
+      [current.mapping_id, courseId]
+    );
+    if (input.action === 'EXCLUDE_COURSE') {
+      const mapped = mappedCourse.rows[0];
+      if (!mapped) throw new Error('EXCLUDE_COURSE must reference a compulsory course in the student current curriculum mapping.');
+      if (
+        mapped.course_code_snapshot !== courseCode ||
+        mapped.course_title_snapshot !== courseTitle ||
+        mapped.course_level_snapshot !== level ||
+        mapped.semester_snapshot !== semester ||
+        Number(mapped.credit_units_snapshot) !== input.creditUnits
+      ) throw new Error('Course details do not match the assigned curriculum snapshot.');
+      const requiredCourse = await client.query(
+        `SELECT id, is_required FROM student_academic_required_courses
+          WHERE student_id = $1 AND course_id = $2 FOR UPDATE`,
+        [studentId, courseId]
+      );
+      if (!requiredCourse.rows[0] || !requiredCourse.rows[0].is_required) throw new Error('The mapped course is not currently an effective requirement for this student.');
+    } else {
+      if (mappedCourse.rows[0]) throw new Error('ADD_COURSE must be a course not already included in the assigned curriculum.');
+      const duplicate = await client.query(
+        'SELECT 1 FROM student_academic_required_courses WHERE student_id = $1 AND course_id = $2',
+        [studentId, courseId]
+      );
+      if (duplicate.rowCount) throw new Error('This course already exists in the student requirement snapshot.');
+    }
+
+    const exceptionId = id('student-curriculum-exception');
+    await client.query(
+      `INSERT INTO academic_student_curriculum_exceptions
+        (id, student_id, mapping_id, action, course_id, course_code_snapshot,
+         course_title_snapshot, course_level_snapshot, semester_snapshot,
+         credit_units_snapshot, is_compulsory_snapshot, reason, status, submitted_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,TRUE,$11,'SUBMITTED',$12)`,
+      [exceptionId, studentId, current.mapping_id, input.action, courseId,
+       courseCode, courseTitle, level, semester, input.creditUnits, reason, submittedBy]
+    );
+    await client.query(
+      `INSERT INTO academic_student_curriculum_exception_reviews
+        (id, exception_id, action, actor_user_id, reason)
+       VALUES ($1,$2,'SUBMITTED',$3,$4)`,
+      [id('exception-review'), exceptionId, submittedBy, reason]
+    );
+    return { id: exceptionId, studentId, mappingId: String(current.mapping_id), action: input.action, courseId, status: 'SUBMITTED' as const };
+  });
+}
+
+export async function reviewStudentCurriculumException(
+  exceptionIdInput: string,
+  reviewerIdInput: string,
+  decision: StudentCurriculumExceptionDecision,
+  reviewReasonInput?: string
+) {
+  const exceptionId = required(exceptionIdInput, 'Exception ID', 200);
+  const reviewerId = required(reviewerIdInput, 'Reviewer ID', 200);
+  if (!['APPROVE', 'REJECT'].includes(decision)) throw new Error('Decision must be APPROVE or REJECT.');
+  const reviewReason = reviewReasonInput?.trim() || null;
+  if (decision === 'REJECT' && !reviewReason) throw new Error('A reason is required when rejecting an exception.');
+
+  return inTransaction(async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`student-curriculum-exception-review:${exceptionId}`]);
+    const result = await client.query(
+      'SELECT * FROM academic_student_curriculum_exceptions WHERE id = $1 FOR UPDATE',
+      [exceptionId]
+    );
+    const exception = result.rows[0];
+    if (!exception) throw new Error('Curriculum exception not found.');
+    if (exception.status !== 'SUBMITTED') throw new Error('Only a SUBMITTED exception can be reviewed.');
+    if (exception.submitted_by === reviewerId) throw new Error('The submitter cannot review their own curriculum exception.');
+
+    const nextStatus = decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
+    await client.query(
+      `UPDATE academic_student_curriculum_exceptions
+          SET status = $2, reviewed_by = $3, reviewed_at = NOW(), review_reason = $4
+        WHERE id = $1`,
+      [exceptionId, nextStatus, reviewerId, reviewReason]
+    );
+    await client.query(
+      `INSERT INTO academic_student_curriculum_exception_reviews
+        (id, exception_id, action, actor_user_id, reason)
+       VALUES ($1,$2,$3,$4,$5)`,
+      [id('exception-review'), exceptionId, nextStatus, reviewerId, reviewReason]
+    );
+
+    if (decision === 'APPROVE' && exception.action === 'ADD_COURSE') {
+      const assignment = await client.query(
+        `SELECT programme_id, cohort_session
+           FROM student_academic_curriculum_assignments
+          WHERE student_id = $1 AND mapping_id = $2 AND is_current = TRUE
+          FOR UPDATE`,
+        [exception.student_id, exception.mapping_id]
+      );
+      if (!assignment.rows[0]) throw new Error('The student curriculum assignment is no longer current; Registry review is required.');
+      await client.query(
+        `INSERT INTO student_academic_required_courses
+          (id, student_id, programme_id, cohort_session, course_id,
+           course_code_snapshot, course_title_snapshot, course_level_snapshot,
+           semester_snapshot, credit_units_snapshot, is_required, exception_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,TRUE,$11)`,
+        [id('student-required-course'), exception.student_id,
+         assignment.rows[0].programme_id, assignment.rows[0].cohort_session,
+         exception.course_id, exception.course_code_snapshot,
+         exception.course_title_snapshot, exception.course_level_snapshot,
+         exception.semester_snapshot, exception.credit_units_snapshot, exceptionId]
+      );
+    }
+
+    if (decision === 'APPROVE' && exception.action === 'EXCLUDE_COURSE') {
+      const updated = await client.query(
+        `UPDATE student_academic_required_courses
+            SET is_required = FALSE, exception_id = $3
+          WHERE student_id = $1 AND course_id = $2
+            AND mapping_course_id IS NOT NULL AND is_required = TRUE
+          RETURNING id`,
+        [exception.student_id, exception.course_id, exceptionId]
+      );
+      if (updated.rowCount !== 1) throw new Error('The mapped required course could not be excluded; Registry review is required.');
+    }
+
+    return { exceptionId, status: nextStatus, action: exception.action, studentId: String(exception.student_id) };
+  });
+}
+
+export async function listStudentCurriculumExceptions(studentIdInput: string) {
+  const studentId = required(studentIdInput, 'Student ID', 200);
+  const result = await neonPool.query(
+    `SELECT id, student_id AS "studentId", mapping_id AS "mappingId",
+            action, course_id AS "courseId", course_code_snapshot AS "courseCode",
+            course_title_snapshot AS "courseTitle", course_level_snapshot AS level,
+            semester_snapshot AS semester, credit_units_snapshot AS "creditUnits",
+            reason, status, submitted_by AS "submittedBy", submitted_at AS "submittedAt",
+            reviewed_by AS "reviewedBy", reviewed_at AS "reviewedAt",
+            review_reason AS "reviewReason"
+       FROM academic_student_curriculum_exceptions
+      WHERE student_id = $1
+      ORDER BY submitted_at DESC`,
+    [studentId]
+  );
+  return result.rows;
+}
+
+============================================================
+PROGRAMME AND COURSE MANAGEMENT UI
+============================================================
+
+
+  src\views\AdminPortal.tsx:3:import { canAccessAdminTab } from '../utils/roleAccess';
+  src\views\AdminPortal.tsx:4:import { api, type FeeCatalogItem, type ProgramFeeSchedule, type ProgramFeeScheduleItem 
+} from '../services/api';
+  src\views\AdminPortal.tsx:5:import {
+  src\views\AdminPortal.tsx:6:  AuditLog,
+> src\views\AdminPortal.tsx:7:  Course,
+  src\views\AdminPortal.tsx:8:  Department,
+  src\views\AdminPortal.tsx:9:  School,
+> src\views\AdminPortal.tsx:10:  Programme,
+  src\views\AdminPortal.tsx:11:  Student,
+  src\views\AdminPortal.tsx:12:  AdmissionApplication,
+> src\views\AdminPortal.tsx:13:  CourseRegistration,
+  src\views\AdminPortal.tsx:14:  FeeSchedule,
+  src\views\AdminPortal.tsx:15:  Invoice,
+  src\views\AdminPortal.tsx:16:  PaymentTransaction,
+  src\views\AdminPortal.tsx:17:  AssessmentResult,
+  src\views\AdminPortal.tsx:18:  IssuedDocument,
+  src\views\AdminPortal.tsx:19:  AttendanceSession,
+  src\views\AdminPortal.tsx:20:  SupportTicket,
+  src\views\AdminPortal.tsx:21:  User,
+  src\views\AdminPortal.tsx:78:  | 'students'
+  src\views\AdminPortal.tsx:79:  | 'applications'
+  src\views\AdminPortal.tsx:80:  | 'schools'
+  src\views\AdminPortal.tsx:81:  | 'departments'
+> src\views\AdminPortal.tsx:82:  | 'programmes'
+> src\views\AdminPortal.tsx:83:  | 'courses'
+  src\views\AdminPortal.tsx:84:  | 'registrations'
+  src\views\AdminPortal.tsx:85:  | 'results'
+  src\views\AdminPortal.tsx:86:  | 'feeSchedules'
+  src\views\AdminPortal.tsx:87:  | 'invoices'
+  src\views\AdminPortal.tsx:88:  | 'documents'
+  src\views\AdminPortal.tsx:89:  | 'attendance'
+  src\views\AdminPortal.tsx:90:  | 'tickets';
+  src\views\AdminPortal.tsx:91:
+> src\views\AdminPortal.tsx:92:const normalizeCourseLevel = (value?: string) => {
+  src\views\AdminPortal.tsx:93:  const normalized = String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  src\views\AdminPortal.tsx:94:  return normalized
+  src\views\AdminPortal.tsx:95:    .replace(/^NDI$/, 'ND1')
+  src\views\AdminPortal.tsx:96:    .replace(/^NDII$/, 'ND2')
+  src\views\AdminPortal.tsx:97:    .replace(/^HNDI$/, 'HND1')
+  src\views\AdminPortal.tsx:98:    .replace(/^HNDII$/, 'HND2');
+  src\views\AdminPortal.tsx:99:};
+  src\views\AdminPortal.tsx:100:
+> src\views\AdminPortal.tsx:101:const normalizeCourseSemester = (value?: string) =>
+  src\views\AdminPortal.tsx:102:  String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  src\views\AdminPortal.tsx:103:
+  src\views\AdminPortal.tsx:104:const ROLE_DEFAULT_TAB: Record<string, AdminTab> = {
+  src\views\AdminPortal.tsx:105:  DEAN: 'dean_curriculum',
+  src\views\AdminPortal.tsx:106:  HOD: 'hod_allocation',
+  src\views\AdminPortal.tsx:107:  EXAM_OFFICER: 'exam_approvals',
+  src\views\AdminPortal.tsx:108:  REGISTRAR: 'registrar_docs',
+  src\views\AdminPortal.tsx:109:  BURSAR: 'finance',
+  src\views\AdminPortal.tsx:124:  const [usersList, setUsersList] = useState<User[]>([]);
+  src\views\AdminPortal.tsx:125:  const [lecturers, setLecturers] = useState<User[]>([]);
+  src\views\AdminPortal.tsx:126:  const [schools, setSchools] = useState<School[]>([]);
+  src\views\AdminPortal.tsx:127:  const [departments, setDepartments] = useState<Department[]>([]);
+> src\views\AdminPortal.tsx:128:  const [programmes, setProgrammes] = useState<Programme[]>([]);
+> src\views\AdminPortal.tsx:129:  const [courses, setCourses] = useState<Course[]>([]);
+  src\views\AdminPortal.tsx:130:  const [students, setStudents] = useState<Student[]>([]);
+  src\views\AdminPortal.tsx:131:  const [applications, setApplications] = useState<AdmissionApplication[]>([]);
+> src\views\AdminPortal.tsx:132:  const [registrations, setRegistrations] = useState<CourseRegistration[]>([]);
+  src\views\AdminPortal.tsx:133:  const [results, setResults] = useState<AssessmentResult[]>([]);
+  src\views\AdminPortal.tsx:134:  const [issuedDocs, setIssuedDocs] = useState<IssuedDocument[]>([]);
+  src\views\AdminPortal.tsx:135:  const [feeSchedules, setFeeSchedules] = useState<FeeSchedule[]>([]);
+  src\views\AdminPortal.tsx:136:  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  src\views\AdminPortal.tsx:137:  const [payments, setPayments] = useState<PaymentTransaction[]>([]);
+  src\views\AdminPortal.tsx:138:  const [attendance, setAttendance] = useState<AttendanceSession[]>([]);
+  src\views\AdminPortal.tsx:139:  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  src\views\AdminPortal.tsx:140:  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  src\views\AdminPortal.tsx:161:    motto: settings?.motto || '',
+  src\views\AdminPortal.tsx:162:    currentSession: settings?.currentSession || '2025/2026',
+  src\views\AdminPortal.tsx:163:    currentSemester: settings?.currentSemester || 'First Semester',
+  src\views\AdminPortal.tsx:164:    admissionsOpen: settings?.admissionsOpen ?? true,
+> src\views\AdminPortal.tsx:165:    courseRegistrationOpen: settings?.courseRegistrationOpen ?? true,
+  src\views\AdminPortal.tsx:166:    feePaymentRequiredForReg: settings?.feePaymentRequiredForReg ?? false,
+  src\views\AdminPortal.tsx:167:    caMaxMarks: settings?.caMaxMarks || 40,
+  src\views\AdminPortal.tsx:168:    examMaxMarks: settings?.examMaxMarks || 60,
+  src\views\AdminPortal.tsx:169:    contactEmail: settings?.contactEmail || '',
+  src\views\AdminPortal.tsx:170:    contactPhone: settings?.contactPhone || '',
+  src\views\AdminPortal.tsx:171:    address: settings?.address || '',
+  src\views\AdminPortal.tsx:172:    logoUrl: settings?.logoUrl || '',
+  src\views\AdminPortal.tsx:173:    schoolStampUrl: settings?.schoolStampUrl || '',
+  src\views\AdminPortal.tsx:186:        motto: settings.motto || '',
+  src\views\AdminPortal.tsx:187:        currentSession: settings.currentSession || '2025/2026',
+  src\views\AdminPortal.tsx:188:        currentSemester: settings.currentSemester || 'First Semester',
+  src\views\AdminPortal.tsx:189:        admissionsOpen: settings.admissionsOpen ?? true,
+> src\views\AdminPortal.tsx:190:        courseRegistrationOpen: settings.courseRegistrationOpen ?? true,
+  src\views\AdminPortal.tsx:191:        feePaymentRequiredForReg: settings.feePaymentRequiredForReg ?? false,
+  src\views\AdminPortal.tsx:192:        caMaxMarks: settings.caMaxMarks || 40,
+  src\views\AdminPortal.tsx:193:        examMaxMarks: settings.examMaxMarks || 60,
+  src\views\AdminPortal.tsx:194:        contactEmail: settings.contactEmail || '',
+  src\views\AdminPortal.tsx:195:        contactPhone: settings.contactPhone || '',
+  src\views\AdminPortal.tsx:196:        address: settings.address || '',
+  src\views\AdminPortal.tsx:197:        logoUrl: settings.logoUrl || '',
+  src\views\AdminPortal.tsx:198:        schoolStampUrl: settings.schoolStampUrl || '',
+  src\views\AdminPortal.tsx:216:
+  src\views\AdminPortal.tsx:217:  const [examRegQuery, setExamRegQuery] = useState('');
+  src\views\AdminPortal.tsx:218:  const [examRegStatusFilter, setExamRegStatusFilter] = useState('');
+  src\views\AdminPortal.tsx:219:  const [selectedRegistrationIds, setSelectedRegistrationIds] = useState<string[]>([]);
+> src\views\AdminPortal.tsx:220:  const [reviewRegistration, setReviewRegistration] = useState<CourseRegistration | 
+null>(null);
+> src\views\AdminPortal.tsx:221:  const [editingRegistrationCourseId, setEditingRegistrationCourseId] = 
+useState<string | null>(null);
+> src\views\AdminPortal.tsx:222:  const [replacementRegistrationCourseId, setReplacementRegistrationCourseId] = 
+useState('');
+> src\views\AdminPortal.tsx:223:  const [registrationCourseBusy, setRegistrationCourseBusy] = useState(false);
+  src\views\AdminPortal.tsx:224:  const [examResQuery, setExamResQuery] = useState('');
+> src\views\AdminPortal.tsx:225:  const [examResCourseFilter, setExamResCourseFilter] = useState('');
+  src\views\AdminPortal.tsx:226:  const [examResStatusFilter, setExamResStatusFilter] = useState('');
+  src\views\AdminPortal.tsx:227:  const [publishingResults, setPublishingResults] = useState(false);
+  src\views\AdminPortal.tsx:228:  const [selectedHodResultIds, setSelectedHodResultIds] = useState<string[]>([]);
+  src\views\AdminPortal.tsx:229:  const [selectedExamOfficerResultIds, setSelectedExamOfficerResultIds] = 
+useState<string[]>([]);
+  src\views\AdminPortal.tsx:230:  const [approvingHodResults, setApprovingHodResults] = useState(false);
+  src\views\AdminPortal.tsx:231:  const [clearResultsStudentId, setClearResultsStudentId] = useState('');
+  src\views\AdminPortal.tsx:232:  const [confirmClearStudentResults, setConfirmClearStudentResults] = useState(false);
+  src\views\AdminPortal.tsx:233:  const [clearingStudentResults, setClearingStudentResults] = useState(false);
+  src\views\AdminPortal.tsx:262:    description: '',
+  src\views\AdminPortal.tsx:263:  });
+  src\views\AdminPortal.tsx:264:
+  src\views\AdminPortal.tsx:265:  const [newScheduleForm, setNewScheduleForm] = useState({
+> src\views\AdminPortal.tsx:266:    programmeId: '',
+  src\views\AdminPortal.tsx:267:    session: settingsForm.currentSession || '2025/2026',
+  src\views\AdminPortal.tsx:268:    level: 'ND I',
+  src\views\AdminPortal.tsx:269:  });
+  src\views\AdminPortal.tsx:270:
+  src\views\AdminPortal.tsx:271:  const [newScheduleItemForm, setNewScheduleItemForm] = useState({
+  src\views\AdminPortal.tsx:272:    feeCatalogItemId: '',
+  src\views\AdminPortal.tsx:273:    amountOverride: '',
+  src\views\AdminPortal.tsx:274:    allocationPriority: '100',
+  src\views\AdminPortal.tsx:280:  });
+  src\views\AdminPortal.tsx:281:  const [admissionRetryItems, setAdmissionRetryItems] = useState<Array<{
+  src\views\AdminPortal.tsx:282:    applicationId: string;
+  src\views\AdminPortal.tsx:283:    studentId: string;
+> src\views\AdminPortal.tsx:284:    programmeId: string;
+  src\views\AdminPortal.tsx:285:    academicSession: string;
+  src\views\AdminPortal.tsx:286:    level: string;
+  src\views\AdminPortal.tsx:287:    status: 'PENDING' | 'FAILED';
+  src\views\AdminPortal.tsx:288:    attempts: number;
+  src\views\AdminPortal.tsx:289:    lastError: string | null;
+  src\views\AdminPortal.tsx:290:    activatedAt: string;
+  src\views\AdminPortal.tsx:291:  }>>([]);
+  src\views\AdminPortal.tsx:292:  const [admissionRetryBusy, setAdmissionRetryBusy] = useState(false);
+  src\views\AdminPortal.tsx:295:  const [usersQuery, setUsersQuery] = useState('');
+  src\views\AdminPortal.tsx:296:  const [usersRoleFilter, setUsersRoleFilter] = useState('');
+  src\views\AdminPortal.tsx:297:  const [auditQuery, setAuditQuery] = useState('');
+  src\views\AdminPortal.tsx:298:
+> src\views\AdminPortal.tsx:299:  // Dean Modals (Programmes & Courses)
+  src\views\AdminPortal.tsx:300:  const [progModalOpen, setProgModalOpen] = useState(false);
+  src\views\AdminPortal.tsx:301:  const [editingProgId, setEditingProgId] = useState<string | null>(null);
+  src\views\AdminPortal.tsx:302:  const [progForm, setProgForm] = useState({
+  src\views\AdminPortal.tsx:303:    departmentId: 'dept-agric',
+  src\views\AdminPortal.tsx:304:    code: '',
+  src\views\AdminPortal.tsx:305:    name: '',
+> src\views\AdminPortal.tsx:306:    qualification: 'ND' as Programme['qualification'],
+> src\views\AdminPortal.tsx:307:    durationYears: 2,
+  src\views\AdminPortal.tsx:308:    description: '',
+  src\views\AdminPortal.tsx:309:    requirementsText: '5 Credits in SSCE/WAEC/NECO including English & Mathematics',
+  src\views\AdminPortal.tsx:310:  });
+  src\views\AdminPortal.tsx:311:
+> src\views\AdminPortal.tsx:312:  const [courseModalOpen, setCourseModalOpen] = useState(false);
+> src\views\AdminPortal.tsx:313:  const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
+> src\views\AdminPortal.tsx:314:  const [courseForm, setCourseForm] = useState({
+  src\views\AdminPortal.tsx:315:    code: '',
+  src\views\AdminPortal.tsx:316:    title: '',
+  src\views\AdminPortal.tsx:317:    creditUnits: 3,
+  src\views\AdminPortal.tsx:318:    departmentId: 'dept-agric',
+> src\views\AdminPortal.tsx:319:    programmeId: '',
+  src\views\AdminPortal.tsx:320:    level: 'ND I',
+> src\views\AdminPortal.tsx:321:    semester: 'First Semester' as Course['semester'],
+  src\views\AdminPortal.tsx:322:    lecturerId: '',
+  src\views\AdminPortal.tsx:323:    lecturerName: '',
+> src\views\AdminPortal.tsx:324:    isCompulsory: true,
+  src\views\AdminPortal.tsx:325:  });
+  src\views\AdminPortal.tsx:326:
+  src\views\AdminPortal.tsx:327:  // User modal
+  src\views\AdminPortal.tsx:328:  const [showUserModal, setShowUserModal] = useState(false);
+  src\views\AdminPortal.tsx:329:  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  src\views\AdminPortal.tsx:330:  const [userForm, setUserForm] = useState({
+  src\views\AdminPortal.tsx:331:    email: '',
+  src\views\AdminPortal.tsx:332:    password: '',
+  src\views\AdminPortal.tsx:341:  const [editingFeeId, setEditingFeeId] = useState<string | null>(null);
+  src\views\AdminPortal.tsx:342:  const [feeForm, setFeeForm] = useState({
+  src\views\AdminPortal.tsx:343:    title: '',
+  src\views\AdminPortal.tsx:344:    category: 'Tuition',
+> src\views\AdminPortal.tsx:345:    programmeId: '',
+  src\views\AdminPortal.tsx:346:    level: 'ND I',
+  src\views\AdminPortal.tsx:347:    session: '2025/2026',
+  src\views\AdminPortal.tsx:348:    amount: 45000,
+  src\views\AdminPortal.tsx:349:  });
+  src\views\AdminPortal.tsx:350:  const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
+  src\views\AdminPortal.tsx:351:  const [invoiceForm, setInvoiceForm] = useState({
+  src\views\AdminPortal.tsx:352:    studentId: '',
+  src\views\AdminPortal.tsx:353:    title: '',
+  src\views\AdminPortal.tsx:370:        statsRes,
+  src\views\AdminPortal.tsx:371:        schoolsRes,
+  src\views\AdminPortal.tsx:372:        deptsRes,
+  src\views\AdminPortal.tsx:373:        progsRes,
+> src\views\AdminPortal.tsx:374:        coursesRes,
+  src\views\AdminPortal.tsx:375:        lectRes,
+  src\views\AdminPortal.tsx:376:        feeRes,
+  src\views\AdminPortal.tsx:377:      ] = await Promise.all([
+  src\views\AdminPortal.tsx:378:        api.getDashboardStats().catch(() => ({ success: false, stats: null })),
+  src\views\AdminPortal.tsx:379:        api.getSchools().catch(() => ({ success: false, schools: [] })),
+  src\views\AdminPortal.tsx:380:        api.getDepartments().catch(() => ({ success: false, departments: [] })),
+> src\views\AdminPortal.tsx:381:        api.getProgrammes().catch(() => ({ success: false, programmes: [] })),
+> src\views\AdminPortal.tsx:382:        api.getCourses().catch(() => ({ success: false, courses: [] })),
+  src\views\AdminPortal.tsx:383:        api.getLecturers().catch(() => ({ success: false, lecturers: [] })),
+  src\views\AdminPortal.tsx:384:        api.getFeeSchedules().catch(() => ({ success: false, feeSchedules: [] })),
+  src\views\AdminPortal.tsx:385:      ]);
+  src\views\AdminPortal.tsx:386:
+  src\views\AdminPortal.tsx:387:      if (statsRes.success && statsRes.stats) setStats(statsRes.stats);
+  src\views\AdminPortal.tsx:388:      if (schoolsRes.success && schoolsRes.schools) setSchools(schoolsRes.schools);
+  src\views\AdminPortal.tsx:389:      if (deptsRes.success && deptsRes.departments) 
+setDepartments(deptsRes.departments);
+> src\views\AdminPortal.tsx:390:      if (progsRes.success && progsRes.programmes) setProgrammes(progsRes.programmes);
+> src\views\AdminPortal.tsx:391:      if (coursesRes.success && coursesRes.courses) setCourses(coursesRes.courses);
+  src\views\AdminPortal.tsx:392:      if (lectRes.success && lectRes.lecturers) setLecturers(lectRes.lecturers);
+  src\views\AdminPortal.tsx:393:      if (feeRes.success && feeRes.feeSchedules) setFeeSchedules(feeRes.feeSchedules);
+  src\views\AdminPortal.tsx:394:
+  src\views\AdminPortal.tsx:395:      const [
+  src\views\AdminPortal.tsx:396:        stdRes,
+  src\views\AdminPortal.tsx:397:        regRes,
+  src\views\AdminPortal.tsx:398:        resRes,
+  src\views\AdminPortal.tsx:399:        docRes,
+  src\views\AdminPortal.tsx:482:      group: 'Academic Workflow',
+  src\views\AdminPortal.tsx:483:      items: [
+  src\views\AdminPortal.tsx:484:        {
+  src\views\AdminPortal.tsx:485:          id: 'dean_curriculum',
+> src\views\AdminPortal.tsx:486:          label: 'Dean: Programmes & Courses',
+  src\views\AdminPortal.tsx:487:          icon: <GraduationCap className="w-4 h-4" />,
+  src\views\AdminPortal.tsx:488:          roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR', 'DEAN'],
+  src\views\AdminPortal.tsx:489:        },
+  src\views\AdminPortal.tsx:490:        {
+  src\views\AdminPortal.tsx:491:          id: 'hod_allocation',
+  src\views\AdminPortal.tsx:492:          label: 'HOD: Assign Lecturers',
+  src\views\AdminPortal.tsx:493:          icon: <UserCheck className="w-4 h-4" />,
+  src\views\AdminPortal.tsx:494:          roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR', 'HOD'],
+  src\views\AdminPortal.tsx:495:        },
+  src\views\AdminPortal.tsx:496:        {
+  src\views\AdminPortal.tsx:497:          id: 'exam_approvals',
+> src\views\AdminPortal.tsx:498:          label: user?.role === 'HOD' ? 'Course Reg. and Results Approvals' : 
+user?.role === 'EXAM_OFFICER' ? 'Result Moderation & Publishing' : 'Academic Approvals',
+  src\views\AdminPortal.tsx:499:          icon: <ClipboardCheck className="w-4 h-4" />,
+  src\views\AdminPortal.tsx:500:          roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR', 'HOD', 'EXAM_OFFICER'],
+  src\views\AdminPortal.tsx:501:        },
+  src\views\AdminPortal.tsx:502:      ],
+  src\views\AdminPortal.tsx:503:    },
+  src\views\AdminPortal.tsx:504:    {
+  src\views\AdminPortal.tsx:505:      group: 'Registry & Bursary',
+  src\views\AdminPortal.tsx:506:      items: [
+  src\views\AdminPortal.tsx:590:      notify(err.message || 'Failed to read image file.', 'error');
+  src\views\AdminPortal.tsx:591:    }
+  src\views\AdminPortal.tsx:592:  };
+  src\views\AdminPortal.tsx:593:
+> src\views\AdminPortal.tsx:594:  // Dean: Programme & Course CRUD
+> src\views\AdminPortal.tsx:595:  const openProgModal = (prog?: Programme) => {
+  src\views\AdminPortal.tsx:596:    if (prog) {
+  src\views\AdminPortal.tsx:597:      setEditingProgId(prog.id);
+  src\views\AdminPortal.tsx:598:      setProgForm({
+  src\views\AdminPortal.tsx:599:        departmentId: prog.departmentId,
+  src\views\AdminPortal.tsx:600:        code: prog.code,
+  src\views\AdminPortal.tsx:601:        name: prog.name,
+  src\views\AdminPortal.tsx:602:        qualification: prog.qualification,
+> src\views\AdminPortal.tsx:603:        durationYears: prog.durationYears,
+  src\views\AdminPortal.tsx:604:        description: prog.description,
+  src\views\AdminPortal.tsx:605:        requirementsText: (prog.requirements || []).join('\n'),
+  src\views\AdminPortal.tsx:606:      });
+  src\views\AdminPortal.tsx:607:    } else {
+  src\views\AdminPortal.tsx:608:      setEditingProgId(null);
+  src\views\AdminPortal.tsx:609:      setProgForm({
+  src\views\AdminPortal.tsx:610:        departmentId: departments[0]?.id || 'dept-agric',
+  src\views\AdminPortal.tsx:611:        code: '',
+  src\views\AdminPortal.tsx:612:        name: '',
+  src\views\AdminPortal.tsx:613:        qualification: 'ND',
+> src\views\AdminPortal.tsx:614:        durationYears: 2,
+  src\views\AdminPortal.tsx:615:        description: '',
+  src\views\AdminPortal.tsx:616:        requirementsText: '5 Credits in SSCE/WAEC/NECO including English & 
+Mathematics',
+  src\views\AdminPortal.tsx:617:      });
+  src\views\AdminPortal.tsx:618:    }
+  src\views\AdminPortal.tsx:619:    setProgModalOpen(true);
+  src\views\AdminPortal.tsx:620:  };
+  src\views\AdminPortal.tsx:621:
+> src\views\AdminPortal.tsx:622:  const handleSaveProgramme = async (e: React.FormEvent) => {
+  src\views\AdminPortal.tsx:623:    e.preventDefault();
+  src\views\AdminPortal.tsx:624:    const payload = {
+  src\views\AdminPortal.tsx:625:      departmentId: progForm.departmentId,
+  src\views\AdminPortal.tsx:626:      code: progForm.code.trim().toUpperCase(),
+  src\views\AdminPortal.tsx:627:      name: progForm.name.trim(),
+  src\views\AdminPortal.tsx:628:      qualification: progForm.qualification,
+> src\views\AdminPortal.tsx:629:      durationYears: Number(progForm.durationYears),
+  src\views\AdminPortal.tsx:630:      description: progForm.description.trim(),
+  src\views\AdminPortal.tsx:631:      requirements: progForm.requirementsText
+  src\views\AdminPortal.tsx:632:        .split('\n')
+  src\views\AdminPortal.tsx:633:        .map((s) => s.trim())
+  src\views\AdminPortal.tsx:634:        .filter(Boolean),
+  src\views\AdminPortal.tsx:635:    };
+  src\views\AdminPortal.tsx:636:    try {
+  src\views\AdminPortal.tsx:637:      if (editingProgId) {
+> src\views\AdminPortal.tsx:638:        await api.updateProgramme(editingProgId, payload);
+> src\views\AdminPortal.tsx:639:        notify(`Programme ${payload.code} updated.`);
+  src\views\AdminPortal.tsx:640:      } else {
+> src\views\AdminPortal.tsx:641:        await api.createProgramme(payload);
+> src\views\AdminPortal.tsx:642:        notify(`Programme ${payload.code} created by Dean of Academics.`);
+  src\views\AdminPortal.tsx:643:      }
+  src\views\AdminPortal.tsx:644:      setProgModalOpen(false);
+  src\views\AdminPortal.tsx:645:      loadData();
+  src\views\AdminPortal.tsx:646:    } catch (err: any) {
+> src\views\AdminPortal.tsx:647:      notify(err.message || 'Failed to save programme', 'error');
+  src\views\AdminPortal.tsx:648:    }
+  src\views\AdminPortal.tsx:649:  };
+  src\views\AdminPortal.tsx:650:
+> src\views\AdminPortal.tsx:651:  const openCourseModal = (crs?: Course) => {
+  src\views\AdminPortal.tsx:652:    if (crs) {
+> src\views\AdminPortal.tsx:653:      setEditingCourseId(crs.id);
+> src\views\AdminPortal.tsx:654:      setCourseForm({
+  src\views\AdminPortal.tsx:655:        code: crs.code,
+  src\views\AdminPortal.tsx:656:        title: crs.title,
+  src\views\AdminPortal.tsx:657:        creditUnits: crs.creditUnits,
+  src\views\AdminPortal.tsx:658:        departmentId: crs.departmentId,
+> src\views\AdminPortal.tsx:659:        programmeId: crs.programmeId || '',
+  src\views\AdminPortal.tsx:660:        level: crs.level,
+  src\views\AdminPortal.tsx:661:        semester: crs.semester,
+  src\views\AdminPortal.tsx:662:        lecturerId: crs.lecturerId || '',
+  src\views\AdminPortal.tsx:663:        lecturerName: crs.lecturerName || '',
+> src\views\AdminPortal.tsx:664:        isCompulsory: crs.isCompulsory,
+  src\views\AdminPortal.tsx:665:      });
+  src\views\AdminPortal.tsx:666:    } else {
+> src\views\AdminPortal.tsx:667:      setEditingCourseId(null);
+> src\views\AdminPortal.tsx:668:      setCourseForm({
+  src\views\AdminPortal.tsx:669:        code: '',
+  src\views\AdminPortal.tsx:670:        title: '',
+  src\views\AdminPortal.tsx:671:        creditUnits: 3,
+  src\views\AdminPortal.tsx:672:        departmentId: departments[0]?.id || 'dept-agric',
+> src\views\AdminPortal.tsx:673:        programmeId: '',
+  src\views\AdminPortal.tsx:674:        level: 'ND I',
+  src\views\AdminPortal.tsx:675:        semester: 'First Semester',
+  src\views\AdminPortal.tsx:676:        lecturerId: '',
+  src\views\AdminPortal.tsx:677:        lecturerName: '',
+> src\views\AdminPortal.tsx:678:        isCompulsory: true,
+  src\views\AdminPortal.tsx:679:      });
+  src\views\AdminPortal.tsx:680:    }
+> src\views\AdminPortal.tsx:681:    setCourseModalOpen(true);
+  src\views\AdminPortal.tsx:682:  };
+  src\views\AdminPortal.tsx:683:
+> src\views\AdminPortal.tsx:684:  const handleSaveCourse = async (e: React.FormEvent) => {
+  src\views\AdminPortal.tsx:685:    e.preventDefault();
+> src\views\AdminPortal.tsx:686:    const lect = lecturers.find((l) => l.id === courseForm.lecturerId);
+  src\views\AdminPortal.tsx:687:    const payload = {
+> src\views\AdminPortal.tsx:688:      ...courseForm,
+> src\views\AdminPortal.tsx:689:      code: courseForm.code.trim().toUpperCase(),
+> src\views\AdminPortal.tsx:690:      lecturerName: lect ? lect.fullName : courseForm.lecturerName,
+  src\views\AdminPortal.tsx:691:    };
+  src\views\AdminPortal.tsx:692:    try {
+> src\views\AdminPortal.tsx:693:      if (editingCourseId) {
+> src\views\AdminPortal.tsx:694:        await api.updateCourse(editingCourseId, payload);
+> src\views\AdminPortal.tsx:695:        notify(`Course ${payload.code} updated.`);
+  src\views\AdminPortal.tsx:696:      } else {
+> src\views\AdminPortal.tsx:697:        await api.createCourse(payload);
+> src\views\AdminPortal.tsx:698:        notify(`Course ${payload.code} created.`);
+  src\views\AdminPortal.tsx:699:      }
+> src\views\AdminPortal.tsx:700:      setCourseModalOpen(false);
+  src\views\AdminPortal.tsx:701:      loadData();
+  src\views\AdminPortal.tsx:702:    } catch (err: any) {
+> src\views\AdminPortal.tsx:703:      notify(err.message || 'Failed to save course', 'error');
+  src\views\AdminPortal.tsx:704:    }
+  src\views\AdminPortal.tsx:705:  };
+  src\views\AdminPortal.tsx:706:
+> src\views\AdminPortal.tsx:707:  // HOD: Assign Course Lecturer
+
+

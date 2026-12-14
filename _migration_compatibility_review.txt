@@ -1,0 +1,785 @@
+﻿EDOCASTI READ-ONLY MIGRATION COMPATIBILITY REVIEW
+
+=== CURRENT SAFETY ENVIRONMENT ===
+DATABASE_URL present: False
+EDOCASTI_USE_POSTGRES_STATE: false
+EDOCASTI_READ_ONLY_DATA: true
+EDOCASTI_DISABLE_DEMO_CONTROLS: true
+
+=== ENABLED MIGRATION DEFINITIONS ===
+
+--- 001_fee_management_schema.sql ---
+-- EDOCASTI Fee Management
+-- Migration: 001_fee_management_schema
+--
+-- IMPORTANT:
+-- This migration is a reviewed schema proposal.
+-- It is NOT executed by this file-creation script.
+--
+-- Core users, students and programmes currently live in the
+-- JSON database. Their IDs are stored as TEXT here without
+-- external foreign keys until those core entities are migrated.
+--
+-- Internal relationships between fee tables are enforced below.
+
+BEGIN;
+
+CREATE TABLE fee_catalog (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+    fee_type TEXT NOT NULL
+        CHECK (fee_type IN ('ONE_TIME', 'PER_SESSION')),
+    category TEXT NOT NULL
+        CHECK (category IN ('COMPULSORY', 'OPTIONAL')),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    description TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE program_fee_schedule (
+    id TEXT PRIMARY KEY,
+    programme_id TEXT NOT NULL,
+    session TEXT NOT NULL,
+    level TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'DRAFT'
+        CHECK (status IN ('DRAFT', 'PUBLISHED')),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL,
+    published_at TIMESTAMPTZ,
+    created_by TEXT NOT NULL
+);
+
+-- At most one active schedule for a programme/session/level.
+CREATE UNIQUE INDEX uq_active_program_fee_schedule
+    ON program_fee_schedule (programme_id, session, level)
+    WHERE is_active = TRUE;
+
+CREATE INDEX idx_program_fee_schedule_lookup
+    ON program_fee_schedule (programme_id, session, level);
+
+CREATE TABLE program_fee_schedule_items (
+    id TEXT PRIMARY KEY,
+    schedule_id TEXT NOT NULL
+        REFERENCES program_fee_schedule(id) ON DELETE RESTRICT,
+    fee_catalog_item_id TEXT NOT NULL
+        REFERENCES fee_catalog(id) ON DELETE RESTRICT,
+    amount_override NUMERIC(12,2)
+        CHECK (amount_override IS NULL OR amount_override > 0),
+    fee_name_snapshot TEXT NOT NULL,
+    fee_category_snapshot TEXT NOT NULL
+        CHECK (fee_category_snapshot IN ('COMPULSORY', 'OPTIONAL')),
+    fee_type_snapshot TEXT NOT NULL
+        CHECK (fee_type_snapshot IN ('ONE_TIME', 'PER_SESSION')),
+    allocation_priority INTEGER NOT NULL DEFAULT 100 CHECK (allocation_priority >= 0),
+    CONSTRAINT uq_schedule_fee_item
+        UNIQUE (schedule_id, fee_catalog_item_id)
+);
+
+CREATE TABLE student_fee_obligations (
+    id TEXT PRIMARY KEY,
+    student_id TEXT NOT NULL,
+    programme_id TEXT NOT NULL,
+    session TEXT NOT NULL,
+    level TEXT NOT NULL,
+    fee_catalog_item_id TEXT NOT NULL
+        REFERENCES fee_catalog(id) ON DELETE RESTRICT,
+    fee_name_snapshot TEXT NOT NULL,
+    fee_category_snapshot TEXT NOT NULL
+        CHECK (fee_category_snapshot IN ('COMPULSORY', 'OPTIONAL')),
+    fee_type_snapshot TEXT NOT NULL
+        CHECK (fee_type_snapshot IN ('ONE_TIME', 'PER_SESSION')),
+    allocation_priority_snapshot INTEGER NOT NULL DEFAULT 100 CHECK (allocation_priority_snapshot >= 0),
+    amount_due NUMERIC(12,2) NOT NULL CHECK (amount_due > 0),
+    amount_paid NUMERIC(12,2) NOT NULL DEFAULT 0
+        CHECK (amount_paid >= 0),
+    balance NUMERIC(12,2) NOT NULL CHECK (balance >= 0),
+    status TEXT NOT NULL
+        CHECK (status IN ('UNPAID', 'PARTIALLY_PAID', 'PAID')),
+    due_date DATE,
+    source TEXT NOT NULL
+        CHECK (source IN ('ADMISSION', 'NEW_SESSION')),
+    generated_at TIMESTAMPTZ NOT NULL,
+
+    -- Prevent duplicate obligations for the same student,
+    -- fee item and session.
+    CONSTRAINT uq_student_fee_session
+        UNIQUE (student_id, fee_catalog_item_id, session),
+
+    CONSTRAINT uq_obligation_id_fee_catalog
+        UNIQUE (id, fee_catalog_item_id),
+
+    -- Keep the financial figures internally consistent.
+    CONSTRAINT ck_obligation_amounts
+        CHECK (amount_paid <= amount_due AND balance = amount_due - amount_paid),
+
+    CONSTRAINT ck_obligation_status
+        CHECK (
+            (status = 'UNPAID' AND amount_paid = 0 AND balance = amount_due)
+            OR
+            (status = 'PARTIALLY_PAID' AND amount_paid > 0 AND balance > 0)
+            OR
+            (status = 'PAID' AND balance = 0 AND amount_paid = amount_due)
+        )
+);
+
+-- A one-time fee can only be generated once per student
+-- and fee catalog item, regardless of academic session.
+CREATE UNIQUE INDEX uq_student_one_time_fee
+    ON student_fee_obligations (student_id, fee_catalog_item_id)
+    WHERE fee_type_snapshot = 'ONE_TIME';
+
+CREATE INDEX idx_obligations_student
+    ON student_fee_obligations (student_id);
+
+
+CREATE INDEX idx_obligations_student_session
+    ON student_fee_obligations (student_id, session);
+
+CREATE INDEX idx_obligations_balance
+    ON student_fee_obligations (student_id, balance)
+    WHERE balance > 0;
+
+CREATE TABLE student_payments (
+    id TEXT PRIMARY KEY,
+    receipt_number TEXT NOT NULL UNIQUE,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    student_id TEXT NOT NULL,
+    amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+    method TEXT NOT NULL,
+    recorded_by TEXT NOT NULL,
+    recorded_at TIMESTAMPTZ NOT NULL,
+    notes TEXT,
+    session TEXT
+);
+
+CREATE INDEX idx_student_payments_student
+    ON student_payments (student_id, recorded_at DESC);
+
+CREATE TABLE student_payment_allocations (
+    id TEXT PRIMARY KEY,
+    payment_id TEXT NOT NULL
+        REFERENCES student_payments(id) ON DELETE RESTRICT,
+    obligation_id TEXT NOT NULL
+        REFERENCES student_fee_obligations(id) ON DELETE RESTRICT,
+    fee_catalog_item_id TEXT NOT NULL
+        REFERENCES fee_catalog(id) ON DELETE RESTRICT,
+    fee_name_snapshot TEXT NOT NULL,
+    fee_category_snapshot TEXT NOT NULL
+        CHECK (fee_category_snapshot IN ('COMPULSORY', 'OPTIONAL')),
+    amount_allocated NUMERIC(12,2) NOT NULL
+        CHECK (amount_allocated > 0),
+    CONSTRAINT fk_payment_allocation_obligation_fee
+        FOREIGN KEY (obligation_id, fee_catalog_item_id)
+        REFERENCES student_fee_obligations (id, fee_catalog_item_id)
+        ON DELETE RESTRICT,
+
+    CONSTRAINT uq_payment_obligation_allocation
+        UNIQUE (payment_id, obligation_id)
+
+);
+
+CREATE INDEX idx_payment_allocations_payment
+    ON student_payment_allocations (payment_id);
+
+CREATE INDEX idx_payment_allocations_obligation
+    ON student_payment_allocations (obligation_id);
+
+COMMIT;
+
+--- 002_fee_audit_logs.sql ---
+BEGIN;
+
+CREATE TABLE fee_audit_logs (
+    id TEXT PRIMARY KEY,
+    actor_user_id TEXT NOT NULL,
+    action TEXT NOT NULL CHECK (length(trim(action)) > 0),
+    resource_type TEXT NOT NULL CHECK (length(trim(resource_type)) > 0),
+    resource_id TEXT,
+    details JSONB NOT NULL DEFAULT '{}'::jsonb
+        CHECK (jsonb_typeof(details) = 'object'),
+    ip_address TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_fee_audit_logs_created_at
+    ON fee_audit_logs (created_at DESC);
+
+CREATE INDEX idx_fee_audit_logs_actor
+    ON fee_audit_logs (actor_user_id, created_at DESC);
+
+CREATE INDEX idx_fee_audit_logs_resource
+    ON fee_audit_logs (resource_type, resource_id, created_at DESC);
+
+COMMENT ON TABLE fee_audit_logs IS
+    'Append-only audit history for EDOCASTI fee management.';
+
+COMMENT ON COLUMN fee_audit_logs.details IS
+    'Structured event context. Avoid passwords, secrets, and unnecessary sensitive personal data.';
+
+-- Prevent ordinary application operations from modifying or deleting history.
+CREATE FUNCTION prevent_fee_audit_log_mutation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+    RAISE EXCEPTION 'Fee audit records are immutable and cannot be changed or deleted.';
+END;
+$function$;
+
+CREATE TRIGGER trg_fee_audit_logs_immutable
+BEFORE UPDATE OR DELETE ON fee_audit_logs
+FOR EACH ROW
+EXECUTE FUNCTION prevent_fee_audit_log_mutation();
+
+CREATE TRIGGER trg_fee_audit_logs_no_truncate
+BEFORE TRUNCATE ON fee_audit_logs
+FOR EACH STATEMENT
+EXECUTE FUNCTION prevent_fee_audit_log_mutation();
+
+COMMIT;
+
+
+--- 003_fee_schedule_amount_snapshot.sql ---
+BEGIN;
+
+-- Preserve the catalog amount when a fee item is added to a schedule.
+ALTER TABLE program_fee_schedule_items
+    ADD COLUMN base_amount_snapshot NUMERIC(12,2);
+
+-- Backfill existing schedule items from their linked catalog entries.
+UPDATE program_fee_schedule_items AS schedule_item
+SET base_amount_snapshot = catalog_item.amount
+FROM fee_catalog AS catalog_item
+WHERE catalog_item.id = schedule_item.fee_catalog_item_id
+  AND schedule_item.base_amount_snapshot IS NULL;
+
+-- Refuse to continue if any schedule item could not be backfilled.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM program_fee_schedule_items
+        WHERE base_amount_snapshot IS NULL
+    ) THEN
+        RAISE EXCEPTION
+            'Cannot complete migration: one or more schedule items have no base amount snapshot.';
+    END IF;
+END;
+$$;
+
+-- Require a valid, positive snapshot amount.
+ALTER TABLE program_fee_schedule_items
+    ALTER COLUMN base_amount_snapshot SET NOT NULL;
+
+ALTER TABLE program_fee_schedule_items
+    ADD CONSTRAINT chk_schedule_item_base_amount_snapshot_positive
+    CHECK (base_amount_snapshot > 0);
+
+COMMENT ON COLUMN program_fee_schedule_items.base_amount_snapshot IS
+    'Catalog amount captured when the fee item is added to the schedule. Later catalog edits must not change this snapshot.';
+
+COMMIT;
+
+--- 004_admission_activation_ledger.sql ---
+BEGIN;
+
+CREATE TABLE admission_fee_activation_ledger (
+    application_id TEXT PRIMARY KEY,
+    student_id TEXT NOT NULL,
+    programme_id TEXT NOT NULL,
+    academic_session TEXT NOT NULL,
+    level TEXT NOT NULL,
+
+    status TEXT NOT NULL DEFAULT 'PENDING'
+        CHECK (status IN ('PENDING', 'COMPLETED', 'FAILED')),
+
+    activated_by TEXT NOT NULL,
+
+    attempts INTEGER NOT NULL DEFAULT 0
+        CHECK (attempts >= 0),
+
+    last_error TEXT,
+    activated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    completed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT admission_fee_ledger_completion_check
+        CHECK (
+            (status = 'COMPLETED' AND completed_at IS NOT NULL)
+            OR
+            (status <> 'COMPLETED' AND completed_at IS NULL)
+        )
+);
+
+CREATE INDEX idx_admission_fee_ledger_status
+    ON admission_fee_activation_ledger (status, created_at);
+
+CREATE INDEX idx_admission_fee_ledger_student
+    ON admission_fee_activation_ledger (student_id, academic_session);
+
+COMMENT ON TABLE admission_fee_activation_ledger IS
+    'Tracks admissions activated for the itemized fee system after go-live and supports safe obligation-generation retries.';
+
+COMMENT ON COLUMN admission_fee_activation_ledger.application_id IS
+    'Unique application identifier from the existing application store.';
+
+COMMENT ON COLUMN admission_fee_activation_ledger.last_error IS
+    'Operational error summary for retry support. Must not contain credentials or unnecessary personal data.';
+
+COMMIT;
+
+--- 005_payment_allocation_scope.sql ---
+BEGIN;
+
+ALTER TABLE student_payments
+    ADD COLUMN allocation_category TEXT,
+    ADD COLUMN fee_catalog_item_id TEXT
+        REFERENCES fee_catalog(id) ON DELETE RESTRICT;
+
+ALTER TABLE student_payments
+    ADD CONSTRAINT chk_payment_allocation_category
+        CHECK (
+            allocation_category IS NULL
+            OR allocation_category IN ('COMPULSORY', 'OPTIONAL')
+        ),
+    ADD CONSTRAINT chk_payment_allocation_scope_exclusive
+        CHECK (
+            NOT (
+                allocation_category IS NOT NULL
+                AND fee_catalog_item_id IS NOT NULL
+            )
+        );
+
+COMMIT;
+
+--- 011_staging_durable_application_state.sql ---
+-- EDOCASTI staging durable state envelope.
+-- The entire DatabaseState is stored as JSONB to preserve every existing
+-- collection, optional property, identifier, and nested record during the
+-- first safe cutover. Relational decomposition can follow incrementally.
+-- Runtime creation is guarded by the dedicated Render staging service ID
+-- and verifies current_database() = 'ecasti_staging_db'.
+
+CREATE TABLE IF NOT EXISTS ecasti_application_state (
+  singleton_id SMALLINT PRIMARY KEY CHECK (singleton_id = 1),
+  state JSONB NOT NULL,
+  revision BIGINT NOT NULL DEFAULT 1 CHECK (revision > 0),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+--- 012_document_fee_catalog_codes.sql ---
+-- EDOCASTI Document Processing Fees via Bursary Fee Catalog
+-- Migration: 012_document_fee_catalog_codes
+--
+-- Designates stable, unique fee_code identifiers on fee_catalog for:
+--   - TRANSCRIPT_PROCESSING_FEE
+--   - FINAL_GRADUATION_CERTIFICATE_FEE
+--
+-- Additive and idempotent: preserves all existing fee_catalog records and
+-- legacy invoice/payment history. Does not seed hardcoded fee prices.
+
+BEGIN;
+
+ALTER TABLE fee_catalog
+    ADD COLUMN IF NOT EXISTS fee_code TEXT;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+          FROM pg_constraint
+         WHERE conname = 'chk_fee_catalog_fee_code_format'
+           AND conrelid = 'fee_catalog'::regclass
+    ) THEN
+        ALTER TABLE fee_catalog
+            ADD CONSTRAINT chk_fee_catalog_fee_code_format
+            CHECK (fee_code IS NULL OR fee_code ~ '^[A-Z0-9_]+$');
+    END IF;
+END $$;
+
+-- Enforce at most one catalog item per designated fee_code while permitting
+-- standard catalog items with NULL fee_code.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_fee_catalog_fee_code
+    ON fee_catalog (fee_code)
+    WHERE fee_code IS NOT NULL;
+
+-- Additive snapshot metadata on legacy_invoices (if present) so document
+-- invoices can preserve the authoritative catalog identity at issuance time.
+DO $$
+BEGIN
+    IF to_regclass('public.legacy_invoices') IS NOT NULL THEN
+        ALTER TABLE legacy_invoices
+            ADD COLUMN IF NOT EXISTS fee_catalog_item_id TEXT;
+        ALTER TABLE legacy_invoices
+            ADD COLUMN IF NOT EXISTS fee_code_snapshot TEXT;
+    END IF;
+END $$;
+
+COMMIT;
+
+=== BACKEND REFERENCES TO MIGRATION TABLES ===
+
+--- SEARCH: fee_catalog ---
+server\services\fees.ts:100: | 'DOCUMENT_FEE_CATALOG_UNAVAILABLE'
+server\services\fees.ts:170: FROM fee_catalog
+server\services\fees.ts:217: 'SELECT id, name FROM fee_catalog WHERE fee_code = $1 FOR SHARE',
+server\services\fees.ts:230: INSERT INTO fee_catalog (
+server\services\fees.ts:244: 'FEE_CATALOG_CREATED',
+server\services\fees.ts:245: 'FEE_CATALOG_ITEM',
+server\services\fees.ts:290: FROM fee_catalog
+server\services\fees.ts:336: UPDATE fee_catalog
+server\services\fees.ts:353: 'FEE_CATALOG_UPDATED',
+server\services\fees.ts:354: 'FEE_CATALOG_ITEM',
+server\services\fees.ts:387: FROM fee_catalog
+server\services\fees.ts:405: 'SELECT id, name FROM fee_catalog WHERE fee_code = $1 AND id <> $2 FOR SHARE',
+server\services\fees.ts:418: UPDATE fee_catalog
+server\services\fees.ts:430: 'FEE_CATALOG_DESIGNATED',
+server\services\fees.ts:431: 'FEE_CATALOG_ITEM',
+server\services\fees.ts:465: 'DOCUMENT_FEE_CATALOG_UNAVAILABLE',
+server\services\fees.ts:477: FROM fee_catalog
+server\services\fees.ts:569: errorCode: 'DOCUMENT_FEE_CATALOG_UNAVAILABLE',
+server\services\fees.ts:589: const found = await client.query('SELECT id FROM fee_catalog WHERE id = $1 FOR UPDATE', [cid]);
+server\services\fees.ts:596: EXISTS (SELECT 1 FROM program_fee_schedule_items WHERE fee_catalog_item_id = $1)
+server\services\fees.ts:597: OR EXISTS (SELECT 1 FROM student_fee_obligations WHERE fee_catalog_item_id = $1)
+server\services\fees.ts:604: await client.query('UPDATE fee_catalog SET is_active = FALSE, updated_at = NOW() WHERE id = $1', [cid]);
+server\services\fees.ts:608: 'FEE_CATALOG_DEACTIVATED',
+server\services\fees.ts:609: 'FEE_CATALOG_ITEM',
+server\services\fees.ts:618: await client.query('DELETE FROM fee_catalog WHERE id = $1', [cid]);
+server\services\fees.ts:622: 'FEE_CATALOG_DELETED',
+server\services\fees.ts:623: 'FEE_CATALOG_ITEM',
+server\services\fees.ts:665: feeCatalogItemId: String(row.fee_catalog_item_id),
+server\services\fees.ts:850: 'SELECT id, name, amount, fee_type, category FROM fee_catalog WHERE id = $1 AND is_active = TRUE FOR SHARE',
+server\services\fees.ts:862: id, schedule_id, fee_catalog_item_id, amount_override, base_amount_snapshot,
+server\services\fees.ts:996: 'DELETE FROM program_fee_schedule_items WHERE id = $1 AND schedule_id = $2 RETURNING id, fee_catalog_item_id',
+server\services\fees.ts:1008: { scheduleItemId: iid, feeCatalogItemId: delRes.rows[0].fee_catalog_item_id },
+server\services\fees.ts:1061: id, schedule_id, fee_catalog_item_id, amount_override, base_amount_snapshot,
+server\services\fees.ts:1064: SELECT gen_random_uuid()::text, $1, fee_catalog_item_id, amount_override, base_amount_snapshot,
+server\services\fees.ts:1259: SELECT id, student_id, programme_id, session, level, fee_catalog_item_id,
+server\services\fees.ts:1283: p.allocation_category, p.fee_catalog_item_id
+server\services\fees.ts:1292: SELECT a.id, a.payment_id, a.obligation_id, a.fee_catalog_item_id,
+server\services\fees.ts:1361: recorded_at, notes, session, allocation_category, fee_catalog_item_id
+server\services\fees.ts:1377: (existing.fee_catalog_item_id || null) === feeCatId;
+server\services\fees.ts:1383: SELECT obligation_id, fee_catalog_item_id, fee_name_snapshot,
+server\services\fees.ts:1402: feeCatalogItemId: r.fee_catalog_item_id,
+server\services\fees.ts:1412: SELECT id, fee_catalog_item_id, fee_name_snapshot, fee_category_snapshot,
+server\services\fees.ts:1417: AND ($3::text IS NULL OR fee_catalog_item_id = $3)
+server\services\fees.ts:1445: recorded_by, recorded_at, notes, session, allocation_category, fee_catalog_item_id
+server\services\fees.ts:1487: id, payment_id, obligation_id, fee_catalog_item_id,
+server\services\fees.ts:1496: ob.fee_catalog_item_id,
+server\services\fees.ts:1504: feeCatalogItemId: ob.fee_catalog_item_id,
+server\services\fees.ts:1615: id, student_id, programme_id, session, level, fee_catalog_item_id,
+server\services\fees.ts:1620: SELECT gen_random_uuid()::text, $1, $2, $3, $4, item.fee_catalog_item_id,
+server\services\migrations.ts:51: '012_document_fee_catalog_codes',
+server\services\migrations.ts:64: { table: 'fee_catalog' },
+server\services\migrations.ts:73: '012_document_fee_catalog_codes': [{ table: 'fee_catalog', columns: ['fee_code'] }],
+server\services\studentFinance.ts:90: documentFeeSource: 'BURSARY_FEE_CATALOG' | 'EXISTING_INVOICE_SNAPSHOT' | 'UNAVAILABLE';
+server\services\studentFinance.ts:981: ? 'BURSARY_FEE_CATALOG'
+
+--- SEARCH: program_fee_schedule ---
+server\services\fees.ts:596: EXISTS (SELECT 1 FROM program_fee_schedule_items WHERE fee_catalog_item_id = $1)
+server\services\fees.ts:696: 'SELECT id, status, is_active FROM program_fee_schedule WHERE id = $1 FOR UPDATE',
+server\services\fees.ts:719: FROM program_fee_schedule s
+server\services\fees.ts:720: LEFT JOIN program_fee_schedule_items si ON si.schedule_id = s.id
+server\services\fees.ts:744: FROM program_fee_schedule s
+server\services\fees.ts:745: LEFT JOIN program_fee_schedule_items si ON si.schedule_id = s.id
+server\services\fees.ts:756: SELECT * FROM program_fee_schedule_items
+server\services\fees.ts:792: INSERT INTO program_fee_schedule (
+server\services\fees.ts:811: 'PROGRAM_FEE_SCHEDULE',
+server\services\fees.ts:861: INSERT INTO program_fee_schedule_items (
+server\services\fees.ts:883: 'PROGRAM_FEE_SCHEDULE',
+server\services\fees.ts:933: FROM program_fee_schedule_items
+server\services\fees.ts:949: 'UPDATE program_fee_schedule_items SET amount_override = $1, allocation_priority = $2 WHERE id = $3 AND schedule_id = $4',
+server\services\fees.ts:958: 'PROGRAM_FEE_SCHEDULE',
+server\services\fees.ts:996: 'DELETE FROM program_fee_schedule_items WHERE id = $1 AND schedule_id = $2 RETURNING id, fee_catalog_item_id',
+server\services\fees.ts:1006: 'PROGRAM_FEE_SCHEDULE',
+server\services\fees.ts:1038: 'SELECT id, programme_id, session, level FROM program_fee_schedule WHERE id = $1 FOR SHARE',
+server\services\fees.ts:1051: INSERT INTO program_fee_schedule (
+server\services\fees.ts:1060: INSERT INTO program_fee_schedule_items (
+server\services\fees.ts:1066: FROM program_fee_schedule_items
+server\services\fees.ts:1075: 'PROGRAM_FEE_SCHEDULE',
+server\services\fees.ts:1102: 'SELECT id, status, is_active FROM program_fee_schedule WHERE id = $1 FOR UPDATE',
+server\services\fees.ts:1116: 'SELECT COUNT(*)::integer AS item_count FROM program_fee_schedule_items WHERE schedule_id = $1',
+server\services\fees.ts:1123: "UPDATE program_fee_schedule SET status = 'PUBLISHED', published_at = NOW() WHERE id = $1",
+server\services\fees.ts:1130: 'PROGRAM_FEE_SCHEDULE',
+server\services\fees.ts:1157: 'SELECT id, status FROM program_fee_schedule WHERE id = $1 FOR UPDATE',
+server\services\fees.ts:1167: "UPDATE program_fee_schedule SET status = 'DRAFT', published_at = NULL WHERE id = $1",
+server\services\fees.ts:1174: 'PROGRAM_FEE_SCHEDULE',
+server\services\fees.ts:1202: 'SELECT id, status, is_active FROM program_fee_schedule WHERE id = $1 FOR UPDATE',
+server\services\fees.ts:1217: "UPDATE program_fee_schedule SET is_active = FALSE, status = 'DRAFT', published_at = NULL WHERE id = $1",
+server\services\fees.ts:1222: await client.query('UPDATE program_fee_schedule SET is_active = TRUE WHERE id = $1', [sid]);
+server\services\fees.ts:1236: 'PROGRAM_FEE_SCHEDULE',
+server\services\fees.ts:1581: SELECT id FROM program_fee_schedule
+server\services\fees.ts:1598: FROM program_fee_schedule_items AS item
+server\services\fees.ts:1625: FROM program_fee_schedule_items AS item
+server\services\migrations.ts:65: { table: 'program_fee_schedule' },
+server\services\migrations.ts:69: '003_fee_schedule_amount_snapshot': [{ table: 'program_fee_schedule_items' }],
+
+--- SEARCH: program_fee_schedule_items ---
+server\services\fees.ts:596: EXISTS (SELECT 1 FROM program_fee_schedule_items WHERE fee_catalog_item_id = $1)
+server\services\fees.ts:720: LEFT JOIN program_fee_schedule_items si ON si.schedule_id = s.id
+server\services\fees.ts:745: LEFT JOIN program_fee_schedule_items si ON si.schedule_id = s.id
+server\services\fees.ts:756: SELECT * FROM program_fee_schedule_items
+server\services\fees.ts:861: INSERT INTO program_fee_schedule_items (
+server\services\fees.ts:933: FROM program_fee_schedule_items
+server\services\fees.ts:949: 'UPDATE program_fee_schedule_items SET amount_override = $1, allocation_priority = $2 WHERE id = $3 AND schedule_id = $4',
+server\services\fees.ts:996: 'DELETE FROM program_fee_schedule_items WHERE id = $1 AND schedule_id = $2 RETURNING id, fee_catalog_item_id',
+server\services\fees.ts:1060: INSERT INTO program_fee_schedule_items (
+server\services\fees.ts:1066: FROM program_fee_schedule_items
+server\services\fees.ts:1116: 'SELECT COUNT(*)::integer AS item_count FROM program_fee_schedule_items WHERE schedule_id = $1',
+server\services\fees.ts:1598: FROM program_fee_schedule_items AS item
+server\services\fees.ts:1625: FROM program_fee_schedule_items AS item
+server\services\migrations.ts:69: '003_fee_schedule_amount_snapshot': [{ table: 'program_fee_schedule_items' }],
+
+--- SEARCH: student_fee_obligations ---
+server\services\fees.ts:597: OR EXISTS (SELECT 1 FROM student_fee_obligations WHERE fee_catalog_item_id = $1)
+server\services\fees.ts:1263: FROM student_fee_obligations
+server\services\fees.ts:1414: FROM student_fee_obligations
+server\services\fees.ts:1481: 'UPDATE student_fee_obligations SET amount_paid = $1, balance = $2, status = $3 WHERE id = $4',
+server\services\fees.ts:1614: INSERT INTO student_fee_obligations (
+server\services\fees.ts:1644: 'STUDENT_FEE_OBLIGATIONS_GENERATED',
+server\services\migrations.ts:66: { table: 'student_fee_obligations' },
+
+--- SEARCH: student_payments ---
+server\services\fees.ts:1284: FROM student_payments p
+server\services\fees.ts:1295: INNER JOIN student_payments p ON p.id = a.payment_id
+server\services\fees.ts:1362: FROM student_payments
+server\services\fees.ts:1443: INSERT INTO student_payments (
+
+--- SEARCH: student_payment_allocations ---
+server\services\fees.ts:1294: FROM student_payment_allocations a
+server\services\fees.ts:1385: FROM student_payment_allocations
+server\services\fees.ts:1486: INSERT INTO student_payment_allocations (
+server\services\migrations.ts:71: '005_payment_allocation_scope': [{ table: 'student_payment_allocations' }],
+
+--- SEARCH: fee_audit_logs ---
+server\services\fees.ts:74: INSERT INTO fee_audit_logs (
+server\services\migrations.ts:46: '002_fee_audit_logs',
+server\services\migrations.ts:68: '002_fee_audit_logs': [{ table: 'fee_audit_logs' }],
+
+--- SEARCH: admission_fee_activation_ledger ---
+server\services\fees.ts:1710: INSERT INTO admission_fee_activation_ledger (
+server\services\fees.ts:1721: FROM admission_fee_activation_ledger
+server\services\fees.ts:1743: UPDATE admission_fee_activation_ledger
+server\services\fees.ts:1795: UPDATE admission_fee_activation_ledger
+server\services\fees.ts:1828: UPDATE admission_fee_activation_ledger
+server\services\fees.ts:1890: FROM admission_fee_activation_ledger
+server\services\migrations.ts:70: '004_admission_activation_ledger': [{ table: 'admission_fee_activation_ledger' }],
+
+--- SEARCH: ecasti_application_state ---
+server\db.ts:215: CREATE TABLE IF NOT EXISTS ecasti_application_state (
+server\db.ts:223: const res = await client.query('SELECT state FROM ecasti_application_state WHERE singleton_id = 1');
+server\db.ts:230: `UPDATE ecasti_application_state
+server\db.ts:239: 'INSERT INTO ecasti_application_state (singleton_id, state) VALUES (1, $1::jsonb)',
+server\db.ts:532: `UPDATE ecasti_application_state
+server\services\migrations.ts:72: '011_staging_durable_application_state': [{ table: 'ecasti_application_state' }],
+
+--- SEARCH: legacy_invoices ---
+No backend references found.
+
+--- SEARCH: fee_code ---
+server\services\fees.ts:85: export const DOCUMENT_FEE_CODES = {
+server\services\fees.ts:91: (typeof DOCUMENT_FEE_CODES)[keyof typeof DOCUMENT_FEE_CODES];
+server\services\fees.ts:93: export const ALLOWED_DESIGNATED_FEE_CODES = new Set<string>([
+server\services\fees.ts:94: DOCUMENT_FEE_CODES.TRANSCRIPT,
+server\services\fees.ts:95: DOCUMENT_FEE_CODES.FINAL_CERTIFICATE,
+server\services\fees.ts:129: if (!ALLOWED_DESIGNATED_FEE_CODES.has(clean)) {
+server\services\fees.ts:131: `Invalid fee code "${clean}". Allowed designated codes are ${DOCUMENT_FEE_CODES.TRANSCRIPT} and ${DOCUMENT_FEE_CODES.FINAL_CERTIFICATE}.`
+server\services\fees.ts:141: `A valid designated fee code is required (${DOCUMENT_FEE_CODES.TRANSCRIPT} or ${DOCUMENT_FEE_CODES.FINAL_CERTIFICATE}).`
+server\services\fees.ts:156: feeCode: row.fee_code ?? null,
+server\services\fees.ts:169: description, fee_code, created_at, updated_at
+server\services\fees.ts:217: 'SELECT id, name FROM fee_catalog WHERE fee_code = $1 FOR SHARE',
+server\services\fees.ts:232: description, fee_code, created_at, updated_at
+server\services\fees.ts:236: description, fee_code, created_at, updated_at
+server\services\fees.ts:289: description, fee_code, created_at, updated_at
+server\services\fees.ts:342: description, fee_code, created_at, updated_at
+server\services\fees.ts:386: description, fee_code, created_at, updated_at
+server\services\fees.ts:405: 'SELECT id, name FROM fee_catalog WHERE fee_code = $1 AND id <> $2 FOR SHARE',
+server\services\fees.ts:419: SET fee_code = $1, updated_at = NOW()
+server\services\fees.ts:422: description, fee_code, created_at, updated_at
+server\services\fees.ts:456: const feeCode = DOCUMENT_FEE_CODES[docType];
+server\services\fees.ts:476: description, fee_code, created_at, updated_at
+server\services\fees.ts:478: WHERE fee_code = $1
+server\services\fees.ts:566: const feeCode = DOCUMENT_FEE_CODES[docType];
+server\services\migrations.ts:73: '012_document_fee_catalog_codes': [{ table: 'fee_catalog', columns: ['fee_code'] }],
+
+--- SEARCH: persistStateToPostgres ---
+server\db.ts:523: void this.persistStateToPostgres(snapshot);
+server\db.ts:527: private async persistStateToPostgres(snapshot: string): Promise<void> {
+
+--- SEARCH: saveState ---
+server\db.ts:487: this.saveState(parsed);
+server\db.ts:503: this.saveState(seed);
+server\db.ts:511: public saveState(customState?: Record<string, any>): void {
+server\db.ts:570: this.saveState();
+server\routes\api.ts:566: db.saveState();
+server\routes\api.ts:583: db.saveState();
+server\routes\api.ts:642: db.saveState();
+server\routes\api.ts:714: db.saveState();
+server\routes\api.ts:735: db.saveState();
+server\routes\api.ts:788: db.saveState();
+server\routes\api.ts:804: db.saveState();
+server\routes\api.ts:876: db.saveState();
+server\routes\api.ts:907: db.saveState();
+server\routes\api.ts:954: db.saveState();
+server\routes\api.ts:1069: db.saveState();
+server\routes\api.ts:1139: db.saveState();
+server\routes\api.ts:1237: db.saveState();
+server\routes\api.ts:1358: db.saveState();
+server\routes\api.ts:1399: db.saveState();
+server\routes\api.ts:1423: db.saveState();
+server\routes\api.ts:1438: db.saveState();
+server\routes\api.ts:1723: db.saveState();
+server\routes\api.ts:1835: db.saveState();
+server\routes\api.ts:1860: db.saveState();
+server\routes\api.ts:1909: db.saveState();
+server\routes\api.ts:1943: db.saveState();
+server\routes\api.ts:1974: db.saveState();
+server\routes\api.ts:2006: db.saveState();
+server\routes\api.ts:2023: db.saveState();
+server\routes\api.ts:2106: db.saveState();
+server\routes\api.ts:2178: db.saveState();
+server\routes\api.ts:2195: db.saveState();
+server\routes\api.ts:2248: db.saveState();
+server\routes\api.ts:2274: db.saveState();
+server\routes\api.ts:2289: db.saveState();
+server\routes\api.ts:2716: db.saveState();
+server\routes\api.ts:3185: db.saveState();
+server\routes\api.ts:3231: db.saveState();
+server\routes\api.ts:3261: db.saveState();
+server\routes\api.ts:3276: db.saveState();
+server\routes\api.ts:3310: db.saveState();
+server\routes\api.ts:3327: db.saveState();
+server\routes\api.ts:3464: db.saveState();
+server\routes\api.ts:3494: db.saveState();
+server\routes\api.ts:3537: db.saveState();
+server\routes\api.ts:3575: db.saveState();
+server\routes\api.ts:3675: db.saveState();
+server\routes\api.ts:3786: db.saveState();
+server\routes\api.ts:3933: db.saveState();
+server\routes\api.ts:3953: db.saveState();
+server\routes\api.ts:4107: db.saveState();
+server\routes\api.ts:4151: db.saveState();
+server\routes\api.ts:4168: db.saveState();
+server\routes\api.ts:4521: db.saveState();
+server\routes\api.ts:4568: db.saveState();
+server\routes\api.ts:4621: db.saveState();
+server\routes\api.ts:4695: db.saveState();
+server\routes\api.ts:4760: db.saveState();
+server\routes\api.ts:4777: db.saveState();
+server\routes\api.ts:5135: db.saveState();
+server\routes\api.ts:5187: db.saveState();
+server\routes\api.ts:5297: db.saveState();
+server\routes\api.ts:5378: if (eligible.length > 0) db.saveState();
+server\routes\api.ts:5451: if (eligible.length > 0) db.saveState();
+server\routes\api.ts:5496: db.saveState();
+server\routes\api.ts:5567: db.saveState();
+server\routes\api.ts:5651: db.saveState();
+server\routes\api.ts:5727: db.saveState();
+server\routes\api.ts:5850: db.saveState();
+server\routes\api.ts:5922: db.saveState();
+server\routes\api.ts:6025: db.saveState();
+server\routes\api.ts:6172: db.saveState();
+server\routes\api.ts:6233: db.saveState();
+server\routes\api.ts:6405: db.saveState();
+server\routes\api.ts:6542: db.saveState();
+server\routes\api.ts:6605: db.saveState();
+server\routes\api.ts:6622: db.saveState();
+server\routes\api.ts:6693: db.saveState();
+server\routes\api.ts:6773: db.saveState();
+server\routes\api.ts:6790: db.saveState();
+server\routes\api.ts:6877: db.saveState();
+server\routes\api.ts:6908: db.saveState();
+server\routes\api.ts:6947: if (rec.changed) db.saveState();
+server\routes\api.ts:6964: if (rec.changed) db.saveState();
+server\routes\api.ts:6996: db.saveState();
+server\routes\api.ts:7050: db.saveState();
+server\routes\api.ts:7143: db.saveState();
+server\routes\api.ts:7176: db.saveState();
+server\routes\api.ts:7229: db.saveState();
+server\routes\api.ts:7251: db.saveState();
+server\routes\api.ts:7268: db.saveState();
+server\routes\api.ts:7285: db.saveState();
+server\routes\api.ts:7349: db.saveState();
+server\routes\api.ts:7382: db.saveState();
+server\routes\api.ts:7399: db.saveState();
+server\routes\api.ts:7466: db.saveState();
+server\routes\api.ts:7535: db.saveState();
+server\routes\api.ts:7578: db.saveState();
+server\routes\api.ts:7595: db.saveState();
+server\routes\api.ts:7706: db.saveState();
+server\routes\api.ts:7747: db.saveState();
+server\routes\api.ts:7788: db.saveState();
+server\routes\api.ts:7814: db.saveState();
+server\routes\api.ts:7839: db.saveState();
+server\routes\api.ts:7896: db.saveState();
+server\routes\api.ts:7956: db.saveState();
+server\routes\api.ts:7982: db.saveState();
+server\routes\api.ts:8009: db.saveState();
+server\routes\documentsV2.ts:83: db.saveState();
+server\routes\documentsV2.ts:147: db.saveState();
+server\routes\documentsV2.ts:313: db.saveState();
+server\routes\documentsV2.ts:513: db.saveState();
+server\routes\documentsV2.ts:581: db.saveState();
+server\routes\documentsV2.ts:597: db.saveState();
+server\routes\progression.ts:119: db.saveState();
+server\routes\progression.ts:284: if (outcome.changed) db.saveState();
+server\routes\progression.ts:306: if (batch.changed) db.saveState();
+server\routes\progression.ts:401: if (syncOutcome.changed) db.saveState();
+server\routes\progression.ts:450: if (syncOutcome.changed) db.saveState();
+server\routes\progression.ts:941: db.saveState();
+server\routes\progression.ts:1160: db.saveState();
+server\routes\progression.ts:1270: db.saveState();
+server\routes\progression.ts:1326: db.saveState();
+server\routes\progression.ts:1367: db.saveState();
+server\routes\progression.ts:1524: db.saveState();
+server\services\demoData.ts:250: db.saveState();
+server\services\demoData.ts:290: db.saveState();
+server\services\demoData.ts:360: db.saveState();
+server\services\demoData.ts:421: db.saveState();
+server\services\demoData.ts:481: db.saveState();
+server\services\demoData.ts:640: db.saveState();
+
+=== JSON DATA COLLECTION INVENTORY ===
+Collection: users | Count: 18
+Collection: courses | Count: 107
+Collection: results | Count: 6
+Collection: invoices | Count: 0
+Collection: payments | Count: 1
+Collection: settings | Count: Not an array
+Collection: students | Count: 1
+Collection: auditLogs | Count: 193
+Collection: attendance | Count: 0
+Collection: feeWaivers | Count: 0
+Collection: programmes | Count: 25
+Collection: departments | Count: 22
+Collection: pageContent | Count: Not an array
+Collection: applications | Count: 1
+Collection: feeSchedules | Count: 0
+Collection: newsArticles | Count: 5
+Collection: sliderSlides | Count: 3
+Collection: registrations | Count: 2
+Collection: supportTickets | Count: 0
+Collection: feeCatalogItems | Count: 0
+Collection: issuedDocuments | Count: 0
+Collection: studentPayments | Count: 0
+Collection: progressionHistory | Count: 3
+Collection: passwordResetTokens | Count: 0
+Collection: programFeeSchedules | Count: 0
+Collection: studentFeeObligations | Count: 0
+Collection: programFeeScheduleItems | Count: 0
+Collection: studentPaymentAllocations | Count: 0
+Collection: uploadedDocuments | Count: 2
+Collection: schools | Count: 4
+Collection: supportingDocumentConfigs | Count: 14
+Collection: resultComplaints | Count: 0
+Collection: advancementRequests | Count: 0
+Collection: guestUploadedDocuments | Count: 0
+Collection: _v2AcademicMigrationApplied | Count: Not an array
+
+=== REVIEW COMPLETED ===
+No server started.
+No database accessed.
+No source or institutional data modified.

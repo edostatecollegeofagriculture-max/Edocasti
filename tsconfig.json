@@ -1,0 +1,48 @@
+{
+    "compilerOptions":  {
+                            "target":  "ES2022",
+                            "experimentalDecorators":  true,
+                            "useDefineForClassFields":  false,
+                            "module":  "ESNext",
+                            "types":  [
+                                          "vite/client"
+                                      ],
+                            "lib":  [
+                                        "ES2022",
+                                        "DOM",
+                                        "DOM.Iterable"
+                                    ],
+                            "skipLibCheck":  true,
+                            "moduleResolution":  "bundler",
+                            "isolatedModules":  true,
+                            "moduleDetection":  "force",
+                            "allowJs":  true,
+                            "jsx":  "react-jsx",
+                            "paths":  {
+                                          "@/*":  [
+                                                      "./*"
+                                                  ]
+                                      },
+                            "allowImportingTsExtensions":  true,
+                            "noEmit":  true
+                        },
+    "include":  [
+                    "src/**/*.ts",
+                    "src/**/*.tsx",
+                    "vite.config.ts",
+                    "server.ts",
+                    "server/**/*.ts"
+                ],
+    "exclude":  [
+                    "node_modules",
+                    "dist",
+                    "EDOCASTI-backup-*",
+                    "EDOCASTI-Update-Package",
+                    "EDOCASTI-Implementation-Update-*",
+                    "scripts/trace-inject2.ts",
+                    "scripts/tsc-diagnose.ts",
+                    "scripts/check-dean-workflow.ts",
+                    "scripts/verify-dean-workflow.ts",
+                    "server/apiRouter.BEFORE-PUSH.20261127-151248.ts"
+                ]
+}
