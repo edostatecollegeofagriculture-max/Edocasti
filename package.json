@@ -25,7 +25,8 @@
     "test:result-approval-authorization": "tsx scripts/test-result-approval-authorization.ts",
     "test:demo-data-authorization": "tsx scripts/test-demo-data-authorization.ts",
     "test:document-fee-catalog": "tsx scripts/test-document-fee-catalog.ts",
-    "test:production-readiness": "tsx scripts/test-production-readiness.ts"
+    "test:production-readiness": "tsx scripts/test-production-readiness.ts",
+    "test:postgres-state-store": "tsx scripts/test-postgres-state-store.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
