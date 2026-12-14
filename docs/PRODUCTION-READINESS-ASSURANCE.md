@@ -94,3 +94,19 @@ Evidence boundary:
 - No application was started and no Neon application tables were queried or changed for this review.
 - Restart/read-back, interruption recovery, and multi-instance concurrency tests remain pending and must use a disposable database.
 - A reconciliation-required startup now intentionally stops; operators must not bypass this by editing durable state manually.
+
+
+## B3 production JSON-fallback startup guard — 2026-12-14
+
+A further startup-order review found that the database singleton was constructed during module import, before the production validator in `server.ts` ran. That ordering could allow local JSON loading or seed-file creation before invalid production configuration was rejected.
+
+Correction:
+- `DatabaseEngine` now calls `validateProductionEnvironment()` at the beginning of its constructor, before `loadDatabase()` and before any local JSON directory/file operation.
+- Production configuration therefore must pass the required PostgreSQL URL, PostgreSQL-state mode, expected database identity, JWT, CORS and financial-control checks before the singleton can initialize.
+- The existing PostgreSQL-mode branch still avoids reading local JSON and only supplies an in-memory seed-shaped placeholder until the verified durable PostgreSQL state is loaded; it does not persist that placeholder.
+- Production-readiness tests now explicitly cover disabled PostgreSQL state, read-only inspection mode, and an empty database URL.
+
+Evidence boundary:
+- This is a code-level startup-order correction. Runtime boot rejection evidence is still pending.
+- No application was started and no database was accessed or modified for this change.
+- The pull request remains draft and must not be merged or deployed until all applicable release gates are satisfied.
