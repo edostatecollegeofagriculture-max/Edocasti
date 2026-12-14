@@ -1,4 +1,9 @@
 import assert from 'node:assert/strict';
+
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { validateProductionEnvironment } from '../server/productionReadiness';
 
 const valid = {
@@ -57,4 +62,45 @@ assert.throws(
   () => validateProductionEnvironment({ ...valid, DATABASE_URL: '' }),
   /DATABASE_URL is required/
 );
-console.log('RESULT: production readiness configuration tests passed');
+
+
+// Importing the database module with invalid production persistence settings
+// must fail before it creates the configured local JSON data directory.
+const isolatedRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'edocasti-b3-'));
+const forbiddenDataDirectory = path.join(isolatedRoot, 'must-not-be-created');
+const forbiddenDataFile = path.join(forbiddenDataDirectory, 'database.json');
+
+try {
+  const child = spawnSync(
+    process.execPath,
+    ['--import', 'tsx', '--input-type=module', '-e', "await import('./server/db.ts')"],
+    {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        NODE_ENV: 'production',
+        DATABASE_URL: '',
+        EDOCASTI_USE_POSTGRES_STATE: 'false',
+        EDOCASTI_EXPECTED_DATABASE_NAME: '',
+        EDOCASTI_DATA_FILE: forbiddenDataFile,
+      },
+    }
+  );
+
+  assert.notEqual(child.status, 0, 'Database module import must reject invalid production configuration.');
+  assert.match(
+    child.stderr + child.stdout,
+    /Production configuration rejected/,
+    'Database module import must fail through the production configuration guard.'
+  );
+  assert.equal(
+    fs.existsSync(forbiddenDataDirectory),
+    false,
+    'Invalid production startup must not create the local JSON data directory.'
+  );
+} finally {
+  fs.rmSync(isolatedRoot, { recursive: true, force: true });
+}
+
+console.log('RESULT: production readiness configuration and startup-order tests passed');
