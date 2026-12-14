@@ -1,0 +1,80 @@
+# EDOCASTI Production Readiness Assurance
+
+**Status:** implementation baseline and evidence checklist; not a production approval.
+
+## Scope and safety boundary
+
+This change set adds fail-closed production configuration checks, hardened HTTP defaults, and a repeatable configuration test. It does not access a database, execute SQL, perform a backup/restore, provision Render, or claim security/UAT sign-off.
+
+## Required production configuration
+
+Configure these values in the Render dashboard (never commit secrets):
+
+| Variable | Required value |
+|---|---|
+| NODE_ENV | production |
+| DATABASE_URL | approved production PostgreSQL connection string |
+| EDOCASTI_USE_POSTGRES_STATE | true |
+| EDOCASTI_EXPECTED_DATABASE_NAME | exact approved database name |
+| JWT_SECRET | random secret, at least 32 characters |
+| CORS_ORIGIN | comma-separated HTTPS origins, no paths |
+| FEE_MANAGEMENT_ENABLED | false until separately approved |
+| EDOCASTI_ALLOW_STARTUP_MIGRATIONS | true only after backup, migration review and explicit release approval |
+
+The application now rejects production startup when these are missing/invalid. PostgreSQL identity verification remains enforced by `server/neon.ts`. Production JWT startup no longer falls back to an ephemeral secret.
+
+## Code review findings from the current baseline
+
+- PostgreSQL state writes use a singleton revision compare-and-swap (`WHERE revision = expectedRevision`) and refuse conflicts. The queue is process-local; this is not a multi-writer coordination mechanism. A second application instance can cause a revision conflict, which should fail closed rather than silently overwrite.
+- PostgreSQL mode initializes from the durable JSONB state row and refuses an empty state table. It does not import local JSON as production truth.
+- Startup migration runner supports a dry-run flag and has an allowlist of 001–005, 011 and 012. Migrations 006–010 are explicitly deferred by the runner. The allowlist is not proof that any particular production database has applied them.
+- Migration 001 creates fee catalog, schedules, obligations, payments and allocations with uniqueness and consistency constraints.
+- Migration 002 creates fee audit records and immutability triggers.
+- Migration 003 adds and backfills schedule amount snapshots; it can fail if any row cannot be linked to a catalog amount.
+- Migration 004 creates an admission activation retry ledger.
+- Migration 005 constrains payment allocation scope.
+- Migration 011 creates the durable application-state JSONB envelope.
+- Migration 012 adds nullable fee codes and unique code indexing; it also conditionally adds legacy invoice snapshot columns.
+- Payment/acceptance settlement service entry points inspected in the current source throw 503 before their legacy mock settlement code. Keep fee management disabled until payment provider, reconciliation, refund, and audit controls are approved.
+
+## Evidence still required (do not mark PASS from code inspection alone)
+
+| ID | Evidence / owner | Status |
+|---|---|---|
+| B1 | Disposable wrong-database identity rejection test | Pending |
+| B2 | Staging write, process restart, read-back evidence | Pending |
+| B3 | Render production boot without DATABASE_URL must fail | Guard implemented; runtime evidence pending |
+| B4 | Two concurrent writers and revision-conflict evidence | Code uses revision CAS; runtime test pending |
+| B5 | Rollback evidence | Prior migration-010 disposable test reported by project owner; attach logs |
+| B6 | Repeat-run evidence | Prior migration-010 disposable test reported by project owner; attach logs |
+| B7 | Signed migration-by-migration SQL review | SQL reviewed for scope; DBA approval pending |
+| B8 | Confirm applied/deferred status from target database | Pending; 006–010 are deferred by current allowlist |
+| B9 | Restore backup to isolated fresh database and boot | Pending |
+| C1–C8 | Written suspension exception, owner, review/expiry date and audit treatment | Pending institutional decision |
+| D1–D9 | Security and functional test evidence | Pending independent test execution |
+| E1–E8 | Representative workflow UAT and institutional sign-off | Pending institutional participation |
+| F1–F10 | Render config, HTTPS, backups, monitoring, restart, rollback, production build and UAT evidence | Pending operations sign-off |
+
+## Financial suspension policy record (approval required)
+
+- State: online payment settlement disabled by application guard; Render default remains `FEE_MANAGEMENT_ENABLED=false`.
+- Named policy owner: **UNASSIGNED — institution must designate**.
+- Effective date: **to be recorded by institution**.
+- Review/expiry date: **UNASSIGNED — institution must approve**.
+- Student-facing explanation: application settlement endpoints return HTTP 503 with a clear message that no payment has been recorded. Confirm the frontend displays this message and provides an approved alternative payment/contact instruction before UAT.
+- C1–C8 audit treatment: mark payment-provider-dependent checks **N/A only while suspension is formally approved and active**; retain all applicable controls for historical payment data, access, audit, reconciliation and reporting. Record the approving authority and date.
+
+## Test commands for local pull
+
+```powershell
+npm ci
+npm run test:production-readiness
+npm run lint
+npm run build
+```
+
+Run the full existing test suite as well. These commands do not require a production database. Database tests must use disposable, isolated databases only.
+
+## Release gates
+
+Do not enable startup migrations or deploy to production until the approved database name, backup/restore evidence, migration sign-off, environment values, security test report, UAT sign-off, and rollback owner/runbook are recorded. The pull request is intentionally a draft for local verification and review.
