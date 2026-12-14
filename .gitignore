@@ -47,3 +47,7 @@ PHASE2-*/
 PHASE3-*/
 PHASE2-*.txt
 PHASE3-*.txt
+dist/
+server.js
+dist/
+server.js
