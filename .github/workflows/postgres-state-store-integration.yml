@@ -41,6 +41,7 @@ jobs:
       DATABASE_URL: postgresql://edocasti_test:edocasti_test@127.0.0.1:5432/edocasti_test
       EDOCASTI_EXPECTED_DATABASE_NAME: edocasti_test
       EDOCASTI_USE_POSTGRES_STATE: 'true'
+      EDOCASTI_TEST_ALLOW_INSECURE_LOCAL_PG: 'true'
 
     steps:
       - name: Checkout
