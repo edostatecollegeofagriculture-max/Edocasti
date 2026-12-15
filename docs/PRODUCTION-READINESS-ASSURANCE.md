@@ -41,7 +41,7 @@ The application now rejects production startup when these are missing/invalid. P
 
 | ID | Evidence / owner | Status |
 |---|---|---|
-| B1 | Disposable wrong-database identity rejection test | Pending |
+| B1 | Disposable wrong-database identity rejection test | PASS - local PostgreSQL 18 identity mismatch; read-only query; rejected client released |
 | B2 | Staging write, process restart, read-back evidence | Pending |
 | B3 | Production boot without DATABASE_URL must fail before listening or JSON fallback | PASS - local production bundle rejection; Render runtime not exercised |
 | B4 | Two concurrent writers and revision-conflict evidence | Code uses revision CAS; runtime test pending |
@@ -170,3 +170,24 @@ Execution environment reported by the operator: Windows, Node.js 24.18.0, npm 11
 **Evidence boundary:** This verifies the locally built production bundle at the recorded commit. It does not constitute a boot test on Render, a deployment, a production database test, or approval to enable migrations or deploy. Render-specific startup behavior remains unverified and must be checked separately in the deployment environment without connecting to institutional data.
 
 The machine-readable test record is `B3-STARTUP-EVIDENCE/20261215/b3-startup-manifest.json`.
+
+
+## B1 disposable PostgreSQL identity rejection evidence - 2026-12-15
+
+**Result: PASS - the application rejected a deliberately mismatched database identity and released the rejected client.**
+
+The focused test exercised the real `getPgClient()` identity-verification path against the existing disposable local PostgreSQL 18 database:
+
+- Host and port: `127.0.0.1:5433`
+- Actual database: `edocasti_recovery_source`
+- Database role: `edocasti_app`
+- Deliberately incorrect expected database name: `edocasti_recovery_source_B1_MISMATCH`
+- Exactly one query was issued: `SELECT current_database() AS database_name`.
+- The application raised the expected PostgreSQL identity mismatch error, identifying both the expected and actual database names.
+- The rejected client was released exactly once.
+
+**Safety boundary:** No application data or schema was changed, no migration was run, and the separate restore database was not accessed. No production/Neon database or institutional data was accessed. This focused test does not establish production connectivity, full application startup, or institutional database readiness.
+
+Machine-readable evidence: `B1-IDENTITY-EVIDENCE/20261215/b1-identity-manifest.json`.
+
+The test was executed locally from commit `43df9cf250df63d883e60ae296da7cc058f652b7`; the evidence records the operator-provided PowerShell output.
