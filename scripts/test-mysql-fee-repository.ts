@@ -27,6 +27,19 @@ await r.setMysqlFeeScheduleActive(schedule.id,false,'test-bursar',null);
 await r.setMysqlFeeScheduleActive(clone.id,true,'test-bursar',null);
 await r.deleteMysqlFeeCatalogItem(scheduleFee.id,'test-bursar',null).then(result=>assert.equal(result.deactivated,true));
 
+const oneTime=await r.createMysqlFeeCatalogItem({actorUserId:'test-bursar',name:'Admission processing',amount:5000,feeType:'ONE_TIME',category:'COMPULSORY',description:'',feeCode:null,ipAddress:null});
+await r.addMysqlFeeScheduleItem({scheduleId:clone.id,feeCatalogItemId:oneTime.id,amountOverride:null,allocationPriority:1,actorUserId:'test-bursar',ipAddress:null});
+await r.publishMysqlProgramFeeSchedule(clone.id,'test-bursar',null);
+const generated=await r.generateMysqlStudentFeeObligations('student-3','programme-1','2026/2027','ND I','ADMISSION','test-bursar',null);
+assert.equal(generated.generatedCount,2);assert.equal(generated.skippedCount,0);
+const repeated=await r.generateMysqlStudentFeeObligations('student-3','programme-1','2026/2027','ND I','ADMISSION','test-bursar',null);
+assert.equal(repeated.generatedCount,0);assert.equal(repeated.skippedCount,2);
+const nextSessionFee=await r.createMysqlFeeCatalogItem({actorUserId:'test-bursar',name:'Next session laboratory',amount:3000,feeType:'PER_SESSION',category:'OPTIONAL',description:'',feeCode:null,ipAddress:null});
+const nextSchedule=await r.createMysqlProgramFeeSchedule({programmeId:'programme-1',session:'2027/2028',level:'ND II',actorUserId:'test-bursar',ipAddress:null});
+await r.addMysqlFeeScheduleItem({scheduleId:nextSchedule.id,feeCatalogItemId:nextSessionFee.id,amountOverride:null,allocationPriority:1,actorUserId:'test-bursar',ipAddress:null});
+await r.publishMysqlProgramFeeSchedule(nextSchedule.id,'test-bursar',null);
+const nextGenerated=await r.generateMysqlStudentFeeObligations('student-3','programme-1','2027/2028','ND II','NEW_SESSION','test-bursar',null);
+assert.equal(nextGenerated.generatedCount,1);assert.equal(nextGenerated.totalAmount,3000);
 await admin.execute("INSERT INTO edocasti_fee_repo_test.student_fee_obligations (id,student_id,programme_id,session,level,fee_catalog_item_id,fee_name_snapshot,fee_category_snapshot,fee_type_snapshot,allocation_priority_snapshot,amount_due,amount_paid,balance,status,source,generated_at) VALUES ('ob1','student-1','programme-1','2026/2027','ND I',?,'Laboratory materials','OPTIONAL','PER_SESSION',10,1000,0,1000,'UNPAID','NEW_SESSION',NOW(3))",[scheduleFee.id]);
 const payment1=await r.recordMysqlFeePayment({studentId:'student-1',amount:600,method:'MANUAL',recordedBy:'test-bursar',idempotencyKey:'idem-1',notes:'manual receipt 1',session:'2026/2027',allocationCategory:null,feeCatalogItemId:null,ipAddress:null});
 assert.equal(payment1.allocations.reduce((sum:any,a:any)=>sum+a.amountAllocated,0),600);
@@ -46,6 +59,6 @@ assert.equal(concurrent.filter(x=>x.status==='fulfilled').length,1);
 assert.equal(concurrent.filter(x=>x.status==='rejected').length,1);
 const concurrentFees=await r.getMysqlStudentFees('student-2');assert.equal(Number((concurrentFees[0] as any).balance),300);
 
-const [a]=await admin.execute('SELECT COUNT(*) AS n FROM edocasti_fee_repo_test.fee_audit_logs');assert.ok(Number((a as any[])[0].n) >= 15);await r.closeMysqlFeeRepository();
+const [a]=await admin.execute('SELECT COUNT(*) AS n FROM edocasti_fee_repo_test.fee_audit_logs');assert.ok(Number((a as any[])[0].n) >= 20);await r.closeMysqlFeeRepository();
 }finally{if(made)await admin.query('DROP DATABASE edocasti_fee_repo_test');await admin.end();}
 process.stdout.write('MySQL fee catalogue repository transaction and audit tests passed.\\n');
