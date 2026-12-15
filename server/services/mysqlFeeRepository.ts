@@ -248,7 +248,8 @@ export async function createMysqlDocumentFeeObligation(p:{
 }){
  if(!p.studentId||!p.programmeId||!p.session||!p.level||!p.createdBy)throw new Error('Student, programme, session, level and requesting actor are required for a document fee request.');
  if(p.documentType!=='TRANSCRIPT'&&p.documentType!=='FINAL_CERTIFICATE')throw new Error('Invalid document request type.');
- return tx(async c=>{
+ try {
+  return await tx(async c=>{
   if(p.documentType==='FINAL_CERTIFICATE'){
    const [priorRows]=await c.execute("SELECT id,document_id,status FROM student_document_requests WHERE student_id=? AND document_type='FINAL_CERTIFICATE' LIMIT 1 FOR UPDATE",[p.studentId]);
    if((priorRows as Row[]).length)throw Object.assign(new Error('A final-certificate request already exists for this student.'),{statusCode:409});
@@ -268,7 +269,15 @@ export async function createMysqlDocumentFeeObligation(p:{
   await c.execute("INSERT INTO student_document_requests (id,document_id,student_id,document_type,fee_catalog_item_id,fee_obligation_id,amount_snapshot,status,created_by,created_at) VALUES (?,?,?,?,?,?,?,'PENDING_PAYMENT',?,CURRENT_TIMESTAMP(3))",[requestId,documentId,p.studentId,p.documentType,catalog.id,obligationId,amount,p.createdBy]);
   await audit(c,p.createdBy,'DOCUMENT_FEE_REQUEST_CREATED',requestId,{documentId,studentId:p.studentId,documentType:p.documentType,feeCode:p.feeCode,feeCatalogItemId:catalog.id,feeObligationId:obligationId,amount},p.ipAddress,'STUDENT_DOCUMENT_REQUEST');
   return {requestId,documentId,obligationId,feeCatalogItemId:String(catalog.id),feeName:String(catalog.name),feeCode:String(catalog.fee_code),amount,amountPaid:0,balance:amount,status:'PENDING_PAYMENT',reused:false};
- });
+  });
+ } catch(error:any) {
+  if(error?.code==='ER_DUP_ENTRY'&&p.documentType==='TRANSCRIPT'){
+   const pending=(await getMysqlDocumentRequests(p.studentId,'TRANSCRIPT')).find(row=>['PENDING_PAYMENT','PAID'].includes(String(row.request_status)));
+   if(pending)return {requestId:String(pending.request_id),documentId:String(pending.document_id),obligationId:String(pending.fee_obligation_id),feeCatalogItemId:String(pending.fee_catalog_item_id),feeName:String(pending.fee_name),feeCode:String(pending.fee_code),amount:moneyValue(pending.amount_snapshot),amountPaid:moneyValue(pending.amount_paid),balance:moneyValue(pending.balance),status:String(pending.request_status),reused:true};
+  }
+  if(error?.code==='ER_DUP_ENTRY'&&p.documentType==='FINAL_CERTIFICATE')throw Object.assign(new Error('A final-certificate request already exists for this student.'),{statusCode:409});
+  throw error;
+ }
 }
 
 export async function getMysqlDocumentRequests(studentId:string,documentType?:'TRANSCRIPT'|'FINAL_CERTIFICATE'):Promise<Row[]>{
