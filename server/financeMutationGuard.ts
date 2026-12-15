@@ -58,8 +58,7 @@ export function evaluateFinanceMutationGuard(
     const invoiceId = decodeURIComponent(invoiceItem[1]);
     const invoice = (state.invoices || []).find((item) => item.id === invoiceId);
     if (invoice && (state.payments || []).some(
-      (payment) => payment.invoiceId === invoiceId &&
-        ['VERIFIED', 'SETTLED', 'SUCCESS', 'COMPLETED'].includes(String(payment.status || '').toUpperCase())
+      (payment) => payment.invoiceId === invoiceId
     ) && ['amount', 'studentId', 'session'].some(
       (field) => Object.prototype.hasOwnProperty.call(payload, field)
     )) {
