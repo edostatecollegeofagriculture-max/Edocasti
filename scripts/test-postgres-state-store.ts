@@ -200,6 +200,27 @@ async function main(): Promise<void> {
       process.exit(0);
     } catch (error) {
       console.error('WRITE_CONFLICT: ' + (error instanceof Error ? error.message : String(error)));
+      if (db.isPersistentStoreReady()) {
+        throw new Error('Store incorrectly remains ready after a durable write conflict.');
+      }
+      try {
+        db.getState();
+        throw new Error('Uncommitted state remained readable after a durable write conflict.');
+      } catch (readError) {
+        if (!(readError instanceof Error) || !readError.message.includes('Durable application state is unavailable')) {
+          throw readError;
+        }
+        console.log('STATE_READ_BLOCKED');
+      }
+      try {
+        db.saveState();
+        throw new Error('A new state write was accepted after a durable write conflict.');
+      } catch (writeError) {
+        if (!(writeError instanceof Error) || !writeError.message.includes('not initialized')) {
+          throw writeError;
+        }
+        console.log('STATE_WRITE_BLOCKED');
+      }
       process.exit(2);
     }
   `;
@@ -218,6 +239,11 @@ async function main(): Promise<void> {
 
   assert.equal(successes.length, 1, 'Exactly one concurrent writer must commit.');
   assert.equal(conflicts.length, 1, 'The stale concurrent writer must be rejected by revision conflict.');
+  const losingWriter = conflicts[0];
+  assert.match(losingWriter.stdout, /STATE_READ_BLOCKED/, 'The losing process must refuse state reads.');
+  assert.match(losingWriter.stdout, /STATE_WRITE_BLOCKED/, 'The losing process must refuse further writes.');
+  assert.match(losingWriter.stderr, /WRITE_CONFLICT/, 'The losing process must report the durable conflict.');
+  console.log('[PASS] Losing process fails closed: state reads and subsequent writes are blocked after conflict.');
 
   stored = await setupPool.query(
     'SELECT state, revision FROM ecasti_application_state WHERE singleton_id = 1'
