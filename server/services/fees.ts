@@ -725,6 +725,7 @@ async function lockDraftSchedule(
 }
 
 export async function listProgramFeeSchedules(includeInactive = false) {
+
   if (db.getDatabaseAdapter() === 'mysql') return listMysqlProgramFeeSchedules(includeInactive);
 
   const client = await getPgClient();
@@ -751,9 +752,10 @@ export async function listProgramFeeSchedules(includeInactive = false) {
 }
 
 export async function getProgramFeeSchedule(scheduleId: string) {
-  if (db.getDatabaseAdapter() === 'mysql') return getMysqlProgramFeeSchedule(sid);
 
   const sid = reqText(scheduleId, 'Schedule ID');
+  if (db.getDatabaseAdapter() === 'mysql') return getMysqlProgramFeeSchedule(sid);
+
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
   try {
@@ -798,13 +800,14 @@ export async function createProgramFeeSchedule(params: {
   actorUserId: string;
   ipAddress?: string | null;
 }) {
-  if (db.getDatabaseAdapter() === 'mysql') return createMysqlProgramFeeSchedule({ programmeId: pid, session: sess, level: lvl, actorUserId: actor, ipAddress: params.ipAddress ?? null });
 
   const actor = reqText(params.actorUserId, 'Actor user ID');
   const pid = reqText(params.programmeId, 'Programme ID');
   const sess = reqText(params.session, 'Academic session');
   const lvl = reqText(params.level, 'Level');
   const sid = crypto.randomUUID();
+
+  if (db.getDatabaseAdapter() === 'mysql') return createMysqlProgramFeeSchedule({ programmeId: pid, session: sess, level: lvl, actorUserId: actor, ipAddress: params.ipAddress ?? null });
 
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
@@ -855,7 +858,6 @@ export async function addFeeScheduleItem(params: {
   actorUserId: string;
   ipAddress?: string | null;
 }) {
-  if (db.getDatabaseAdapter() === 'mysql') return addMysqlFeeScheduleItem({ scheduleId: sid, feeCatalogItemId: catId, amountOverride: override, allocationPriority: priority, actorUserId: actor, ipAddress: params.ipAddress ?? null });
 
   const actor = reqText(params.actorUserId, 'Actor user ID');
   const sid = reqText(params.scheduleId, 'Schedule ID');
@@ -866,6 +868,8 @@ export async function addFeeScheduleItem(params: {
       : validateAmount(params.amountOverride, 'Amount override');
   const priority = validatePriority(params.allocationPriority);
   const itemId = crypto.randomUUID();
+
+  if (db.getDatabaseAdapter() === 'mysql') return addMysqlFeeScheduleItem({ scheduleId: sid, feeCatalogItemId: catId, amountOverride: override, allocationPriority: priority, actorUserId: actor, ipAddress: params.ipAddress ?? null });
 
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
@@ -935,7 +939,6 @@ export async function updateFeeScheduleItem(params: {
   actorUserId: string;
   ipAddress?: string | null;
 }) {
-  if (db.getDatabaseAdapter() === 'mysql') return updateMysqlFeeScheduleItem({ scheduleId: sid, itemId: iid, amountOverride: hasOverride ? reqOverride : undefined, allocationPriority: hasPriority ? reqPriority as number : undefined, actorUserId: actor, ipAddress: params.ipAddress ?? null });
 
   const actor = reqText(params.actorUserId, 'Actor user ID');
   const sid = reqText(params.scheduleId, 'Schedule ID');
@@ -949,6 +952,8 @@ export async function updateFeeScheduleItem(params: {
       : validateAmount(params.updates.amountOverride, 'Amount override')
     : null;
   const reqPriority = hasPriority ? validatePriority(Number(params.updates.allocationPriority)) : null;
+
+  if (db.getDatabaseAdapter() === 'mysql') return updateMysqlFeeScheduleItem({ scheduleId: sid, itemId: iid, amountOverride: hasOverride ? reqOverride : undefined, allocationPriority: hasPriority ? reqPriority as number : undefined, actorUserId: actor, ipAddress: params.ipAddress ?? null });
 
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
@@ -1011,11 +1016,12 @@ export async function removeFeeScheduleItem(params: {
   actorUserId: string;
   ipAddress?: string | null;
 }) {
-  if (db.getDatabaseAdapter() === 'mysql') return removeMysqlFeeScheduleItem({ scheduleId: sid, itemId: iid, actorUserId: actor, ipAddress: params.ipAddress ?? null });
 
   const actor = reqText(params.actorUserId, 'Actor user ID');
   const sid = reqText(params.scheduleId, 'Schedule ID');
   const iid = reqText(params.itemId, 'Schedule item ID');
+
+  if (db.getDatabaseAdapter() === 'mysql') return removeMysqlFeeScheduleItem({ scheduleId: sid, itemId: iid, actorUserId: actor, ipAddress: params.ipAddress ?? null });
 
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
@@ -1056,11 +1062,12 @@ export async function cloneProgramFeeSchedule(params: {
   actorUserId: string;
   ipAddress?: string | null;
 }) {
-  if (db.getDatabaseAdapter() === 'mysql') return cloneMysqlProgramFeeSchedule({ sourceScheduleId: srcId, programmeId: params.programmeId ? reqText(params.programmeId, 'Programme ID') : '', session: params.session ? reqText(params.session, 'Academic session') : '', level: params.level ? reqText(params.level, 'Level') : '', actorUserId: actor, ipAddress: params.ipAddress ?? null });
 
   const actor = reqText(params.actorUserId, 'Actor user ID');
   const srcId = reqText(params.sourceScheduleId, 'Source schedule ID');
   const newId = crypto.randomUUID();
+
+  if (db.getDatabaseAdapter() === 'mysql') return cloneMysqlProgramFeeSchedule({ sourceScheduleId: srcId, programmeId: params.programmeId ? reqText(params.programmeId, 'Programme ID') : '', session: params.session ? reqText(params.session, 'Academic session') : '', level: params.level ? reqText(params.level, 'Level') : '', actorUserId: actor, ipAddress: params.ipAddress ?? null });
 
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
@@ -1124,10 +1131,11 @@ export async function publishProgramFeeSchedule(
   actorUserId: string,
   ipAddress: string | null = null
 ) {
-  if (db.getDatabaseAdapter() === 'mysql') return publishMysqlProgramFeeSchedule(sid, actor, ipAddress);
 
   const actor = reqText(actorUserId, 'Actor user ID');
   const sid = reqText(scheduleId, 'Schedule ID');
+  if (db.getDatabaseAdapter() === 'mysql') return publishMysqlProgramFeeSchedule(sid, actor, ipAddress);
+
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
   try {
@@ -1181,10 +1189,11 @@ export async function unpublishProgramFeeSchedule(
   actorUserId: string,
   ipAddress: string | null = null
 ) {
-  if (db.getDatabaseAdapter() === 'mysql') return unpublishMysqlProgramFeeSchedule(sid, actor, ipAddress);
 
   const actor = reqText(actorUserId, 'Actor user ID');
   const sid = reqText(scheduleId, 'Schedule ID');
+  if (db.getDatabaseAdapter() === 'mysql') return unpublishMysqlProgramFeeSchedule(sid, actor, ipAddress);
+
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
   try {
@@ -1228,10 +1237,11 @@ export async function setFeeScheduleActive(
   actorUserId: string,
   ipAddress: string | null = null
 ) {
-  if (db.getDatabaseAdapter() === 'mysql') return setMysqlFeeScheduleActive(sid, active, actor, ipAddress);
 
   const actor = reqText(actorUserId, 'Actor user ID');
   const sid = reqText(scheduleId, 'Schedule ID');
+  if (db.getDatabaseAdapter() === 'mysql') return setMysqlFeeScheduleActive(sid, active, actor, ipAddress);
+
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
   try {
