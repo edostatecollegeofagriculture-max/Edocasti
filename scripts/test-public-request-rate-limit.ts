@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
-import { consumeRateLimit } from '../server/requestRateLimit';
+import { consumeRateLimit, resolvePublicRateLimitPolicy } from '../server/requestRateLimit';
+
+assert.equal(resolvePublicRateLimitPolicy('POST', '/api/v1/auth/login')?.limit, 10);
+assert.equal(resolvePublicRateLimitPolicy('POST', '/API/V1/AUTH/LOGIN/')?.limit, 10);
+assert.equal(resolvePublicRateLimitPolicy('GET', '/api/v1/auth/login'), null);
 
 const buckets = new Map<string, { count: number; resetAt: number }>();
 const first = consumeRateLimit(buckets, 'login:127.0.0.1', 1000, 2, 60000);

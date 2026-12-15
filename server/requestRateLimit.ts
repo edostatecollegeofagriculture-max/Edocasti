@@ -43,12 +43,17 @@ export function consumeRateLimit(
   };
 }
 
+export function resolvePublicRateLimitPolicy(method: string, requestPath: string): Policy | null {
+  const normalizedPath = requestPath.split('?')[0].replace(/\\/+$/, '').toLowerCase();
+  return POLICIES.find(
+    (item) => item.method === method.toUpperCase() && item.path === normalizedPath
+  ) || null;
+}
+
 const buckets = new Map<string, Bucket>();
 
 export function publicRequestRateLimit(req: Request, res: Response, next: NextFunction): void {
-  const policy = POLICIES.find(
-    (item) => item.method === req.method.toUpperCase() && item.path === req.path
-  );
+  const policy = resolvePublicRateLimitPolicy(req.method, req.path);
   if (!policy) {
     next();
     return;
