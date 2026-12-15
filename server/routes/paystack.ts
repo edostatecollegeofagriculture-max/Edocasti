@@ -568,6 +568,22 @@ paystackRouter.get('/verify/:reference', authenticateToken, async (req: Authenti
     const reference = String(req.params.reference || '');
     const state = db.getState();
     const student = getStudentForUser(state, req.user.id);
+    if (!student) return res.status(404).json({success:false,message:'Student profile not found.'});
+    if (db.getDatabaseAdapter() === 'mysql') {
+      const relationalAttempt=await getRelationalPaystackAttempt(reference);
+      if(!relationalAttempt||String(relationalAttempt.student_id)!==String(student.id))return res.status(404).json({success:false,message:'Payment attempt not found.'});
+      if(relationalAttempt.status==='VERIFIED')return res.json({success:true,status:'VERIFIED',paymentRecorded:true,reference,message:'Payment is already recorded in the MySQL fee ledger.'});
+      if(relationalAttempt.status!=='PENDING')return res.status(409).json({success:false,status:relationalAttempt.status,paymentRecorded:false,reference});
+      const transaction=await verifyPaystackTransaction(reference,config);
+      const providerStatus=String(transaction.status||'').toLowerCase();
+      if(providerStatus!=='success'){
+        if(providerStatus==='failed'||providerStatus==='abandoned')await closeRelationalPaystackAttempt(reference,providerStatus==='failed'?'FAILED':'ABANDONED');
+        return res.status(202).json({success:true,status:providerStatus.toUpperCase()||'PENDING',paymentRecorded:false,reference});
+      }
+      const result=await settleVerifiedMysqlPayment(reference,transaction,config.mode,String(student.id));
+      if(!result.ok)return res.status(409).json({success:false,code:'PAYMENT_RECONCILIATION_REQUIRED',message:result.message,paymentRecorded:false});
+      return res.json({success:true,status:'VERIFIED',paymentRecorded:true,reference,payment:result.payment,message:result.message});
+    }
     const attempt = (state.payments || []).find((payment: any) =>
       payment.reference === reference &&
       payment.provider === 'Paystack' &&
@@ -630,6 +646,22 @@ paystackRouter.post('/webhook', async (req: any, res: Response) => {
     const reference = String(event.data?.reference || '');
     if (!reference.startsWith('EDOCASTI-PSK-')) {
       return res.status(200).json({ success: true, received: true, processed: false });
+    }
+
+    if (db.getDatabaseAdapter() === 'mysql') {
+      const relationalAttempt=await getRelationalPaystackAttempt(reference);
+      if(!relationalAttempt)return res.status(200).json({success:true,received:true,processed:false,reason:'No matching MySQL Paystack attempt.'});
+      if(relationalAttempt.status==='VERIFIED')return res.status(200).json({success:true,received:true,processed:true,alreadyProcessed:true});
+      if(relationalAttempt.status!=='PENDING')return res.status(200).json({success:true,received:true,processed:false,reason:'Attempt is closed.'});
+      const transaction=await verifyPaystackTransaction(reference,config);
+      if(String(transaction.status||'').toLowerCase()!=='success'){
+        const providerStatus=String(transaction.status||'').toLowerCase();
+        if(providerStatus==='failed'||providerStatus==='abandoned')await closeRelationalPaystackAttempt(reference,providerStatus==='failed'?'FAILED':'ABANDONED');
+        return res.status(200).json({success:true,received:true,processed:false,reason:'Provider verification is not yet successful.'});
+      }
+      const result=await settleVerifiedMysqlPayment(reference,transaction,config.mode);
+      if(!result.ok){console.error('[EDOCASTI] MySQL Paystack webhook reconciliation required:',result.message);return res.status(200).json({success:true,received:true,processed:false,reason:'Manual reconciliation required.'});}
+      return res.status(200).json({success:true,received:true,processed:true,alreadyProcessed:Boolean(result.alreadyProcessed)});
     }
 
     const state = db.getState();
