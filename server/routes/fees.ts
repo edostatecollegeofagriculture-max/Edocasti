@@ -469,13 +469,14 @@ feesRouter.post('/payments', requireBursaryAuthority, async (req: AuthenticatedR
       throw new Error('Payment cannot specify both an allocation category and a fee item.');
     }
 
+    const evidenceReference = reqString(body.notes, 'Payment evidence or receipt reference', 500);
     const payment = await recordFeePayment({
       studentId,
       amount: reqAmount(body.amount),
       method: reqString(body.method, 'Payment method'),
       recordedBy: user.id,
       idempotencyKey: idem,
-      notes: typeof body.notes === 'string' ? body.notes : null,
+      notes: evidenceReference,
       session: typeof body.session === 'string' ? body.session : null,
       ipAddress: clientIp(req),
       allocationCategory: allocCat,

@@ -1316,7 +1316,7 @@ export async function recordFeePayment(params: {
   method: string;
   recordedBy: string;
   idempotencyKey: string;
-  notes?: string | null;
+  notes: string;
   session?: string | null;
   ipAddress?: string | null;
   allocationCategory?: string | null;
@@ -1346,8 +1346,7 @@ export async function recordFeePayment(params: {
     throw new Error('Select either a payment category or an individual fee item, not both.');
   }
 
-  const cleanNotes =
-    typeof params.notes === 'string' && params.notes.trim() ? params.notes.trim() : null;
+  const cleanNotes = reqText(params.notes, 'Payment evidence or receipt reference', 500);
   const cleanSession =
     typeof params.session === 'string' && params.session.trim() ? params.session.trim() : null;
 
@@ -1527,6 +1526,7 @@ export async function recordFeePayment(params: {
         allocationCategory: allocCat,
         feeCatalogItemId: feeCatId,
         allocationCount: allocations.length,
+        evidenceReferenceProvided: true,
       },
       params.ipAddress ?? null
     );
