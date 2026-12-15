@@ -153,3 +153,62 @@ export async function activateMysqlAdmissionFeeObligations(p:{applicationId:stri
 export async function listMysqlRetryableAdmissionFeeActivations(limit=50){
  const safe=Math.min(Math.max(Number.isFinite(limit)?Math.trunc(limit):50,1),200),conn=await getConnection();try{const [rows]=await conn.execute("SELECT application_id AS applicationId,student_id AS studentId,programme_id AS programmeId,academic_session AS academicSession,level,status,attempts,last_error AS lastError,activated_at AS activatedAt FROM admission_fee_activation_ledger WHERE status IN ('PENDING','FAILED') ORDER BY created_at ASC LIMIT ?",[safe]);return(rows as Row[]).map(r=>({...r,attempts:Number(r.attempts),activatedAt:r.activated_at instanceof Date?r.activated_at.toISOString():String(r.activatedAt??'')}));}finally{conn.release();}
 }
+
+
+export async function createMysqlPaystackAttempt(p:{reference:string;idempotencyKey:string;studentId:string;obligationId:string;email:string;amount:number;mode:'test'|'live';authorizationUrl:string|null;accessCode:string|null}){
+ if(!p.reference||!p.idempotencyKey||!p.studentId||!p.obligationId||!p.email||!Number.isFinite(p.amount)||p.amount<=0)throw new Error('A valid Paystack payment attempt is required.');
+ return tx(async c=>{
+  const [existingRows]=await c.execute("SELECT id,provider_reference,idempotency_key,student_id,obligation_id,amount,email,payment_mode,status,authorization_url,access_code FROM payment_provider_attempts WHERE provider='PAYSTACK' AND idempotency_key=? FOR UPDATE",[p.idempotencyKey]);
+  const existing=(existingRows as Row[])[0];
+  if(existing){
+   const same=existing.student_id===p.studentId&&existing.obligation_id===p.obligationId&&moneyValue(existing.amount)===p.amount&&existing.email===p.email&&existing.payment_mode===p.mode;
+   if(!same)throw Object.assign(new Error('This Paystack idempotency key was already used for a different payment request.'),{statusCode:409});
+   if(existing.status!=='PENDING')throw Object.assign(new Error('This Paystack payment attempt is no longer pending.'),{statusCode:409});
+   return {id:existing.id,reference:existing.provider_reference,amount:moneyValue(existing.amount),mode:existing.payment_mode,authorizationUrl:existing.authorization_url,accessCode:existing.access_code,reused:true};
+  }
+  const [obRows]=await c.execute('SELECT id,student_id,balance FROM student_fee_obligations WHERE id=? AND student_id=? AND balance>0 FOR UPDATE',[p.obligationId,p.studentId]);
+  const obligation=(obRows as Row[])[0];
+  if(!obligation)throw Object.assign(new Error('The selected fee obligation is not outstanding or does not belong to this student.'),{statusCode:409});
+  const balance=moneyValue(obligation.balance);
+  if(balance!==p.amount)throw Object.assign(new Error('The fee balance changed. Refresh the Student Portal before starting checkout.'),{statusCode:409});
+  const id=crypto.randomUUID();
+  await c.execute("INSERT INTO payment_provider_attempts (id,provider,provider_reference,idempotency_key,student_id,obligation_id,amount,currency,email,payment_mode,status,authorization_url,access_code,created_at) VALUES (?,'PAYSTACK',?,?,?,?,?,'NGN',?,?,'PENDING',?,?,CURRENT_TIMESTAMP(3))",[id,p.reference,p.idempotencyKey,p.studentId,p.obligationId,p.amount,p.email,p.mode,p.authorizationUrl,p.accessCode]);
+  await audit(c,'system:paystack','PAYSTACK_ATTEMPT_INITIALIZED',id,{reference:p.reference,studentId:p.studentId,obligationId:p.obligationId,amount:p.amount,currency:'NGN',mode:p.mode},null,'PAYMENT_PROVIDER_ATTEMPT');
+  return {id,reference:p.reference,amount:p.amount,mode:p.mode,authorizationUrl:p.authorizationUrl,accessCode:p.accessCode,reused:false};
+ });
+}
+
+export async function getMysqlPaystackAttempt(reference:string){
+ const c=await getConnection();try{const [rows]=await c.execute("SELECT id,provider_reference,idempotency_key,student_id,obligation_id,amount,currency,email,payment_mode,status,provider_transaction_id,payment_id,authorization_url,access_code FROM payment_provider_attempts WHERE provider='PAYSTACK' AND provider_reference=?",[reference]);return (rows as Row[])[0]||null;}finally{c.release();}
+}
+
+export async function settleMysqlPaystackAttempt(p:{reference:string;studentId:string;providerTransactionId:number;verifiedAt:Date}){
+ return tx(async c=>{
+  const [attemptRows]=await c.execute("SELECT * FROM payment_provider_attempts WHERE provider='PAYSTACK' AND provider_reference=? FOR UPDATE",[p.reference]);
+  const attempt=(attemptRows as Row[])[0];
+  if(!attempt)throw Object.assign(new Error('No matching Paystack payment attempt was found.'),{statusCode:404});
+  if(attempt.student_id!==p.studentId)throw Object.assign(new Error('This Paystack attempt does not belong to the authenticated student.'),{statusCode:403});
+  if(attempt.status==='VERIFIED'){
+   const [paymentRows]=await c.execute('SELECT id,receipt_number,student_id,amount,method,recorded_by,recorded_at FROM student_payments WHERE id=?',[attempt.payment_id]);
+   const payment=(paymentRows as Row[])[0];if(!payment)throw new Error('Verified Paystack attempt has no linked payment record.');
+   const [allocRows]=await c.execute('SELECT obligation_id,fee_catalog_item_id,fee_name_snapshot,fee_category_snapshot,amount_allocated FROM student_payment_allocations WHERE payment_id=? ORDER BY id',[payment.id]);
+   return {alreadyProcessed:true,payment:paymentResponse(payment,allocRows as Row[])};
+  }
+  if(attempt.status!=='PENDING')throw Object.assign(new Error('This Paystack payment attempt is not eligible for settlement.'),{statusCode:409});
+  if(!Number.isSafeInteger(p.providerTransactionId)||p.providerTransactionId<=0)throw new Error('Paystack transaction ID is invalid.');
+  const [obRows]=await c.execute('SELECT id,student_id,fee_catalog_item_id,fee_name_snapshot,fee_category_snapshot,amount_due,amount_paid,balance,status,session FROM student_fee_obligations WHERE id=? AND student_id=? FOR UPDATE',[attempt.obligation_id,p.studentId]);
+  const obligation=(obRows as Row[])[0];
+  if(!obligation)throw new Error('The fee obligation could not be reconciled.');
+  const amount=moneyValue(attempt.amount),balance=moneyValue(obligation.balance);
+  if(balance!==amount)throw Object.assign(new Error('The outstanding fee balance changed after checkout. Manual reconciliation is required.'),{statusCode:409});
+  const paymentId=crypto.randomUUID(),receipt=receiptNumber(),idempotencyKey='PAYSTACK:'+attempt.provider_reference;
+  await c.execute("INSERT INTO student_payments (id,receipt_number,idempotency_key,student_id,amount,method,recorded_by,recorded_at,notes,session,allocation_category,fee_catalog_item_id) VALUES (?,?,?,?,?,'PAYSTACK','system:paystack',?,?,?,NULL,?)",[paymentId,receipt,p.studentId,amount,p.verifiedAt,'Paystack reference '+attempt.provider_reference,obligation.session,obligation.fee_catalog_item_id]);
+  const paid=Math.round((moneyValue(obligation.amount_paid)+amount)*100)/100;
+  await c.execute("UPDATE student_fee_obligations SET amount_paid=?,balance=0,status='PAID' WHERE id=? AND student_id=?",[paid,obligation.id,p.studentId]);
+  await c.execute('INSERT INTO student_payment_allocations (id,payment_id,obligation_id,fee_catalog_item_id,fee_name_snapshot,fee_category_snapshot,amount_allocated) VALUES (?,?,?,?,?,?,?)',[crypto.randomUUID(),paymentId,obligation.id,obligation.fee_catalog_item_id,obligation.fee_name_snapshot,obligation.fee_category_snapshot,amount]);
+  await c.execute("UPDATE payment_provider_attempts SET status='VERIFIED',provider_transaction_id=?,payment_id=?,verified_at=? WHERE id=? AND status='PENDING'",[p.providerTransactionId,paymentId,p.verifiedAt,attempt.id]);
+  await audit(c,'system:paystack','PAYSTACK_PAYMENT_SETTLED',paymentId,{reference:p.reference,providerTransactionId:p.providerTransactionId,studentId:p.studentId,obligationId:obligation.id,amount,currency:'NGN',receiptNumber:receipt},null,'STUDENT_PAYMENT');
+  const payment={id:paymentId,receipt_number:receipt,student_id:p.studentId,amount,method:'PAYSTACK',recorded_by:'system:paystack',recorded_at:p.verifiedAt};
+  return {alreadyProcessed:false,payment:paymentResponse(payment,[{obligation_id:obligation.id,fee_catalog_item_id:obligation.fee_catalog_item_id,fee_name_snapshot:obligation.fee_name_snapshot,fee_category_snapshot:obligation.fee_category_snapshot,amount_allocated:amount}])};
+ });
+}
