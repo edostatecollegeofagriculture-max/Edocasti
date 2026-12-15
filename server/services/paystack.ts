@@ -56,6 +56,9 @@ export function getPaystackConfig(env: NodeJS.ProcessEnv = process.env): Paystac
   if (enabled && env.NODE_ENV === 'production' && mode !== 'live') {
     throw new Error('Production Paystack payments require a live secret key.');
   }
+  if (enabled && env.NODE_ENV !== 'production' && mode !== 'test') {
+    throw new Error('Non-production Paystack environments must use a test secret key.');
+  }
 
   const callbackUrl = (env.PAYSTACK_CALLBACK_URL || '').trim();
   if (enabled && callbackUrl) {
@@ -209,6 +212,9 @@ export async function initializePaystackTransaction(
   }
   if (!Number.isSafeInteger(input.amountKobo) || input.amountKobo <= 0) {
     throw new Error('A valid server-calculated amount in kobo is required.');
+  }
+  if (!/^[A-Za-z0-9.=-]{8,100}$/.test(input.reference)) {
+    throw new Error('A valid Paystack transaction reference is required.');
   }
 
   const data = await paystackRequest<{
