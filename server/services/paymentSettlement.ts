@@ -121,7 +121,9 @@ export function applyVerifiedPaymentToLedger(
 
   const acceptanceItem = feeItem?.sourceType === 'ACCEPTANCE' ||
     Boolean(invoice && /acceptance/i.test(String(invoice.title || '')));
-  const acceptancePaidBefore = Math.max(money(feeItem?.amountPaid), money(invoice?.amountPaid));
+  const acceptancePaidBefore = feeItem?.sourceType === 'ACCEPTANCE'
+    ? money(feeItem.amountPaid)
+    : money(invoice?.amountPaid);
   const acceptanceWaivedBefore = money(feeItem?.amountWaived);
   const acceptanceDue = money(feeItem?.amountDue ?? invoice?.amount);
   const acceptanceWillBePaid = acceptanceItem &&
@@ -152,6 +154,7 @@ export function applyVerifiedPaymentToLedger(
     student.acceptanceFeePaid = true;
     student.acceptancePaymentRef = String(payment.reference);
     student.acceptancePaidAt = input.verifiedAt;
+    student.acceptanceFeeAmount = acceptanceDue;
     for (const application of state.applications || []) {
       if (application.userId === student.userId) {
         application.acceptanceFeePaid = true;
