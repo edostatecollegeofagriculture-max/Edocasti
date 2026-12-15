@@ -41,8 +41,8 @@ The document-v2 and academic-progression routers apply route-level authenticatio
 
 ### D1 — finance mutation integrity guard
 
-- Client-supplied invoice settlement fields are rejected on invoice creation and update.
-- Verified-payment invoices cannot have amount, student or session changed through ordinary invoice updates.
+- Client-supplied invoice settlement fields are rejected on invoice creation and update; invoice creation validates student ID, title and positive two-decimal amounts, and invoice amount updates reject invalid values.
+- Invoices with any payment history, including a pending attempt, cannot have amount, student or session changed through ordinary invoice updates.
 - Payment ledger records are immutable through the ordinary API.
 - Invoice deletion is rejected when payment history exists.
 - The guard fails closed if it cannot load state.

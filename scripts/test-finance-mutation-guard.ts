@@ -30,6 +30,22 @@ assert.equal(
   null
 );
 
+// Invoice amounts and identity are validated by the backend.
+for (const amount of [-1, 0, 1.234, 'NaN']) {
+  assert.equal(
+    check('POST', '/api/v1/finance/invoices', { studentId: 's1', title: 'Tuition', amount })?.code,
+    'INVOICE_DATA_INVALID'
+  );
+}
+assert.equal(
+  check('POST', '/api/v1/finance/invoices', { studentId: 's1', title: 'Tuition', amount: '100.50' }),
+  null
+);
+assert.equal(
+  check('PUT', '/api/v1/finance/invoices/inv-1', { amount: -5 })?.code,
+  'INVOICE_AMOUNT_INVALID'
+);
+
 // An invoice update cannot forge settlement or provider confirmation fields.
 for (const field of ['status', 'amountPaid', 'paidAt', 'paymentReference', 'providerReference']) {
   assert.equal(

@@ -16,6 +16,14 @@ export type FinanceGuardDecision = {
  * mutations. Payment settlement must be performed only by a verified backend
  * provider callback or an explicitly authorized reconciliation workflow.
  */
+function isPositiveInvoiceAmount(value: unknown): boolean {
+  if (typeof value !== 'number' && typeof value !== 'string') return false;
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount <= 0) return false;
+  const rounded = Math.round(amount * 100) / 100;
+  return Math.abs(amount - rounded) <= 1e-7;
+}
+
 export function evaluateFinanceMutationGuard(
   method: string,
   requestPath: string,
@@ -42,6 +50,15 @@ export function evaluateFinanceMutationGuard(
         message: 'Invoice settlement fields are controlled by the server and cannot be supplied when creating an invoice.',
       };
     }
+    if (typeof payload.studentId !== 'string' || !payload.studentId.trim() ||
+        typeof payload.title !== 'string' || !payload.title.trim() ||
+        !isPositiveInvoiceAmount(payload.amount)) {
+      return {
+        status: 400,
+        code: 'INVOICE_DATA_INVALID',
+        message: 'A valid student ID, invoice title and positive amount (maximum two decimal places) are required.',
+      };
+    }
   }
 
   if (verb === 'PUT' && invoiceItem) {
@@ -52,6 +69,14 @@ export function evaluateFinanceMutationGuard(
         status: 400,
         code: 'INVOICE_SETTLEMENT_FIELDS_SERVER_CONTROLLED',
         message: 'Invoice settlement fields can only be changed by verified payment processing.',
+      };
+    }
+    if (Object.prototype.hasOwnProperty.call(payload, 'amount') &&
+        !isPositiveInvoiceAmount(payload.amount)) {
+      return {
+        status: 400,
+        code: 'INVOICE_AMOUNT_INVALID',
+        message: 'Invoice amount must be positive and have no more than two decimal places.',
       };
     }
 
