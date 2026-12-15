@@ -156,10 +156,6 @@ export const AdmissionsPortal: React.FC<Props> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [docDownloadBusyId, setDocDownloadBusyId] = useState<string | null>(null);
 
-  // Acceptance payment modal state (post-admission)
-  const [acceptanceMethod, setAcceptanceMethod] = useState<'Bank Transfer' | 'POS / Bank Deposit' | 'Online Card / Remita'>('Bank Transfer');
-  const [acceptanceRef, setAcceptanceRef] = useState('');
-
   // Wildcard Filter state for Staff Applicant Register
   const [appWildcard, setAppWildcard] = useState('');
   const [appStatusFilter, setAppStatusFilter] = useState('');
@@ -1013,30 +1009,6 @@ export const AdmissionsPortal: React.FC<Props> = ({
     }
   };
 
-  const handlePayAcceptanceFee = async (appId: string) => {
-    if (!acceptanceRef.trim()) {
-      setErrorMsg('Enter your Acceptance Fee transaction reference / teller number.');
-      return;
-    }
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const res = await api.payApplicationAcceptanceFee(appId, {
-        paymentMethod: acceptanceMethod,
-        transactionReference: acceptanceRef.trim(),
-      });
-      if (res.success) {
-        if (res.token && res.user) updateSessionUser(res.token, res.user);
-        setMyApp(res.application);
-        setSuccessMsg('Acceptance fee verified! Student Portal access unlocked.');
-        setTimeout(() => onGoToStudentWorkspace(), 900);
-      }
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to record acceptance fee.');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleStaffMigrateStudent = async (appId: string) => {
     setLoading(true);
@@ -1831,32 +1803,11 @@ export const AdmissionsPortal: React.FC<Props> = ({
                       {myApp.offerResponse !== 'DECLINED' && (
                         <div className="space-y-2 pt-1 border-t border-emerald-200">
                           <div className="text-[11px] font-bold text-emerald-950">
-                            Acceptance Fee: ₦{Number(settings?.acceptanceFee || 15000).toLocaleString('en-NG')} (Account: {settings?.bankName || 'Zenith Bank'} · {settings?.bankAccountNumber || '1229030737'})
+                            Acceptance Fee: ₦{Number(settings?.acceptanceFee || 0).toLocaleString('en-NG')}
                           </div>
-                          <select
-                            value={acceptanceMethod}
-                            onChange={(e) => setAcceptanceMethod(e.target.value as any)}
-                            className="w-full p-2 rounded border border-emerald-300 bg-white text-xs"
-                          >
-                            <option value="Bank Transfer">Bank Transfer</option>
-                            <option value="POS / Bank Deposit">POS / Bank Deposit</option>
-                            <option value="Online Card / Remita">Online Card / Remita</option>
-                          </select>
-                          <input
-                            type="text"
-                            value={acceptanceRef}
-                            onChange={(e) => setAcceptanceRef(e.target.value)}
-                            placeholder="Acceptance Fee Reference / Teller No..."
-                            className="w-full p-2 rounded border border-emerald-300 bg-white text-xs font-mono"
-                          />
-                          <button
-                            type="button"
-                            disabled={loading}
-                            onClick={() => void handlePayAcceptanceFee(myApp.id)}
-                            className="w-full py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-lg cursor-pointer"
-                          >
-                            Pay Acceptance Fee &amp; Activate Student Portal
-                          </button>
+                          <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-[11px] text-amber-900">
+                            Online acceptance-fee payment is temporarily unavailable while verified payment processing is being secured. Do not submit a teller number or transaction reference here. Existing admission and offer-response actions remain available.
+                          </div>
                           <div className="grid grid-cols-2 gap-2">
                             <button
                               type="button"

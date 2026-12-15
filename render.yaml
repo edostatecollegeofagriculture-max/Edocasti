@@ -15,5 +15,15 @@ services:
         sync: false
       - key: CORS_ORIGIN
         sync: false
+      - key: EDOCASTI_EXPECTED_DATABASE_NAME
+        sync: false
+      - key: EDOCASTI_EXPECTED_DATABASE_HOST
+        sync: false
+      - key: EDOCASTI_DATABASE_ADAPTER
+        value: "mysql"
+      - key: MYSQL_SSL
+        value: "true"
+      - key: EDOCASTI_ALLOW_STARTUP_MIGRATIONS
+        value: "false"
       - key: FEE_MANAGEMENT_ENABLED
         value: "false"

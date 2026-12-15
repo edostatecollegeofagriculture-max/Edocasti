@@ -1465,6 +1465,50 @@ class ApiService {
     });
   }
 
+  initializePaystackPayment(target: { invoiceId?: string; feeItemId?: string; obligationId?: string }) {
+    const idempotencyKey = globalThis.crypto?.randomUUID?.() ||
+      `edocasti-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    return this.request<{
+      success: boolean;
+      authorizationUrl?: string;
+      simulation?: boolean;
+      reference: string;
+      amount: number;
+      currency: 'NGN';
+      mode: 'test' | 'live' | 'simulation';
+      message?: string;
+      reusedPendingAttempt?: boolean;
+    }>('/paystack/initialize', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(target),
+    });
+  }
+
+  completeSimulatedPayment(reference: string) {
+    return this.request<{
+      success: boolean;
+      status: string;
+      paymentRecorded: boolean;
+      reference: string;
+      payment?: any;
+      message?: string;
+    }>(`/paystack/simulate/complete/${encodeURIComponent(reference)}`, {
+      method: 'POST',
+    });
+  }
+
+  verifyPaystackPayment(reference: string) {
+    return this.request<{
+      success: boolean;
+      status: string;
+      paymentRecorded: boolean;
+      reference: string;
+      payment?: any;
+      message?: string;
+    }>(`/paystack/verify/${encodeURIComponent(reference)}`);
+  }
+
   payInvoice(invoiceId: string, channel?: string) {
     return this.request<{ success: boolean; transaction: any; invoice: any }>('/finance/pay', {
       method: 'POST',

@@ -1,10 +1,12 @@
 import dotenv from 'dotenv';
 import pg from 'pg';
 
-dotenv.config({ override: true });
+// Respect platform-injected environment variables (Render/CI); .env only fills gaps.
+dotenv.config({ override: false });
 
 const { Pool } = pg;
 const DATABASE_URL = (process.env.DATABASE_URL || '').trim();
+const IS_POSTGRES_URL = /^postgres(?:ql)?:\/\//i.test(DATABASE_URL);
 
 export type PgClientLike = {
   query: (text: string, params?: any[]) => Promise<{ rows: any[]; rowCount?: number | null }>;
@@ -20,14 +22,38 @@ let pgPool: PgPoolLike | null = null;
 let pgPoolOverride: PgPoolLike | null = null;
 let postgresDisabled = false;
 
-if (DATABASE_URL) {
+function isExplicitLocalIntegrationTest(): boolean {
+  if (
+    process.env.NODE_ENV !== 'test' ||
+    process.env.EDOCASTI_TEST_ALLOW_INSECURE_LOCAL_PG !== 'true' ||
+    (process.env.EDOCASTI_EXPECTED_DATABASE_NAME || '').trim() !== 'edocasti_test'
+  ) {
+    return false;
+  }
+
+  try {
+    const parsed = new URL(DATABASE_URL);
+    return (
+      ['localhost', '127.0.0.1', '::1'].includes(parsed.hostname) &&
+      parsed.pathname === '/edocasti_test'
+    );
+  } catch {
+    return false;
+  }
+}
+
+if (DATABASE_URL && IS_POSTGRES_URL) {
   try {
     const pool = new Pool({
       connectionString: DATABASE_URL,
       max: 5,
       connectionTimeoutMillis: 15000,
       idleTimeoutMillis: 30000,
-      ssl: { rejectUnauthorized: false },
+      // Plaintext is permitted only for the explicitly named local CI test database.
+      // All other PostgreSQL connections retain certificate-verified TLS.
+      ssl: isExplicitLocalIntegrationTest()
+        ? false
+        : { rejectUnauthorized: true },
     });
 
     pool.on('error', (err) => {
@@ -42,8 +68,10 @@ if (DATABASE_URL) {
     console.warn('[EDOCASTI] PostgreSQL pool initialization failed:', err);
     pgPool = null;
   }
+} else if (DATABASE_URL) {
+  console.log('[EDOCASTI] DATABASE_URL is not PostgreSQL; PostgreSQL-only legacy services are unavailable.');
 } else {
-  console.log('[EDOCASTI] DATABASE_URL not configured - using local JSON/in-memory store.');
+  console.log('[EDOCASTI] PostgreSQL DATABASE_URL not configured.');
 }
 
 function getExpectedDatabaseName(): string {
@@ -83,11 +111,11 @@ export function setPgPoolOverrideForTesting(pool: PgPoolLike | null): void {
 }
 
 export function isPostgresConfigured(): boolean {
-  return Boolean(pgPoolOverride || (DATABASE_URL && pgPool && !postgresDisabled));
+  return Boolean(pgPoolOverride || (IS_POSTGRES_URL && DATABASE_URL && pgPool && !postgresDisabled));
 }
 
 export async function getPgClient(): Promise<PgClientLike | null> {
-  if (!pgPoolOverride && !pgPool) return null;
+  if (!pgPoolOverride && (!IS_POSTGRES_URL || !pgPool)) return null;
 
   // Refuse before connecting if the required identity is not configured.
   assertExpectedDatabaseConfigured();

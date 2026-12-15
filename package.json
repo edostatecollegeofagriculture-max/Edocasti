@@ -24,7 +24,25 @@
     "test:role-access": "tsx scripts/test-role-access.ts",
     "test:result-approval-authorization": "tsx scripts/test-result-approval-authorization.ts",
     "test:demo-data-authorization": "tsx scripts/test-demo-data-authorization.ts",
-    "test:document-fee-catalog": "tsx scripts/test-document-fee-catalog.ts"
+    "test:document-fee-catalog": "tsx scripts/test-document-fee-catalog.ts",
+    "test:production-readiness": "tsx scripts/test-production-readiness.ts",
+    "test:postgres-state-store": "tsx scripts/test-postgres-state-store.ts",
+    "test:migration-runner-safety": "tsx scripts/test-migration-runner-safety.ts",
+    "test:finance-mutation-guard": "tsx scripts/test-finance-mutation-guard.ts",
+    "test:public-api-guard": "tsx scripts/test-public-api-guard.ts",
+    "test:public-request-rate-limit": "tsx scripts/test-public-request-rate-limit.ts",
+    "test:sqlite-state-store": "tsx scripts/test-sqlite-state-store.ts",
+    "test:mysql-state-store": "tsx scripts/test-mysql-state-store.ts",
+    "db:export:sqlite-state": "tsx scripts/export-sqlite-state.ts",
+    "db:import:mysql-state": "tsx scripts/import-mysql-state.ts",
+    "test:payment-provider-fail-closed": "tsx scripts/test-payment-provider-fail-closed.ts",
+    "test:mysql-fee-schema": "tsx scripts/test-mysql-fee-schema.ts",
+    "test:mysql-fee-repository": "tsx scripts/test-mysql-fee-repository.ts",
+    "test:mysql-fee-routing": "tsx scripts/test-mysql-fee-service-routing.ts",
+    "db:fingerprint:mysql-schemas": "tsx scripts/fingerprint-mysql-schemas.ts",
+    "test:paystack": "tsx scripts/test-paystack.ts",
+    "test:payment-settlement": "tsx scripts/test-payment-settlement.ts",
+    "test:payment-provider-mode": "tsx scripts/test-payment-provider-mode.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -40,7 +58,8 @@
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "recharts": "^3.10.1",
-    "vite": "^8.3.0"
+    "vite": "^8.3.0",
+    "mysql2": "^3.15.3"
   },
   "devDependencies": {
     "@types/bcryptjs": "^3.0.0",
@@ -60,5 +79,8 @@
     "esbuild@0.28.2": true,
     "protobufjs@7.6.6": true,
     "@google/genai@2.32.0": true
+  },
+  "engines": {
+    "node": ">=22.13.0"
   }
 }

@@ -121,10 +121,8 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
   const [loading, setLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [acceptanceFeePaid, setAcceptanceFeePaid] = useState<boolean>(false);
-  const [acceptanceFeeAmount, setAcceptanceFeeAmount] = useState<number>(15000);
-  const [acceptanceChannel, setAcceptanceChannel] = useState<'Remita' | 'Card' | 'Bank Transfer' | 'Interswitch'>('Remita');
+  const [acceptanceFeeAmount, setAcceptanceFeeAmount] = useState<number>(0);
   const [feeSummary, setFeeSummary] = useState<StudentFeeSummary | null>(null);
-  const [paymentChannel, setPaymentChannel] = useState<'Remita' | 'Card' | 'Bank Transfer' | 'Interswitch'>('Remita');
   const [payingTarget, setPayingTarget] = useState<string | null>(null);
   const [consolidatedModalOpen, setConsolidatedModalOpen] = useState(false);
   const [idCardServerCheck, setIdCardServerCheck] = useState<{
@@ -182,7 +180,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
           api.getMyRegistration(undefined, activeSession || undefined).catch(() => ({ success: false, registration: null, registrations: [] })),
           api.getMyResults().catch(() => ({ success: false, results: [] })),
           api.getInvoices().catch(() => ({ success: false, invoices: [] })),
-          api.getMyDocuments().catch(() => ({ success: false, documents: [], acceptanceFeePaid: false, acceptanceFeeAmount: 15000 })),
+          api.getMyDocuments().catch(() => ({ success: false, documents: [], acceptanceFeePaid: false, acceptanceFeeAmount: 0 })),
           api.getProgressionHistory(std.id).catch(() => ({ success: false, currentStage: null, history: [] })),
           api.getProgressionEligibility(std.id).catch(() => ({ success: false, eligibility: null })),
           api.getMyFeeSummary().catch(() => ({ success: false, summary: null })),
@@ -230,8 +228,8 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
           setFeeSummary(null);
         }
 
-        setAcceptanceFeePaid(Boolean(std.acceptanceFeePaid || docRes.acceptanceFeePaid));
-        setAcceptanceFeeAmount(Number(std.acceptanceFeeAmount || docRes.acceptanceFeeAmount || 15000));
+        setAcceptanceFeePaid(Boolean(feeSumRes.success && feeSumRes.summary ? feeSumRes.summary.acceptanceFeePaid : std.acceptanceFeePaid || docRes.acceptanceFeePaid));
+        setAcceptanceFeeAmount(Number(feeSumRes.success && feeSumRes.summary ? feeSumRes.summary.acceptanceFeeAmount || 0 : std.acceptanceFeeAmount || docRes.acceptanceFeeAmount || 0));
       } else if (user?.role === 'SUPER_ADMIN') {
         setStudent(null);
         const allStds = await api.getStudents().catch(() => ({ success: false, students: [] }));
@@ -249,6 +247,49 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (!user?.id || user.role !== 'STUDENT') return;
+    const callbackUrl = new URL(window.location.href);
+    const reference = callbackUrl.searchParams.get('reference') || callbackUrl.searchParams.get('trxref');
+    if (!reference) return;
+
+    let cancelled = false;
+    setStatusMessage('Verifying your Paystack transaction with the payment provider...');
+    void (async () => {
+      try {
+        const verification = await api.verifyPaystackPayment(reference);
+        if (cancelled) return;
+        if (verification.success && verification.paymentRecorded) {
+          await loadStudentData();
+          if (cancelled) return;
+          setStatusMessage('Paystack payment verified successfully. Your student fee ledger has been updated.');
+          if (verification.payment) {
+            onOpenPrintModal('PAYMENT_RECEIPT', {
+              ...verification.payment,
+              feeName: verification.payment.title || 'Student Fee Payment',
+              feeCode: verification.payment.feeItemId || verification.payment.invoiceId || reference,
+              student,
+            });
+          }
+        } else {
+          setStatusMessage('Paystack has not confirmed this payment yet. Your invoice remains unsettled until server verification succeeds.');
+        }
+      } catch (error: any) {
+        if (!cancelled) {
+          setStatusMessage(error?.message || 'Payment verification is temporarily unavailable. Your invoice has not been marked as paid.');
+        }
+      } finally {
+        callbackUrl.searchParams.delete('reference');
+        callbackUrl.searchParams.delete('trxref');
+        window.history.replaceState({}, '', `${callbackUrl.pathname}${callbackUrl.search}${callbackUrl.hash}`);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
 
   useEffect(() => {
     loadStudentData();
@@ -488,122 +529,92 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
     }
   };
 
-  const handlePayInvoice = async (invoiceId: string, openReceipt = true) => {
+  const handlePayInvoice = async (invoiceId: string, _openReceipt = true) => {
     setLoading(true);
     try {
-      const res = await api.payInvoice(invoiceId, 'Remita');
-      if (res.success) {
-        setStatusMessage('Payment settled and verified via Remita. Document & receipt unlocked!');
+      const res = await api.initializePaystackPayment({ invoiceId });
+      if (!res.success) throw new Error('Payment checkout could not be initialized.');
+      if (res.simulation) {
+        setStatusMessage('Completing local simulated invoice payment...');
+        const completed = await api.completeSimulatedPayment(res.reference);
+        if (!completed.success || !completed.paymentRecorded) throw new Error(completed.message || 'Simulated payment was not confirmed.');
         await loadStudentData();
-        if (openReceipt) {
-                    const invoiceForReceipt = invoices.find((inv) => inv.id === invoiceId);
-/* PATCH-FEEITEM:invoice-fee */
-          onOpenPrintModal('PAYMENT_RECEIPT', {
-            ...res.transaction,
-            feeName: invoiceForReceipt?.title || 'Document / Invoice Payment',
-            feeCode: invoiceForReceipt?.invoiceNumber || invoiceId,
-          });
-        }
+        setStatusMessage('SIMULATED PAYMENT ONLY: the local invoice ledger was updated. No external funds were received.');
+        setLoading(false);
+        return;
       }
+      if (!res.authorizationUrl) throw new Error('Paystack checkout URL was not returned.');
+      setStatusMessage(`Opening Paystack ${res.mode === 'live' ? 'payment' : 'test checkout'} for invoice payment...`);
+      window.location.assign(res.authorizationUrl);
     } catch (err: any) {
-      setStatusMessage(err.message || 'Payment processing failed');
-    } finally {
+      setStatusMessage(err.message || 'Paystack checkout could not be initialized. No payment has been recorded.');
       setLoading(false);
     }
   };
 
-  const handlePayAcceptanceFee = async (openReceipt = false) => {
+  const handlePayAcceptanceFee = async (_openReceipt = false) => {
+    if (!student?.id) {
+      setStatusMessage('Student profile is not available for acceptance-fee checkout.');
+      return;
+    }
     setLoading(true);
     try {
-      const res = await api.payAcceptanceFee(acceptanceChannel);
-      if (res.success) {
-        setAcceptanceFeePaid(true);
-        setStatusMessage(res.message || 'Mock Acceptance Fee settled! Student ID Card and Final Certificate access unlocked.');
-        await loadStudentData();
-        if (openReceipt && res.transaction) {
-          /* PATCH-FEEITEM:acceptance-fee */
-          onOpenPrintModal('PAYMENT_RECEIPT', {
-            ...res.transaction,
-            feeName: 'Admission Acceptance Fee',
-            feeCode: 'ACCEPTANCE_FEE',
-          });
-        }
+      if (!feeSummary) throw new Error('Your fee ledger is unavailable. Acceptance-fee checkout is disabled until the Bursary ledger can be verified.');
+      const relationalAcceptance = feeSummary.items.find((item) => item.feeCode === 'ACCEPTANCE_FEE');
+      if (feeSummary.items.some((item) => item.sourceType === 'OBLIGATION') && !relationalAcceptance) {
+        throw new Error('The Bursary has not yet assigned an ACCEPTANCE_FEE obligation to your student ledger. Please contact the Bursary.');
       }
+      const res = await api.initializePaystackPayment(relationalAcceptance ? { obligationId: relationalAcceptance.id } : { feeItemId: `acceptance-${student.id}` });
+      if (!res.success) throw new Error('Acceptance-fee checkout could not be initialized.');
+      if (res.simulation) {
+        setStatusMessage('Completing local simulated acceptance-fee payment...');
+        const completed = await api.completeSimulatedPayment(res.reference);
+        if (!completed.success || !completed.paymentRecorded) throw new Error(completed.message || 'Simulated payment was not confirmed.');
+        await loadStudentData();
+        setStatusMessage('SIMULATED PAYMENT ONLY: acceptance-fee ledger updated. No external funds were received.');
+        setLoading(false);
+        return;
+      }
+      if (!res.authorizationUrl) throw new Error('Paystack checkout URL was not returned.');
+      setStatusMessage(`Opening Paystack ${res.mode === 'live' ? 'payment' : 'test checkout'} for the acceptance fee...`);
+      window.location.assign(res.authorizationUrl);
     } catch (err: any) {
-      setStatusMessage(err.message || 'Acceptance fee payment failed.');
-    } finally {
+      setStatusMessage(err.message || 'Acceptance-fee checkout could not be initialized. No payment has been recorded.');
       setLoading(false);
     }
   };
 
-  const handlePayIndividualFee = async (feeItem: FeeLedgerItem, openReceipt = true) => {
+  const handlePayIndividualFee = async (feeItem: FeeLedgerItem, _openReceipt = true) => {
     setPayingTarget(feeItem.id);
     setLoading(true);
     try {
-      const res = await api.payFeeItem(feeItem.id, paymentChannel);
-      if (res.success) {
-        if (res.summary) setFeeSummary(res.summary);
-        setStatusMessage(
-          `Payment of ₦${Number(res.payment?.amount || feeItem.balanceRemaining).toLocaleString('en-NG')} for ${feeItem.title} verified via ${paymentChannel}. Consolidated balance updated!`
-        );
+      const res = await api.initializePaystackPayment({ feeItemId: feeItem.id });
+      if (!res.success) throw new Error('Fee checkout could not be initialized.');
+      if (res.simulation) {
+        setStatusMessage(`Completing local simulated payment for ${feeItem.title}...`);
+        const completed = await api.completeSimulatedPayment(res.reference);
+        if (!completed.success || !completed.paymentRecorded) throw new Error(completed.message || 'Simulated payment was not confirmed.');
         await loadStudentData();
-        if (openReceipt && res.payment) {
-          /* PATCH-FEEITEM:individual-fee */
-          onOpenPrintModal('PAYMENT_RECEIPT', {
-            ...res.payment,
-            feeName: feeItem.title,
-            feeCode: feeItem.id,
-            student,
-          });
-        }
+        setStatusMessage(`SIMULATED PAYMENT ONLY: ${feeItem.title} ledger updated. No external funds were received.`);
+        setPayingTarget(null);
+        setLoading(false);
+        return;
       }
+      if (!res.authorizationUrl) throw new Error('Paystack checkout URL was not returned.');
+      setStatusMessage(`Opening Paystack ${res.mode === 'live' ? 'payment' : 'test checkout'} for ${feeItem.title}...`);
+      window.location.assign(res.authorizationUrl);
     } catch (err: any) {
-      setStatusMessage(err.message || 'Fee payment failed.');
-    } finally {
+      setStatusMessage(err.message || 'Fee checkout could not be initialized. No payment has been recorded.');
       setPayingTarget(null);
       setLoading(false);
     }
   };
 
   const handlePayConsolidated = async () => {
-    setPayingTarget('CONSOLIDATED');
-    setLoading(true);
-    try {
-      const res = await api.payConsolidatedFees(true, paymentChannel);
-      if (res.success) {
-        if (res.summary) setFeeSummary(res.summary);
-        setConsolidatedModalOpen(false);
-        setStatusMessage(
-          `Consolidated payment of ₦${Number(res.totalPaidNow || 0).toLocaleString('en-NG')} settled across ${res.paidItemCount || 'all'} fee items. All compulsory clearances & ID Card are now unlocked!`
-        );
-        await loadStudentData();
-        if (res.payments && res.payments.length > 0) {
-          onOpenPrintModal('PAYMENT_RECEIPT', {
-            reference: res.payments[0].reference,
-            amount: res.totalPaidNow,
-            paidAt: res.payments[0].paidAt,
-            channel: paymentChannel,
-            providerReference: res.payments.map((p: any) => p.reference).join(', '),
-            feeTitle: `Consolidated Settlement (${res.paidItemCount} items)`,
-            /* PATCH-FEEITEM:consolidated-FINALPASS */
-            feeName: `Consolidated Settlement (${res.paidItemCount} items)`,
-            feeItems: (feeSummary?.outstandingItems || []).map((it) => ({
-              feeCode: it.id,
-              feeName: it.title,
-              description: `${it.category} - ${it.session} - ${it.level}`, /* MIDDOT-FIXED */
-              amount: Number(it.balanceRemaining || 0),
-            })),
-            student,
-          });
-        }
-      }
-    } catch (err: any) {
-      setStatusMessage(err.message || 'Consolidated fee payment failed.');
-    } finally {
-      setPayingTarget(null);
-      setLoading(false);
-    }
+    setConsolidatedModalOpen(false);
+    setStatusMessage('Paystack checkout currently processes one fee item per verified transaction. Please use the individual Pay buttons. No payment has been initiated.');
   };
+
 
   const isExtensionStudent = String(student?.level || '').startsWith('Extension');
   const termEligibleCourses = eligibleCourses.filter(
@@ -1609,16 +1620,16 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                   <Lock className="w-4 h-4" /> Admission Acceptance Fee Pending (₦{acceptanceFeeAmount.toLocaleString('en-NG')})
                 </div>
                 <p className="text-xs text-amber-800 dark:text-amber-200">
-                  Complete your Acceptance Fee payment (mock payment supported) before accessing your Final Certificate or Student ID Card.
+                  Complete your Acceptance Fee payment through the configured secure payment provider before accessing your Final Certificate or Student ID Card.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => void handlePayAcceptanceFee(false)}
-                disabled={loading}
+                disabled={loading || acceptanceFeeAmount <= 0}
                 className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
               >
-                <CreditCard className="w-4 h-4" /> Pay Acceptance Fee (Mock Payment)
+                <CreditCard className="w-4 h-4" /> {acceptanceFeeAmount > 0 ? 'Pay Acceptance Fee' : 'Acceptance Fee Not Configured'}
               </button>
             </div>
           )}
@@ -1721,10 +1732,10 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                           <button
                             type="button"
                             onClick={() => void handlePayAcceptanceFee(false)}
-                            disabled={loading}
+                            disabled={loading || acceptanceFeeAmount <= 0}
                             className="w-full py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer shadow-xs disabled:opacity-50"
                           >
-                            <CreditCard className="w-4 h-4" /> Pay Acceptance Fee (₦{acceptanceFeeAmount.toLocaleString('en-NG')}) to Unlock
+                            <CreditCard className="w-4 h-4" /> {acceptanceFeeAmount > 0 ? `Pay Acceptance Fee (₦${acceptanceFeeAmount.toLocaleString('en-NG')}) to Unlock` : 'Acceptance Fee Not Configured'}
                           </button>
                           {!isDocFeePaid && (
                             <p className="text-[11px] text-amber-800 dark:text-amber-300 text-center">
@@ -1761,21 +1772,13 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                   Student Fee Invoices &amp; Bursary Clearance
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Pay individual fee items or settle all remaining balances at once. Consolidated balance adjusts immediately after every payment or waiver.
+                  Pay individual fee items through Paystack. Your balance updates after the provider confirms each payment.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <label className="text-xs font-bold text-slate-600 dark:text-slate-300">Gateway:</label>
-                <select
-                  value={paymentChannel}
-                  onChange={(e) => setPaymentChannel(e.target.value as any)}
-                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold"
-                >
-                  <option value="Remita">Remita (RRR)</option>
-                  <option value="Card">Debit / Verve Card</option>
-                  <option value="Bank Transfer">Bank Transfer</option>
-                  <option value="Interswitch">Interswitch WebPAY</option>
-                </select>
+              <div className="flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                <CreditCard className="w-4 h-4" />
+                Secure payment processing
+                <span className="text-[10px] font-medium text-slate-500">Only backend-verified payments update your ledger.</span>
               </div>
             </div>
 
@@ -1844,7 +1847,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                   </h3>
                   <p className="text-xs text-slate-600 dark:text-slate-300">
                     {feeSummary.totalOutstandingAll > 0
-                      ? `Settle ${feeSummary.outstandingItems.length} outstanding fee item(s) in one transaction via ${paymentChannel}. Formula: Applicable (₦${feeSummary.totalApplicableAll.toLocaleString('en-NG')}) − Paid (₦${feeSummary.totalPaidAll.toLocaleString('en-NG')}) − Waivers (₦${feeSummary.totalWaivedAll.toLocaleString('en-NG')}).`
+                      ? `Settle ${feeSummary.outstandingItems.length} outstanding fee item(s) individually through Paystack. Formula: Applicable (₦${feeSummary.totalApplicableAll.toLocaleString('en-NG')}) − Paid (₦${feeSummary.totalPaidAll.toLocaleString('en-NG')}) − Waivers (₦${feeSummary.totalWaivedAll.toLocaleString('en-NG')}).`
                       : 'Your compulsory and itemized fees are completely settled. Student ID Card and cleared receipts are active.'}
                   </p>
                 </div>
@@ -1852,10 +1855,10 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                   <button
                     type="button"
                     disabled={loading}
-                    onClick={() => setConsolidatedModalOpen(true)}
+                    onClick={() => setStatusMessage('Consolidated Paystack checkout is not enabled yet. Please pay outstanding items individually.')}
                     className="px-5 py-3 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-black text-xs flex items-center gap-2 cursor-pointer shadow-md disabled:opacity-50"
                   >
-                    <CreditCard className="w-4 h-4" /> PAY ALL OUTSTANDING FEES (₦{feeSummary.totalOutstandingAll.toLocaleString('en-NG')})
+                    <CreditCard className="w-4 h-4" /> CONSOLIDATED CHECKOUT NOT YET AVAILABLE
                   </button>
                 ) : (
                   <span className="px-4 py-2 rounded-xl bg-emerald-100 text-emerald-800 font-bold text-xs inline-flex items-center gap-1.5">
@@ -2146,10 +2149,10 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                 <div className="flex items-start justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
                   <div>
                     <h3 className="text-base font-black text-slate-900 dark:text-white">
-                      Confirm Consolidated Fee Settlement
+                      Consolidated Checkout Not Available
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Settling all {feeSummary.outstandingItems.length} outstanding fee item(s) via {paymentChannel}
+                      Pay outstanding fee items individually through Paystack
                     </p>
                   </div>
                   <button
@@ -2249,7 +2252,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                   <div className="p-3 flex items-center justify-between font-black bg-amber-50/50 dark:bg-amber-950/20">
                     <span>Total Outstanding Compulsory Balance:</span>
                     <span className="font-mono text-red-800 dark:text-red-300">
-                      ₦{Number(feeSummary?.totalOutstandingCompulsory ?? idCardServerCheck.totalOutstandingCompulsory ?? acceptanceFeeAmount).toLocaleString('en-NG')}
+                      ₦{Number(feeSummary?.totalOutstandingCompulsory ?? idCardServerCheck.totalOutstandingCompulsory ?? 0).toLocaleString('en-NG')}
                     </span>
                   </div>
                 </div>

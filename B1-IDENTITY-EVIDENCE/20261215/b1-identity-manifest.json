@@ -1,0 +1,34 @@
+{
+  "test": {
+    "deliberatelyIncorrectExpectedDatabaseName": "edocasti_recovery_source_B1_MISMATCH",
+    "query": "SELECT current_database() AS database_name",
+    "identityQueries": 1,
+    "applicationRejectedMismatch": true,
+    "actualDatabaseNameVerifiedInError": true,
+    "rejectedClientReleasedExactlyOnce": true
+  },
+  "result": "PASS",
+  "executionDate": "2026-12-15",
+  "branch": "safety/production-readiness-guards",
+  "testedCommit": "43df9cf250df63d883e60ae296da7cc058f652b7",
+  "target": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "database": "edocasti_recovery_source",
+    "role": "edocasti_app",
+    "environment": "local disposable PostgreSQL 18"
+  },
+  "safety": {
+    "databaseWrites": false,
+    "schemaChanges": false,
+    "migrationsRun": false,
+    "restoreDatabaseAccessed": false,
+    "productionOrNeonAccessed": false,
+    "commitOrPushPerformedByTest": false
+  },
+  "provenance": "Recorded from the operator-provided PowerShell execution output in this conversation.",
+  "limitations": [
+    "This is a focused identity-guard test using the real getPgClient() path and a controlled local pool override.",
+    "It does not establish production database connectivity, full application startup, or institutional database readiness."
+  ]
+}

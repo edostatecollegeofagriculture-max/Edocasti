@@ -1,0 +1,36 @@
+-- Paystack provider-attempt ledger for the MySQL fee repository.
+-- Review and apply only after a verified backup and explicit deployment approval.
+-- This file is not executed automatically at application startup.
+CREATE TABLE payment_provider_attempts (
+  id VARCHAR(191) NOT NULL,
+  provider VARCHAR(32) NOT NULL,
+  provider_reference VARCHAR(128) NOT NULL,
+  idempotency_key VARCHAR(128) NOT NULL,
+  student_id VARCHAR(191) NOT NULL,
+  obligation_id VARCHAR(191) NOT NULL,
+  amount DECIMAL(12,2) NOT NULL,
+  currency CHAR(3) NOT NULL,
+  email VARCHAR(254) NOT NULL,
+  payment_mode VARCHAR(12) NOT NULL,
+  status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+  authorization_url TEXT NULL,
+  access_code VARCHAR(128) NULL,
+  provider_transaction_id BIGINT UNSIGNED NULL,
+  payment_id VARCHAR(191) NULL,
+  created_at DATETIME(3) NOT NULL,
+  verified_at DATETIME(3) NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_provider_attempt_reference (provider, provider_reference),
+  UNIQUE KEY uq_provider_attempt_idempotency (provider, idempotency_key),
+  UNIQUE KEY uq_provider_transaction_id (provider, provider_transaction_id),
+  UNIQUE KEY uq_provider_attempt_payment (payment_id),
+  KEY idx_provider_attempt_student (student_id, created_at),
+  KEY idx_provider_attempt_obligation (obligation_id, status),
+  CONSTRAINT fk_provider_attempt_obligation FOREIGN KEY (obligation_id) REFERENCES student_fee_obligations(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_provider_attempt_payment FOREIGN KEY (payment_id) REFERENCES student_payments(id) ON DELETE RESTRICT,
+  CONSTRAINT chk_provider_attempt_provider CHECK (provider = 'PAYSTACK'),
+  CONSTRAINT chk_provider_attempt_amount CHECK (amount > 0),
+  CONSTRAINT chk_provider_attempt_currency CHECK (currency = 'NGN'),
+  CONSTRAINT chk_provider_attempt_mode CHECK (payment_mode IN ('test', 'live')),
+  CONSTRAINT chk_provider_attempt_status CHECK (status IN ('PENDING', 'VERIFIED', 'FAILED', 'ABANDONED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -4,8 +4,12 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, safety/production-readiness-guards, 'work/payment-hardening-*']
 
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 
@@ -19,6 +23,53 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run test:production-readiness
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+      - run: npm run test:production-readiness # Includes the production Paystack and simulation fail-closed gates.
+      - run: npm run test:sqlite-state-store
+      - run: npm run test:migration-runner-safety
+      - run: npm run test:finance-mutation-guard
+      - run: npm run test:public-api-guard
+      - run: npm run test:public-request-rate-limit
+      - run: npm run test:payment-provider-fail-closed
+      - run: npm run test:paystack
+      # Verify all payment state is restored if persistence fails during settlement.
+      - run: npm run test:payment-settlement
+      - run: npm run test:payment-provider-mode
+      # Includes route-level source guard against applicant-entered acceptance references.
+      # Production MySQL Paystack also requires relational acceptance-fee and document-gate acceptance approval.
       - run: npm run lint
       - run: npm run build
+
+  mysql-fee-ledger:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: edocasti_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Validate MySQL fee and Paystack provider schema
+        env:
+          NODE_ENV: test
+          MYSQL_TEST_URL: mysql://root:root@127.0.0.1:3306/edocasti_test
+        run: npm run test:mysql-fee-schema
+      - name: Test MySQL fee and Paystack settlement transactions
+        env:
+          NODE_ENV: test
+          MYSQL_TEST_URL: mysql://root:root@127.0.0.1:3306/edocasti_test
+        run: npm run test:mysql-fee-repository

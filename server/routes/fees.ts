@@ -119,13 +119,13 @@ function bodyObject(req: AuthenticatedRequest): Record<string, any> {
   return req.body;
 }
 
-function reqString(val: unknown, field: string): string {
+function reqString(val: unknown, field: string, maxLen = 256): string {
   if (typeof val !== 'string' || !val.trim()) {
     throw new Error(`${field} is required.`);
   }
   const s = val.trim();
-  if (s.length > 256) {
-    throw new Error(`${field} is too long.`);
+  if (s.length > maxLen) {
+    throw new Error(`${field} cannot exceed ${maxLen} characters.`);
   }
   return s;
 }
@@ -469,13 +469,14 @@ feesRouter.post('/payments', requireBursaryAuthority, async (req: AuthenticatedR
       throw new Error('Payment cannot specify both an allocation category and a fee item.');
     }
 
+    const evidenceReference = reqString(body.notes, 'Payment evidence or receipt reference', 500);
     const payment = await recordFeePayment({
       studentId,
       amount: reqAmount(body.amount),
       method: reqString(body.method, 'Payment method'),
       recordedBy: user.id,
       idempotencyKey: idem,
-      notes: typeof body.notes === 'string' ? body.notes : null,
+      notes: evidenceReference,
       session: typeof body.session === 'string' ? body.session : null,
       ipAddress: clientIp(req),
       allocationCategory: allocCat,
