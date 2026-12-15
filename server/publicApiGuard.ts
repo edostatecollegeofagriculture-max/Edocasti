@@ -47,11 +47,18 @@ export function publicSettingsGuard(req: Request, res: Response, next: NextFunct
   }
 
   const authHeader = String(req.headers.authorization || '');
+  const settings = db.getState().settings || {};
   if (authHeader.startsWith('Bearer ')) {
-    authenticateToken(req as AuthenticatedRequest, res, next);
+    authenticateToken(req as AuthenticatedRequest, res, () => {
+      const actor = (req as AuthenticatedRequest).user;
+      if (actor && ['SUPER_ADMIN', 'INSTITUTION_ADMIN'].includes(actor.role)) {
+        next();
+        return;
+      }
+      res.json({ success: true, settings: selectPublicSettings(settings) });
+    });
     return;
   }
 
-  const settings = db.getState().settings || {};
   res.json({ success: true, settings: selectPublicSettings(settings) });
 }
