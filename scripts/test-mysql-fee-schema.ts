@@ -24,8 +24,9 @@ try {
     const ddl = fs.readFileSync(path.resolve('database/mysql/002_fee_management_schema.sql'), 'utf8');
     await db.query(ddl);
     await db.query(fs.readFileSync(path.resolve('database/mysql/003_paystack_provider_attempts.sql'), 'utf8'));
+    await db.query(fs.readFileSync(path.resolve('database/mysql/004_document_fee_requests.sql'), 'utf8'));
     const [tables] = await db.query("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'");
-    assert.equal((tables as any[]).length, 9, 'All nine fee and provider-ledger tables must be created');
+    assert.equal((tables as any[]).length, 10, 'All fee, provider and document-request tables must be created');
     const [triggers] = await db.query("SELECT TRIGGER_NAME FROM INFORMATION_SCHEMA.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE()");
     assert.equal((triggers as any[]).length, 2, 'Both immutable-audit triggers must be created');
     await db.execute("INSERT INTO fee_catalog (id,name,amount,fee_type,category,is_active,description,fee_code,created_at,updated_at) VALUES ('f1','Transcript',100,'ONE_TIME','COMPULSORY',TRUE,'','TRANSCRIPT_PROCESSING_FEE',NOW(3),NOW(3))");
@@ -36,6 +37,24 @@ try {
     let immutable = false;
     try { await db.execute("UPDATE fee_audit_logs SET action='ALTERED' WHERE id='a1'"); } catch { immutable = true; }
     assert.equal(immutable, true, 'Audit UPDATE must be rejected');
+
+    const insertObligation = async (id: string, session: string) => db.execute(
+      "INSERT INTO student_fee_obligations (id,student_id,programme_id,session,level,fee_catalog_item_id,fee_name_snapshot,fee_category_snapshot,fee_type_snapshot,allocation_priority_snapshot,amount_due,amount_paid,balance,status,source,generated_at) VALUES (?,?,'p1',?,'ND I','f1','Transcript','COMPULSORY','PER_SESSION',1,100,0,100,'UNPAID','DOCUMENT_REQUEST',NOW(3))",
+      [id, 'doc-student', session]
+    );
+    await insertObligation('doc-ob1', 'DOC-request-1');
+    await db.execute("INSERT INTO student_document_requests (id,document_id,student_id,document_type,fee_catalog_item_id,fee_obligation_id,amount_snapshot,status,created_by) VALUES ('request-1','doc-1','doc-student','TRANSCRIPT','f1','doc-ob1',100,'PENDING_PAYMENT','registrar')");
+    await insertObligation('doc-ob2', 'DOC-request-2');
+    await db.execute("INSERT INTO student_document_requests (id,document_id,student_id,document_type,fee_catalog_item_id,fee_obligation_id,amount_snapshot,status,created_by) VALUES ('request-2','doc-2','doc-student','TRANSCRIPT','f1','doc-ob2',100,'PENDING_PAYMENT','registrar')");
+    await insertObligation('doc-ob3', 'DOC-request-3');
+    await db.execute("INSERT INTO student_document_requests (id,document_id,student_id,document_type,fee_catalog_item_id,fee_obligation_id,amount_snapshot,status,created_by) VALUES ('request-3','doc-3','doc-student','FINAL_CERTIFICATE','f1','doc-ob3',100,'PENDING_PAYMENT','registrar')");
+    await insertObligation('doc-ob4', 'DOC-request-4');
+    let duplicateCertificateRejected = false;
+    try {
+      await db.execute("INSERT INTO student_document_requests (id,document_id,student_id,document_type,fee_catalog_item_id,fee_obligation_id,amount_snapshot,status,created_by) VALUES ('request-4','doc-4','doc-student','FINAL_CERTIFICATE','f1','doc-ob4',100,'PENDING_PAYMENT','registrar')");
+    } catch { duplicateCertificateRejected = true; }
+    assert.equal(duplicateCertificateRejected, true, 'A student cannot create a second final-certificate request');
+
   } finally { await db.end(); }
 } finally {
   if (created) await admin.query('DROP DATABASE edocasti_fee_schema_test');
