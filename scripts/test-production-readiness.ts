@@ -97,7 +97,8 @@ const paystackLive = {
   PAYSTACK_CALLBACK_URL: 'https://portal.example.edu/student/payments/paystack/callback',
   PAYSTACK_LIVE_PAYMENTS_APPROVED: 'true',
 } as NodeJS.ProcessEnv;
-assert.doesNotThrow(() => validateProductionEnvironment(paystackLive));
+assert.throws(() => validateProductionEnvironment(paystackLive), /PAYSTACK_MYSQL_LEDGER_APPROVED/);
+assert.doesNotThrow(() => validateProductionEnvironment({ ...paystackLive, PAYSTACK_MYSQL_LEDGER_APPROVED: 'true' }));
 assert.throws(
   () => validateProductionEnvironment({ ...paystackLive, PAYSTACK_LIVE_PAYMENTS_APPROVED: 'false' }),
   /PAYSTACK_LIVE_PAYMENTS_APPROVED/
