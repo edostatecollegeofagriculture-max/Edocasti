@@ -3653,56 +3653,13 @@ apiRouter.post('/admissions/:appId/decline-offer', authenticateToken, (req: Auth
   return res.json({ success: true, application: app, message: 'Admission offer declined.' });
 });
 
-apiRouter.post('/admissions/:appId/pay-acceptance', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
-  const appId = String(req.params.appId || '');
-  const state = db.getState();
-  const user = req.user!;
-  const app = (state.applications || []).find((a: any) => a.id === appId && a.userId === user.id);
-  if (!app) return res.status(404).json({ success: false, message: 'Application not found or unauthorized.' });
-  if (!['ADMITTED', 'OFFERED', 'ACCEPTED'].includes(app.status)) {
-    return res.status(400).json({ success: false, message: 'Acceptance fee can only be paid after admission is offered.' });
-  }
-  const body = req.body || {};
-  const paymentMethod = String(body.paymentMethod || 'Bank Transfer').trim();
-  const transactionReference = String(body.transactionReference || '').trim();
-  if (!transactionReference) {
-    return res.status(400).json({ success: false, message: 'Transaction reference or teller number is required.' });
-  }
-  const feeAmount = Number(requireSetting(state, 'acceptanceFee', 'Acceptance Fee'));
-  app.acceptanceFeePaid = true;
-  app.acceptancePaymentDetails = {
-    feeAmount,
-    paymentMethod,
-    transactionReference,
-    proofDocumentUrl: body.proofDocumentUrl || undefined,
-    paidAt: utcNowIso(),
-  };
-
-  let studentRecord = (state.students || []).find((s: any) => s.userId === user.id);
-  if (studentRecord) {
-    studentRecord.acceptanceFeePaid = true;
-    studentRecord.acceptancePaymentRef = transactionReference;
-    studentRecord.acceptancePaidAt = utcNowIso();
-    studentRecord.acceptanceFeeAmount = feeAmount;
-  } else {
-    app.status = 'ACCEPTED';
-    app.offerResponse = 'ACCEPTED';
-    const applicantUser = (state.users || []).find((u: any) => u.id === user.id) || user;
-    studentRecord = migrateApplicantToStudent(state, app, applicantUser, true);
-    studentRecord.acceptanceFeePaid = true;
-    studentRecord.acceptancePaymentRef = transactionReference;
-  }
-  db.saveState();
-  const newToken = generateToken((state.users || []).find((u: any) => u.id === user.id) || user, req.impersonatedBy);
-  return res.json({
-    success: true,
-    message: 'Acceptance fee recorded and Student Portal access unlocked.',
-    application: app,
-    student: studentRecord,
-    token: newToken,
-    user: serializeAuthUser(state, (state.users || []).find((u: any) => u.id === user.id) || user),
-  });
-});
+// Applicant-supplied references are not proof of payment. This endpoint remains fail-closed
+// until acceptance-fee checkout is routed through the verified payment-provider workflow.
+apiRouter.post(
+  '/admissions/:appId/pay-acceptance',
+  authenticateToken,
+  (_req: AuthenticatedRequest, res: Response) => paymentProviderUnavailable(_req, res)
+);
 
 apiRouter.post('/admissions/:appId/accept-offer', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   const appId = String(req.params.appId || '');
