@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { getPgClient } from '../neon';
 import { db } from '../db';
-import { listMysqlFeeCatalogItems, createMysqlFeeCatalogItem, updateMysqlFeeCatalogItem, designateMysqlFeeCatalogItem, resolveMysqlDesignatedDocumentFee, deleteMysqlFeeCatalogItem, listMysqlProgramFeeSchedules, getMysqlProgramFeeSchedule, createMysqlProgramFeeSchedule, addMysqlFeeScheduleItem, updateMysqlFeeScheduleItem, removeMysqlFeeScheduleItem, cloneMysqlProgramFeeSchedule, publishMysqlProgramFeeSchedule, unpublishMysqlProgramFeeSchedule, setMysqlFeeScheduleActive } from './mysqlFeeRepository';
+import { listMysqlFeeCatalogItems, createMysqlFeeCatalogItem, updateMysqlFeeCatalogItem, designateMysqlFeeCatalogItem, resolveMysqlDesignatedDocumentFee, deleteMysqlFeeCatalogItem, listMysqlProgramFeeSchedules, getMysqlProgramFeeSchedule, createMysqlProgramFeeSchedule, addMysqlFeeScheduleItem, updateMysqlFeeScheduleItem, removeMysqlFeeScheduleItem, cloneMysqlProgramFeeSchedule, publishMysqlProgramFeeSchedule, unpublishMysqlProgramFeeSchedule, setMysqlFeeScheduleActive, getMysqlStudentFees, getMysqlStudentPaymentHistory, recordMysqlFeePayment } from './mysqlFeeRepository';
 
 function reqText(value: unknown, field: string, maxLen = 150): string {
   if (typeof value !== 'string') {
@@ -1299,6 +1299,9 @@ export async function setFeeScheduleActive(
 // ==================== STUDENT OBLIGATIONS & PAYMENTS ====================
 
 export async function getStudentFeesPg(studentId: string) {
+  const sid = reqText(studentId, 'Student ID', 256);
+  if (db.getDatabaseAdapter() === 'mysql') return getMysqlStudentFees(sid);
+
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
   try {
@@ -1321,6 +1324,9 @@ export async function getStudentFeesPg(studentId: string) {
 }
 
 export async function getStudentPaymentHistoryPg(studentId: string) {
+  const sid = reqText(studentId, 'Student ID', 256);
+  if (db.getDatabaseAdapter() === 'mysql') return getMysqlStudentPaymentHistory(sid);
+
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
   try {
@@ -1397,6 +1403,8 @@ export async function recordFeePayment(params: {
   const cleanNotes = reqText(params.notes, 'Payment evidence or receipt reference', 500);
   const cleanSession =
     typeof params.session === 'string' && params.session.trim() ? params.session.trim() : null;
+
+  if (db.getDatabaseAdapter() === 'mysql') return recordMysqlFeePayment({ studentId: sid, amount: cleanAmount, method: meth, recordedBy: recBy, idempotencyKey: idem, notes: cleanNotes, session: cleanSession, allocationCategory: allocCat, feeCatalogItemId: feeCatId, ipAddress: params.ipAddress ?? null });
 
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
