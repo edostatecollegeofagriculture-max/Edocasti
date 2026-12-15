@@ -97,6 +97,10 @@ assert.throws(
   /PAYSTACK_LIVE_PAYMENTS_APPROVED/
 );
 assert.throws(
+  () => validateProductionEnvironment({ ...paystackLive, PAYSTACK_MODE: 'test' }),
+  /PAYSTACK_MODE must be live/
+);
+assert.throws(
   () => validateProductionEnvironment({ ...paystackLive, PAYSTACK_SECRET_KEY: 'sk_test_edocasti123456' }),
   /live secret key/
 );
