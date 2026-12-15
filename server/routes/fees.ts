@@ -119,13 +119,13 @@ function bodyObject(req: AuthenticatedRequest): Record<string, any> {
   return req.body;
 }
 
-function reqString(val: unknown, field: string): string {
+function reqString(val: unknown, field: string, maxLen = 256): string {
   if (typeof val !== 'string' || !val.trim()) {
     throw new Error(`${field} is required.`);
   }
   const s = val.trim();
-  if (s.length > 256) {
-    throw new Error(`${field} is too long.`);
+  if (s.length > maxLen) {
+    throw new Error(`${field} cannot exceed ${maxLen} characters.`);
   }
   return s;
 }
