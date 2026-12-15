@@ -121,7 +121,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
   const [loading, setLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [acceptanceFeePaid, setAcceptanceFeePaid] = useState<boolean>(false);
-  const [acceptanceFeeAmount, setAcceptanceFeeAmount] = useState<number>(15000);
+  const [acceptanceFeeAmount, setAcceptanceFeeAmount] = useState<number>(0);
   const [feeSummary, setFeeSummary] = useState<StudentFeeSummary | null>(null);
   const [payingTarget, setPayingTarget] = useState<string | null>(null);
   const [consolidatedModalOpen, setConsolidatedModalOpen] = useState(false);
@@ -180,7 +180,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
           api.getMyRegistration(undefined, activeSession || undefined).catch(() => ({ success: false, registration: null, registrations: [] })),
           api.getMyResults().catch(() => ({ success: false, results: [] })),
           api.getInvoices().catch(() => ({ success: false, invoices: [] })),
-          api.getMyDocuments().catch(() => ({ success: false, documents: [], acceptanceFeePaid: false, acceptanceFeeAmount: 15000 })),
+          api.getMyDocuments().catch(() => ({ success: false, documents: [], acceptanceFeePaid: false, acceptanceFeeAmount: 0 })),
           api.getProgressionHistory(std.id).catch(() => ({ success: false, currentStage: null, history: [] })),
           api.getProgressionEligibility(std.id).catch(() => ({ success: false, eligibility: null })),
           api.getMyFeeSummary().catch(() => ({ success: false, summary: null })),
@@ -229,7 +229,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
         }
 
         setAcceptanceFeePaid(Boolean(std.acceptanceFeePaid || docRes.acceptanceFeePaid));
-        setAcceptanceFeeAmount(Number(std.acceptanceFeeAmount || docRes.acceptanceFeeAmount || 15000));
+        setAcceptanceFeeAmount(Number(std.acceptanceFeeAmount || docRes.acceptanceFeeAmount || 0));
       } else if (user?.role === 'SUPER_ADMIN') {
         setStudent(null);
         const allStds = await api.getStudents().catch(() => ({ success: false, students: [] }));
@@ -1615,16 +1615,16 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                   <Lock className="w-4 h-4" /> Admission Acceptance Fee Pending (₦{acceptanceFeeAmount.toLocaleString('en-NG')})
                 </div>
                 <p className="text-xs text-amber-800 dark:text-amber-200">
-                  Complete your Acceptance Fee payment through the secure Paystack checkout before accessing your Final Certificate or Student ID Card.
+                  Complete your Acceptance Fee payment through the configured secure payment provider before accessing your Final Certificate or Student ID Card.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => void handlePayAcceptanceFee(false)}
-                disabled={loading}
+                disabled={loading || acceptanceFeeAmount <= 0}
                 className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
               >
-                <CreditCard className="w-4 h-4" /> Pay Acceptance Fee with Paystack
+                <CreditCard className="w-4 h-4" /> {acceptanceFeeAmount > 0 ? 'Pay Acceptance Fee' : 'Acceptance Fee Not Configured'}
               </button>
             </div>
           )}
@@ -1727,10 +1727,10 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                           <button
                             type="button"
                             onClick={() => void handlePayAcceptanceFee(false)}
-                            disabled={loading}
+                            disabled={loading || acceptanceFeeAmount <= 0}
                             className="w-full py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer shadow-xs disabled:opacity-50"
                           >
-                            <CreditCard className="w-4 h-4" /> Pay Acceptance Fee (₦{acceptanceFeeAmount.toLocaleString('en-NG')}) to Unlock
+                            <CreditCard className="w-4 h-4" /> {acceptanceFeeAmount > 0 ? `Pay Acceptance Fee (₦${acceptanceFeeAmount.toLocaleString('en-NG')}) to Unlock` : 'Acceptance Fee Not Configured'}
                           </button>
                           {!isDocFeePaid && (
                             <p className="text-[11px] text-amber-800 dark:text-amber-300 text-center">
@@ -1772,8 +1772,8 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
               </div>
               <div className="flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-300">
                 <CreditCard className="w-4 h-4" />
-                Paystack secure checkout
-                <span className="text-[10px] font-medium text-slate-500">Only server-verified payments update your ledger.</span>
+                Secure payment processing
+                <span className="text-[10px] font-medium text-slate-500">Only backend-verified payments update your ledger.</span>
               </div>
             </div>
 
@@ -2247,7 +2247,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                   <div className="p-3 flex items-center justify-between font-black bg-amber-50/50 dark:bg-amber-950/20">
                     <span>Total Outstanding Compulsory Balance:</span>
                     <span className="font-mono text-red-800 dark:text-red-300">
-                      ₦{Number(feeSummary?.totalOutstandingCompulsory ?? idCardServerCheck.totalOutstandingCompulsory ?? acceptanceFeeAmount).toLocaleString('en-NG')}
+                      ₦{Number(feeSummary?.totalOutstandingCompulsory ?? idCardServerCheck.totalOutstandingCompulsory ?? 0).toLocaleString('en-NG')}
                     </span>
                   </div>
                 </div>
