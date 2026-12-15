@@ -17,6 +17,8 @@ services:
         sync: false
       - key: EDOCASTI_EXPECTED_DATABASE_NAME
         sync: false
+      - key: EDOCASTI_EXPECTED_DATABASE_HOST
+        sync: false
       - key: EDOCASTI_DATABASE_ADAPTER
         value: "mysql"
       - key: MYSQL_SSL

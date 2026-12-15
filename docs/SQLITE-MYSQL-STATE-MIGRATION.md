@@ -24,7 +24,7 @@ The export utility opens the SQLite file read-only, requires an initialized stat
 
 1. Create/select the MySQL database in the approved TelaHosting account.
 2. Take and verify a backup of the target database before any schema change.
-3. Set `EDOCASTI_EXPECTED_DATABASE_NAME` to the exact database name.
+3. Set `EDOCASTI_EXPECTED_DATABASE_NAME` to the exact database name and `EDOCASTI_EXPECTED_DATABASE_HOST` to the exact approved MySQL host (for TelaHosting's local database this is commonly `localhost`; confirm it in the hosting control panel).
 4. Configure `DATABASE_URL` to the MySQL database and set `MYSQL_SSL=true` for remote database connections. A local `localhost` connection may use the host's supported local transport.
 5. Review `database/mysql/001_application_state.sql`.
 6. Apply that schema manually only after the backup and target identity have been independently checked.
@@ -40,6 +40,7 @@ Set all of the following explicitly for the one-time operation:
 - `EDOCASTI_STATE_IMPORT_FILE` to the approved export file
 - `EDOCASTI_STATE_IMPORT_SHA256` to the exact checksum printed by the export
 - `EDOCASTI_EXPECTED_DATABASE_NAME` to the exact target database name
+- `EDOCASTI_EXPECTED_DATABASE_HOST` to the exact target MySQL host
 - `DATABASE_URL` and `MYSQL_SSL` for that target
 
 Then run `npm run db:import:mysql-state`.
