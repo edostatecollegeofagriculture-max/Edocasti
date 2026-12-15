@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import fs from 'node:fs';
-import path from 'node:path';
 import pg from 'pg';
 
 const { Pool } = pg;
@@ -121,14 +119,24 @@ async function main(): Promise<void> {
     'The integration database must be fresh; refusing to overwrite an existing state table.'
   );
 
-  const migrationPath = path.resolve(
-    process.cwd(),
-    'database',
-    'migrations',
-    '011_staging_durable_application_state.sql'
+  // Exercise the real migration runner against this fresh disposable database.
+  // It must apply each allowlisted migration and record it in the same transaction.
+  const { runPendingMigrations } = await import('../server/services/migrations.ts');
+  await runPendingMigrations();
+
+  const firstLedger = await setupPool.query(
+    'SELECT name, checksum, backfilled FROM schema_migrations ORDER BY name'
   );
-  const migrationSql = fs.readFileSync(migrationPath, 'utf8');
-  await setupPool.query(migrationSql);
+  assert.equal(firstLedger.rowCount, 7, 'All seven allowlisted migrations must be tracked.');
+  assert.ok(firstLedger.rows.every((row) => row.backfilled === false));
+
+  // A second run must be a no-op and must not change the migration ledger.
+  await runPendingMigrations();
+  const secondLedger = await setupPool.query(
+    'SELECT name, checksum, backfilled FROM schema_migrations ORDER BY name'
+  );
+  assert.deepEqual(secondLedger.rows, firstLedger.rows);
+  console.log('[PASS] Real migration runner applies all allowlisted migrations atomically and reruns cleanly.');
 
   const fixture = {
     settings: { integrationFixture: true },
