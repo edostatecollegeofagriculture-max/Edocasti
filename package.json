@@ -27,7 +27,8 @@
     "test:document-fee-catalog": "tsx scripts/test-document-fee-catalog.ts",
     "test:production-readiness": "tsx scripts/test-production-readiness.ts",
     "test:postgres-state-store": "tsx scripts/test-postgres-state-store.ts",
-    "test:migration-runner-safety": "tsx scripts/test-migration-runner-safety.ts"
+    "test:migration-runner-safety": "tsx scripts/test-migration-runner-safety.ts",
+    "test:finance-mutation-guard": "tsx scripts/test-finance-mutation-guard.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
