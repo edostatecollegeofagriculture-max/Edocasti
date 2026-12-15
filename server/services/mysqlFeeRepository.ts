@@ -113,8 +113,9 @@ export async function generateMysqlStudentFeeObligations(studentId:string,progra
  return tx(async conn=>{
   const [scheduleRows]=await conn.execute("SELECT id FROM program_fee_schedule WHERE programme_id=? AND session=? AND level=? AND status='PUBLISHED' AND is_active=TRUE FOR SHARE",[programmeId,session,level]);
   const schedule=(scheduleRows as Row[])[0];if(!schedule)throw new Error('No active published fee schedule exists for this programme, session and level.');
-  const [candidateRows]=await conn.execute("SELECT fee_catalog_item_id,fee_name_snapshot,fee_category_snapshot,fee_type_snapshot,allocation_priority,amount_override,base_amount_snapshot FROM program_fee_schedule_items WHERE schedule_id=? "+(source==='NEW_SESSION'?"AND fee_type_snapshot='PER_SESSION'":'')+" ORDER BY allocation_priority,fee_catalog_item_id",[schedule.id]);
+  const [candidateRows]=await conn.execute("SELECT si.fee_catalog_item_id,si.fee_name_snapshot,si.fee_category_snapshot,si.fee_type_snapshot,si.allocation_priority,si.amount_override,si.base_amount_snapshot,fc.fee_code FROM program_fee_schedule_items si INNER JOIN fee_catalog fc ON fc.id=si.fee_catalog_item_id WHERE si.schedule_id=? "+(source==='NEW_SESSION'?"AND si.fee_type_snapshot='PER_SESSION'":'')+" ORDER BY si.allocation_priority,si.fee_catalog_item_id",[schedule.id]);
   const candidates=candidateRows as Row[];if(!candidates.length)throw new Error(source==='ADMISSION'?'The published schedule has no fee items.':'The published schedule has no per-session fee items for this session.');
+  if(source==='ADMISSION'&&!candidates.some(item=>String(item.fee_code||'')==='ACCEPTANCE_FEE'))throw new Error('The published admission fee schedule must include the compulsory ACCEPTANCE_FEE catalog item before student obligations can be activated.');
   const obligationIds:string[]=[];let total=0;
   for(const item of candidates){
    const id=crypto.randomUUID(),amount=moneyValue(item.amount_override??item.base_amount_snapshot);
