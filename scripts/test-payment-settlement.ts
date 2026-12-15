@@ -122,7 +122,7 @@ const now = '2026-12-15T12:00:00Z';
   const payment = {
     id: 'payment-4', reference: 'EDOCASTI-PSK-4-test', provider: 'Paystack',
     studentId: student.id, invoiceId: invoice.id, feeItemId: 'acceptance-student-4',
-    amount: 10000, amountKobo: 1000000, status: 'PENDING',
+    amount: 5000, amountKobo: 500000, status: 'PENDING',
   };
   const state: Record<string, any> = { students: [student], invoices: [invoice], payments: [payment], applications: [], studentFeeObligations: [] };
   const feeItem = { id: payment.feeItemId, sourceType: 'ACCEPTANCE', sourceId: student.id, amountDue: 15000, amountPaid: 5000, amountWaived: 0, balanceRemaining: 10000 };
