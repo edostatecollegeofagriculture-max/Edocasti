@@ -219,7 +219,7 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
   try {
     const simulationEnabled = isSimulationPaymentEnabled();
     const isMysql = db.getDatabaseAdapter() === 'mysql';
-    if (!isMysql && !isPaymentProviderAdapterSupported(process.env, db.getDatabaseAdapter())) {
+    if (!isPaymentProviderAdapterSupported(process.env, db.getDatabaseAdapter())) {
       return unavailable(res, simulationEnabled
         ? 'Local payment simulation requires the SQLite or JSON development state adapter.'
         : 'The configured database adapter does not support this payment provider.');
