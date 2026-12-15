@@ -35,5 +35,6 @@ jobs:
       - run: npm run test:paystack
       - run: npm run test:payment-settlement
       - run: npm run test:payment-provider-mode
+      # Includes route-level source guard against applicant-entered acceptance references.
       - run: npm run lint
       - run: npm run build
