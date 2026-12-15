@@ -40,7 +40,8 @@
     "test:mysql-fee-repository": "tsx scripts/test-mysql-fee-repository.ts",
     "test:mysql-fee-routing": "tsx scripts/test-mysql-fee-service-routing.ts",
     "db:fingerprint:mysql-schemas": "tsx scripts/fingerprint-mysql-schemas.ts",
-    "test:paystack": "tsx scripts/test-paystack.ts"
+    "test:paystack": "tsx scripts/test-paystack.ts",
+    "test:payment-settlement": "tsx scripts/test-payment-settlement.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
