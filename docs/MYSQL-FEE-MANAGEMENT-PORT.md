@@ -28,7 +28,7 @@ The fee subsystem is being ported incrementally. The MySQL-native repository now
 
 1. Extend failure-injection and concurrency testing for admission activation, including lock timeout, process interruption between obligation generation and ledger completion, and recovery after a process restart.
 2. Expand tests for concurrent schedule activation, cross-process state-store writes, transaction rollback, receipt collisions, cross-session one-time obligations and read-back after repository/pool restart.
-3. Add a schema fingerprint and checksum verification report for the exact approved MySQL DDL before any controlled deployment rehearsal. Startup migrations remain disabled.
+3. Run `npm run db:fingerprint:mysql-schemas` against the exact reviewed commit before any controlled deployment rehearsal. Record both SHA-256 values in the approval evidence and compare them again immediately before DDL execution. This command is read-only and does not connect to a database. Startup migrations remain disabled.
 4. Rehearse the application-state import and fee-schema DDL separately on a disposable database matching the hosting provider's exact MySQL version and privilege model. The state export does not include a separate PostgreSQL fee-table dataset; if such records exist, design and reconcile a distinct migration for them.
 5. Reconcile source and target records, fee definitions, student obligations, payment totals, allocation totals and audit history. Require an independently verified backup and rollback procedure.
 6. Complete independent financial-control review, institutional UAT and written approval before reconsidering `FEE_MANAGEMENT_ENABLED=false`.
