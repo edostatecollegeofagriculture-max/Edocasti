@@ -542,7 +542,9 @@ documentsV2Router.post(
       actor: `${actor.fullName} (${actor.role})`,
       trigger: `DOCUMENT_GENERATION_${docType}`,
     });
-    const rec = reconcileStudentInvoicesAndPayments(state, student);
+    const rec = db.getDatabaseAdapter() === 'mysql'
+      ? { changed: false }
+      : reconcileStudentInvoicesAndPayments(state, student);
     if (gradSync.changed || rec.changed) {
       db.saveState();
     }
