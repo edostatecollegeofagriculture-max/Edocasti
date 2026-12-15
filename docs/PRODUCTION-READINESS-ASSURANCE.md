@@ -44,7 +44,7 @@ The application now rejects production startup when these are missing/invalid. P
 | B1 | Disposable wrong-database identity rejection test | PASS - local PostgreSQL 18 identity mismatch; read-only query; rejected client released |
 | B2 | Staging write, process restart, read-back evidence | PASS - isolated GitHub Actions PostgreSQL 16 integration; synthetic state only |
 | B3 | Production boot without DATABASE_URL must fail before listening or JSON fallback | PASS - local production bundle rejection; Render runtime not exercised |
-| B4 | Two concurrent writers and revision-conflict evidence | Code uses revision CAS; runtime test pending |
+| B4 | Two concurrent writers and revision-conflict evidence | PASS WITH FOLLOW-UP - database CAS prevents stale overwrite; losing-process in-memory read consistency remains an open high-severity finding |
 | B5 | Rollback evidence | Prior migration-010 disposable test reported by project owner; attach logs |
 | B6 | Repeat-run evidence | Prior migration-010 disposable test reported by project owner; attach logs |
 | B7 | Signed migration-by-migration SQL review | SQL reviewed for scope; DBA approval pending |
@@ -214,3 +214,40 @@ Verified results from the job log:
 Machine-readable evidence: `B2-PERSISTENCE-EVIDENCE/20261215/b2-persistence-manifest.json`.
 
 **Evidence boundary:** This is automated integration evidence using synthetic state in an ephemeral GitHub Actions PostgreSQL 16 service. It is not a write/restart exercise against a Render staging database, does not establish recovery of institutional data, and does not prove production operational recovery controls. The existing local B9 recovery databases were not used or modified.
+
+
+## B4 concurrent-writer and revision-conflict review - 2026-12-15
+
+**Result: PASS WITH FOLLOW-UP.** The database-level optimistic concurrency control is supported by both source review and successful isolated integration evidence. B4 is not fully closed because the losing process may continue exposing its uncommitted in-memory snapshot after a revision conflict.
+
+### Verified database-level control
+
+The reviewed `server/db.ts` implementation updates the singleton state row only when its current revision equals the writer's expected revision:
+
+```sql
+UPDATE ecasti_application_state
+   SET state = $1::jsonb,
+       revision = revision + 1,
+       updated_at = NOW()
+ WHERE singleton_id = 1
+   AND revision = $2
+ RETURNING revision
+```
+
+A successful update must return exactly one row and the next revision must equal the expected revision plus one. A stale writer receives a revision-conflict error; the database row is not overwritten by that writer. The client is released in a `finally` block. The write queue records persistence failures and `flushPendingWrites()` reports them.
+
+The integration test starts two independent processes, waits until both have loaded the same revision, then releases both writers. CI verified exactly one successful commit, one revision conflict, resulting database revision 3, and read-back of the winning value after another process restart.
+
+Corroborating CI: [Run #24 - Isolated PostgreSQL state-store integration](https://github.com/edostatecollegeofagriculture-max/Edocasti/actions/runs/49485509856).
+
+### Follow-up finding B4-F1 — losing-process in-memory state
+
+The review found that a process whose write loses the revision race retains its already-mutated `this.state` object. The failure is recorded in `postgresWriteError`, and later writes/flushes fail, but the reviewed code does not restore the last committed snapshot, make `getState()` unavailable, or mark the persistent store unready. Since `getState()` still returns the in-memory object, that process may serve reads from a snapshot that was never committed.
+
+The existing CI test verifies the database winner and a fresh process restart; it does not verify read/request behavior inside the losing process after conflict.
+
+**Required closure:** Add a deterministic regression test for reads and request handling after a revision conflict, then implement and verify a fail-closed policy (for example, restore the last committed snapshot or mark the process unready and reject state reads/writes). Until then, B4 remains PASS WITH FOLLOW-UP, not fully closed.
+
+Machine-readable review: `B4-CONCURRENCY-REVIEW-EVIDENCE/20261215/b4-concurrency-review.json`.
+
+**Review boundary:** This was a read-only source and CI-log review. No application code, database, migration, production/Neon resource, or deployment was modified or accessed.
