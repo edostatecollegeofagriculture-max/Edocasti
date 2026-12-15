@@ -64,9 +64,9 @@ Before any DDL or import:
 
 1. Confirm the exact target host and database name independently in the hosting panel.
 2. Confirm a verified, restorable target backup and record its timestamp/checksum.
-3. Have the database owner review `database/mysql/001_application_state.sql` and, separately, `database/mysql/002_fee_management_schema.sql`.
+3. Have the database owner review `database/mysql/001_application_state.sql` and, separately, `database/mysql/002_fee_management_schema.sql`. Run `npm run db:fingerprint:mysql-schemas` and preserve the two SHA-256 values alongside the approved commit SHA.
 4. Confirm the least-privilege runtime account. It must not have database administration, DDL, trigger-management, audit UPDATE/DELETE or broad grant privileges.
-5. Rehearse DDL and import on a disposable database using the exact MySQL version and hosting-compatible privileges.
+5. Re-run the fingerprint command immediately before DDL rehearsal and compare both hashes with the approved evidence. Rehearse DDL and import on a disposable database using the exact MySQL version and hosting-compatible privileges.
 6. Compare source/target record counts and application-level reconciliation results. Confirm no unexplained loss, duplicates or identity mismatch.
 7. Obtain written approval before applying any schema or importing any institutional state.
 
