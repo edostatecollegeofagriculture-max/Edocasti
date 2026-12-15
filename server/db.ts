@@ -2,12 +2,25 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
-import { getPgClient } from './neon';
+import { getPgClient, testPostgresConnection } from './neon';
+import { SqliteStateStore } from './persistence/sqliteStateStore';
+import { MysqlStateStore } from './persistence/mysqlStateStore';
 import { validateProductionEnvironment } from './productionReadiness';
+
+const CONFIGURED_DATABASE_ADAPTER =
+  (process.env.EDOCASTI_DATABASE_ADAPTER || '').trim().toLowerCase() ||
+  (process.env.EDOCASTI_USE_POSTGRES_STATE === 'true'
+    ? 'postgres'
+    : process.env.NODE_ENV === 'production'
+      ? 'mysql'
+      : process.env.NODE_ENV === 'test' && process.env.EDOCASTI_DATA_FILE
+        ? 'json'
+        : 'sqlite');
 
 const DB_FILE = path.resolve(
   process.cwd(),
-  process.env.EDOCASTI_DATA_FILE || path.join('data', 'edocasti_db.json')
+  process.env.EDOCASTI_DATA_FILE ||
+    path.join('data', CONFIGURED_DATABASE_ADAPTER === 'sqlite' ? 'edocasti.sqlite' : 'edocasti_db.json')
 );
 const DATA_DIR = path.dirname(DB_FILE);
 
@@ -109,21 +122,34 @@ function isConsolidatedSessionInvoiceTitle(title: unknown): boolean {
 }
 
 class DatabaseEngine {
-  private usePostgresState = process.env.EDOCASTI_USE_POSTGRES_STATE === 'true';
+  private readonly databaseAdapter = CONFIGURED_DATABASE_ADAPTER;
+  private usePostgresState = this.databaseAdapter === 'postgres' || process.env.EDOCASTI_USE_POSTGRES_STATE === 'true';
+  private useSqliteState = this.databaseAdapter === 'sqlite' && !this.usePostgresState;
+  private useMysqlState = this.databaseAdapter === 'mysql';
+  private useJsonState = this.databaseAdapter === 'json';
   private postgresStateReady = false;
   private postgresRevision = 0;
   private postgresWriteQueue: Promise<void> = Promise.resolve();
   private postgresWriteError: Error | null = null;
+  private sqliteStateStore: SqliteStateStore | null = null;
+  private sqliteStateReady = false;
+  private sqliteRevision = 0;
+  private mysqlStateStore: MysqlStateStore | null = null;
+  private mysqlStateReady = false;
+  private mysqlRevision = 0;
+  private mysqlWriteQueue: Promise<void> = Promise.resolve();
+  private mysqlWriteError: Error | null = null;
   private state: Record<string, any>;
 
   constructor() {
-    // Validate production persistence before loadDatabase() can touch local JSON.
-    // This guard runs during module initialization, before any DB filesystem work.
+    // Validate production persistence before any local filesystem or database work.
     validateProductionEnvironment();
-
+    if (!['sqlite', 'mysql', 'postgres', 'json'].includes(this.databaseAdapter)) {
+      throw new Error(`[EDOCASTI] Unsupported database adapter "${this.databaseAdapter}".`);
+    }
     if (
       process.env.EDOCASTI_READ_ONLY_DATA !== 'true' &&
-      !this.usePostgresState
+      (this.useSqliteState || this.useJsonState)
     ) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
@@ -218,6 +244,52 @@ class DatabaseEngine {
   }
 
   public async initializePersistentStore(): Promise<void> {
+    if (this.useSqliteState) {
+      this.sqliteStateReady = false;
+      const store = new SqliteStateStore(DB_FILE);
+      try {
+        const snapshot = store.initialize(this.generateSeedData());
+        this.state = snapshot.state;
+        this.sqliteRevision = snapshot.revision;
+        if (this.reconcileLoadedState(this.state)) {
+          this.sqliteRevision = store.save(this.state, this.sqliteRevision);
+        }
+        this.sqliteStateStore = store;
+        this.sqliteStateReady = true;
+        console.log('[EDOCASTI] Loaded local application state from SQLite.');
+      } catch (error) {
+        store.close();
+        throw error;
+      }
+      return;
+    }
+
+    if (this.useMysqlState) {
+      this.mysqlStateReady = false;
+      this.mysqlRevision = 0;
+      this.mysqlWriteError = null;
+      this.mysqlWriteQueue = Promise.resolve();
+      const databaseUrl = (process.env.DATABASE_URL || '').trim();
+      const expectedDatabaseName = (process.env.EDOCASTI_EXPECTED_DATABASE_NAME || '').trim();
+      const requireTls = process.env.MYSQL_SSL === 'true';
+      const store = new MysqlStateStore(databaseUrl, expectedDatabaseName, requireTls);
+      try {
+        const snapshot = await store.initialize();
+        this.state = snapshot.state;
+        if (this.reconcileLoadedState(this.state)) {
+          throw new Error('[EDOCASTI] MySQL application state requires reconciliation. Startup will not modify production records.');
+        }
+        this.mysqlRevision = snapshot.revision;
+        this.mysqlStateStore = store;
+        this.mysqlStateReady = true;
+        console.log('[EDOCASTI] Loaded durable application state from MySQL.');
+      } catch (error) {
+        await store.close().catch(() => {});
+        throw error;
+      }
+      return;
+    }
+
     if (!this.usePostgresState) return;
 
     this.postgresStateReady = false;
@@ -284,9 +356,10 @@ await client.query(
       client.release();
     }
   }
+  }
   private loadDatabase(): Record<string, any> {
     // PostgreSQL mode must not import or reconcile local JSON state.
-    if (this.usePostgresState) {
+    if (this.usePostgresState || this.useMysqlState || this.useSqliteState) {
       return this.generateSeedData();
     }
     if (fs.existsSync(DB_FILE)) {
@@ -543,17 +616,53 @@ await client.query(
   }
 
   public isPersistentStoreReady(): boolean {
-    return !this.usePostgresState || this.postgresStateReady;
+    if (this.usePostgresState) return this.postgresStateReady;
+    if (this.useMysqlState) return this.mysqlStateReady;
+    if (this.useSqliteState) return this.sqliteStateReady;
+    return true;
+  }
+
+  public getDatabaseAdapter(): string {
+    if (this.usePostgresState) return 'postgres';
+    if (this.useMysqlState) return 'mysql';
+    if (this.useSqliteState) return 'sqlite';
+    return 'json';
+  }
+
+  public requiresWriteFlush(): boolean {
+    return this.usePostgresState || this.useMysqlState;
+  }
+
+  public async testDatabaseConnection(): Promise<boolean> {
+    try {
+      if (this.useMysqlState) {
+        return Boolean(this.mysqlStateStore && this.mysqlStateReady && await this.mysqlStateStore.testConnection());
+      }
+      if (this.useSqliteState) {
+        if (!this.sqliteStateStore || !this.sqliteStateReady) return false;
+        this.sqliteStateStore.read();
+        return true;
+      }
+      if (this.usePostgresState) return await testPostgresConnection();
+      return fs.existsSync(DB_FILE);
+    } catch {
+      return false;
+    }
   }
 
   public getState(): Record<string, any> {
-    if (this.usePostgresState && (!this.postgresStateReady || this.postgresWriteError)) {
+    const unavailable =
+      (this.usePostgresState && (!this.postgresStateReady || this.postgresWriteError)) ||
+      (this.useMysqlState && (!this.mysqlStateReady || this.mysqlWriteError)) ||
+      (this.useSqliteState && !this.sqliteStateReady);
+    if (unavailable) {
+      const adapter = this.getDatabaseAdapter().toUpperCase();
+      const cause = this.mysqlWriteError || this.postgresWriteError || undefined;
       throw new Error(
-        '[EDOCASTI] Durable application state is unavailable because PostgreSQL persistence is not healthy. This process must be restarted after the persistence failure is investigated.',
-        this.postgresWriteError ? { cause: this.postgresWriteError } : undefined
+        `[EDOCASTI] Durable application state is unavailable because ${adapter} persistence is not healthy. Restart only after the persistence failure is investigated.`,
+        cause ? { cause } : undefined
       );
     }
-
     return this.state;
   }
 
@@ -561,65 +670,93 @@ await client.query(
     if (process.env.EDOCASTI_READ_ONLY_DATA === 'true') {
       throw new Error('[EDOCASTI] Write blocked: read-only data mode is enabled.');
     }
-
     const toSave = customState ?? this.state;
     const snapshot = JSON.stringify(toSave);
 
+    if (this.useSqliteState) {
+      if (!this.sqliteStateReady || !this.sqliteStateStore) {
+        throw new Error('[EDOCASTI] SQLite state is not initialized; refusing to discard a state write.');
+      }
+      try {
+        this.sqliteRevision = this.sqliteStateStore.save(toSave, this.sqliteRevision);
+      } catch (err) {
+        this.sqliteStateReady = false;
+        throw err;
+      }
+      return;
+    }
+
+    if (this.useMysqlState) {
+      if (!this.mysqlStateReady || !this.mysqlStateStore || this.mysqlWriteError) {
+        throw new Error('[EDOCASTI] MySQL state is not initialized or is in a failed persistence state.');
+      }
+      const task = this.mysqlWriteQueue.then(async () => {
+        if (this.mysqlWriteError) throw this.mysqlWriteError;
+        await this.persistStateToMysql(snapshot);
+      });
+      this.mysqlWriteQueue = task.catch((err: unknown) => {
+        this.mysqlWriteError = err instanceof Error ? err : new Error(String(err));
+        this.mysqlStateReady = false;
+      });
+      return;
+    }
+
     if (this.usePostgresState) {
       if (!this.postgresStateReady) {
-        throw new Error(
-          '[EDOCASTI] PostgreSQL state is not initialized; refusing to discard a state write.'
-        );
+        throw new Error('[EDOCASTI] PostgreSQL state is not initialized; refusing to discard a state write.');
       }
-
       if (this.postgresWriteError) {
-        throw new Error(
-          '[EDOCASTI] PostgreSQL persistence is in a failed state. Flush/restart is required.',
-          { cause: this.postgresWriteError }
-        );
+        throw new Error('[EDOCASTI] PostgreSQL persistence is in a failed state. Flush/restart is required.', {
+          cause: this.postgresWriteError,
+        });
       }
-
       const task = this.postgresWriteQueue.then(async () => {
-        if (this.postgresWriteError) {
-          throw this.postgresWriteError;
-        }
-
+        if (this.postgresWriteError) throw this.postgresWriteError;
         await this.persistStateToPostgres(snapshot);
       });
-
       this.postgresWriteQueue = task.catch((err: unknown) => {
-        this.postgresWriteError =
-          err instanceof Error ? err : new Error(String(err));
-        // A failed durable write makes this process unsafe for further reads.
-        // Fail closed so handlers cannot serve the uncommitted in-memory snapshot.
+        this.postgresWriteError = err instanceof Error ? err : new Error(String(err));
         this.postgresStateReady = false;
       });
-
       return;
     }
 
     fs.mkdirSync(DATA_DIR, { recursive: true });
-
     const tmpFile = `${DB_FILE}.tmp`;
     fs.writeFileSync(tmpFile, snapshot, 'utf-8');
     fs.renameSync(tmpFile, DB_FILE);
   }
 
   public async flushPendingWrites(): Promise<void> {
-    if (!this.usePostgresState) return;
-
-    await this.postgresWriteQueue;
-
-    if (this.postgresWriteError) {
-      throw new Error(
-        '[EDOCASTI] PostgreSQL persistence failed. Pending writes cannot be confirmed.',
-        { cause: this.postgresWriteError }
-      );
+    if (this.useMysqlState) {
+      await this.mysqlWriteQueue;
+      if (this.mysqlWriteError) {
+        throw new Error('[EDOCASTI] MySQL persistence failed. Pending writes cannot be confirmed.', {
+          cause: this.mysqlWriteError,
+        });
+      }
+      if (!this.mysqlStateReady) {
+        throw new Error('[EDOCASTI] Cannot flush: MySQL state is not initialized or is unavailable.');
+      }
+      return;
     }
-
+    if (!this.usePostgresState) return;
+    await this.postgresWriteQueue;
+    if (this.postgresWriteError) {
+      throw new Error('[EDOCASTI] PostgreSQL persistence failed. Pending writes cannot be confirmed.', {
+        cause: this.postgresWriteError,
+      });
+    }
     if (!this.postgresStateReady) {
       throw new Error('[EDOCASTI] Cannot flush: PostgreSQL state is not initialized or is unavailable.');
     }
+  }
+
+  private async persistStateToMysql(snapshot: string): Promise<void> {
+    if (!this.mysqlStateReady || !this.mysqlStateStore) {
+      throw new Error('[EDOCASTI] MySQL state is not ready for persistence.');
+    }
+    this.mysqlRevision = await this.mysqlStateStore.save(JSON.parse(snapshot), this.mysqlRevision);
   }
 
   private async persistStateToPostgres(snapshot: string): Promise<void> {
