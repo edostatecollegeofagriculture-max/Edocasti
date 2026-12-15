@@ -56,6 +56,7 @@ function publicPaymentReceipt(payment: Record<string, any>) {
 }
 
 function getInvoiceOutstanding(state: Record<string, any>, invoice: Record<string, any>): number {
+  if (String(invoice.status || '').toUpperCase() === 'PAID') return 0;
   const verifiedPayments = (state.payments || [])
     .filter((payment: any) =>
       payment.invoiceId === invoice.id &&
@@ -203,9 +204,11 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
     const resolvedInvoice = invoice || ((feeItem?.sourceType === 'INVOICE' || feeItem?.sourceType === 'ACCEPTANCE') && feeItem.invoiceId
       ? (state.invoices || []).find((item: any) => item.id === feeItem.invoiceId && item.studentId === student.id)
       : null);
-    const outstanding = resolvedInvoice
-      ? getInvoiceOutstanding(state, resolvedInvoice)
-      : Number(feeItem?.balanceRemaining || 0);
+    const outstanding = feeItem
+      ? Number(feeItem.balanceRemaining || 0)
+      : resolvedInvoice
+        ? getInvoiceOutstanding(state, resolvedInvoice)
+        : 0;
     const resolvedFeeItemId = feeItem?.id || (resolvedInvoice ? `invoice-${resolvedInvoice.id}` : '');
     if (outstanding <= 0) {
       return res.status(409).json({ success: false, message: 'This fee item has no outstanding balance.' });
@@ -378,7 +381,7 @@ paystackRouter.post('/webhook', async (req: any, res: Response) => {
     if (String(transaction.status || '').toLowerCase() !== 'success') {
       return res.status(200).json({ success: true, received: true, processed: false, reason: 'Provider verification is not yet successful.' });
     }
-    const result = await settleVerifiedPayment(reference, transaction);
+    const result = await settleVerifiedPayment(reference, transaction, config.mode);
     if (!result.ok) {
       console.error('[EDOCASTI] Paystack webhook was authenticated but could not be reconciled:', result.message);
       return res.status(200).json({ success: true, received: true, processed: false, reason: 'Manual reconciliation required.' });
