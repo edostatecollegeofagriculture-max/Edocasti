@@ -42,7 +42,7 @@ The application now rejects production startup when these are missing/invalid. P
 | ID | Evidence / owner | Status |
 |---|---|---|
 | B1 | Disposable wrong-database identity rejection test | PASS - local PostgreSQL 18 identity mismatch; read-only query; rejected client released |
-| B2 | Staging write, process restart, read-back evidence | Pending |
+| B2 | Staging write, process restart, read-back evidence | PASS - isolated GitHub Actions PostgreSQL 16 integration; synthetic state only |
 | B3 | Production boot without DATABASE_URL must fail before listening or JSON fallback | PASS - local production bundle rejection; Render runtime not exercised |
 | B4 | Two concurrent writers and revision-conflict evidence | Code uses revision CAS; runtime test pending |
 | B5 | Rollback evidence | Prior migration-010 disposable test reported by project owner; attach logs |
@@ -191,3 +191,26 @@ The focused test exercised the real `getPgClient()` identity-verification path a
 Machine-readable evidence: `B1-IDENTITY-EVIDENCE/20261215/b1-identity-manifest.json`.
 
 The test was executed locally from commit `43df9cf250df63d883e60ae296da7cc058f652b7`; the evidence records the operator-provided PowerShell output.
+
+
+## B2 isolated durable-state write and restart evidence - 2026-12-15
+
+**Result: PASS - synthetic durable state was committed and read back by a separate application process after restart.**
+
+Evidence was produced by GitHub Actions run [#20 - Isolated PostgreSQL state-store integration](https://github.com/edostatecollegeofagriculture-max/Edocasti/actions/runs/49483528417), job `postgres-state-store`, against its ephemeral PostgreSQL 16 service database `edocasti_test`. The tested code commit was `d92a0d8d0b87f356072954911526d27e761c8d42`.
+
+Verified results from the job log:
+
+- The test required a fresh disposable database and applied the seven allowlisted migrations.
+- A second migration-runner invocation completed without changing the migration ledger.
+- Synthetic durable application state was inserted, loaded by the application and updated with the marker `restart-persistence-ok`.
+- The durable update completed and the state revision advanced to 2.
+- A separate Node.js application process restarted and successfully read the committed marker.
+- Two independent writer processes then produced exactly one successful commit and one revision conflict; the resulting revision was 3.
+- The winning concurrent value survived another separate-process restart.
+- An empty durable-state table was refused rather than silently initialized from generated seed data.
+- The workflow completed successfully and its ephemeral PostgreSQL service container was cleaned up.
+
+Machine-readable evidence: `B2-PERSISTENCE-EVIDENCE/20261215/b2-persistence-manifest.json`.
+
+**Evidence boundary:** This is automated integration evidence using synthetic state in an ephemeral GitHub Actions PostgreSQL 16 service. It is not a write/restart exercise against a Render staging database, does not establish recovery of institutional data, and does not prove production operational recovery controls. The existing local B9 recovery databases were not used or modified.
