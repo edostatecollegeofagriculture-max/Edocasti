@@ -16,7 +16,7 @@ function fixture(amount = 100, paymentAmount = 100) {
     amountKobo: Math.round(paymentAmount * 100),
     status: 'PENDING',
   };
-  const state = { students: [student], invoices: [invoice], payments: [payment], applications: [] as any[], studentFeeObligations: [] as any[] };
+  const state: Record<string, any> = { students: [student], invoices: [invoice], payments: [payment], applications: [], studentFeeObligations: [] };
   const feeItem = { id: payment.feeItemId, sourceType: 'INVOICE', sourceId: invoice.id, balanceRemaining: amount };
   return { state, student, invoice, payment, feeItem };
 }
@@ -73,7 +73,7 @@ const now = '2026-12-15T12:00:00Z';
     studentId: student.id, feeItemId: 'obligation-obligation-1', amount: 30,
     amountKobo: 3000, status: 'PENDING',
   };
-  const state = { students: [student], invoices: [], payments: [payment], applications: [], studentFeeObligations: [obligation] };
+  const state: Record<string, any> = { students: [student], invoices: [], payments: [payment], applications: [], studentFeeObligations: [obligation] };
   const feeItem = { id: payment.feeItemId, sourceType: 'OBLIGATION', sourceId: obligation.id, amountPaid: 20, amountDue: 100, balanceRemaining: 80 };
   const result = applyVerifiedPaymentToLedger({
     state, payment, student, feeItem, invoice: null,
@@ -93,7 +93,7 @@ const now = '2026-12-15T12:00:00Z';
     studentId: student.id, feeItemId: 'acceptance-student-3', amount: 15000,
     amountKobo: 1500000, status: 'PENDING', channel: 'Paystack',
   };
-  const state = { students: [student], invoices: [], payments: [payment], applications: [], studentFeeObligations: [] as any[] };
+  const state: Record<string, any> = { students: [student], invoices: [], payments: [payment], applications: [], studentFeeObligations: [] };
   const feeItem = { id: payment.feeItemId, sourceType: 'ACCEPTANCE', sourceId: student.id, amountDue: 15000, amountPaid: 0, amountWaived: 0, balanceRemaining: 15000 };
   const result = applyVerifiedPaymentToLedger({
     state, payment, student, feeItem, invoice: null,
