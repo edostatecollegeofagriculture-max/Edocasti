@@ -13,6 +13,7 @@ import { validateProductionEnvironment } from './server/productionReadiness';
 import { financeMutationGuard } from './server/financeMutationGuard';
 import { publicSettingsGuard } from './server/publicApiGuard';
 import { publicRequestRateLimit } from './server/requestRateLimit';
+import paystackRouter from './server/routes/paystack';
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1';
@@ -85,7 +86,12 @@ async function startServer() {
     next();
   });
 
-  app.use(express.json({ limit: '16mb' }));
+  app.use(express.json({
+    limit: '16mb',
+    verify: (req, _res, buffer) => {
+      (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buffer);
+    },
+  }));
   app.use(express.urlencoded({ extended: true, limit: '16mb' }));
 
   // Enforce server-controlled invoice settlement fields and immutable payment history.
@@ -170,6 +176,7 @@ async function startServer() {
     });
   });
 
+  app.use('/api/v1/paystack', paystackRouter);
   app.use('/api/v1/academic-progression', progressionRouter);
   app.use('/api/v1/documents-v2', documentsV2Router);
   app.use('/api/v1/fees', feesRouter);
