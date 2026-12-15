@@ -26,6 +26,7 @@ jobs:
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
       - run: npm run test:production-readiness
+      - run: npm run test:sqlite-state-store
       - run: npm run test:migration-runner-safety
       - run: npm run test:finance-mutation-guard
       - run: npm run test:public-api-guard
