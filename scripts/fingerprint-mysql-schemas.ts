@@ -6,6 +6,7 @@ const schemaFiles = [
   'database/mysql/001_application_state.sql',
   'database/mysql/002_fee_management_schema.sql',
   'database/mysql/003_paystack_provider_attempts.sql',
+  'database/mysql/004_document_fee_requests.sql',
 ];
 
 const files = schemaFiles.map((relativePath) => {
