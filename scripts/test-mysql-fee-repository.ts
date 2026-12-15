@@ -59,6 +59,13 @@ assert.equal(concurrent.filter(x=>x.status==='fulfilled').length,1);
 assert.equal(concurrent.filter(x=>x.status==='rejected').length,1);
 const concurrentFees=await r.getMysqlStudentFees('student-2');assert.equal(Number((concurrentFees[0] as any).balance),300);
 
-const [a]=await admin.execute('SELECT COUNT(*) AS n FROM edocasti_fee_repo_test.fee_audit_logs');assert.ok(Number((a as any[])[0].n) >= 20);await r.closeMysqlFeeRepository();
+const activated=await r.activateMysqlAdmissionFeeObligations({applicationId:'application-1',studentId:'student-4',programmeId:'programme-1',session:'2026/2027',level:'ND I',activatedBy:'test-bursar',ipAddress:null});
+assert.equal(activated.status,'COMPLETED');assert.equal(activated.alreadyCompleted,false);
+const activatedAgain=await r.activateMysqlAdmissionFeeObligations({applicationId:'application-1',studentId:'student-4',programmeId:'programme-1',session:'2026/2027',level:'ND I',activatedBy:'test-bursar',ipAddress:null});
+assert.equal(activatedAgain.alreadyCompleted,true);
+await assert.rejects(()=>r.activateMysqlAdmissionFeeObligations({applicationId:'application-2',studentId:'student-5',programmeId:'missing-programme',session:'2026/2027',level:'ND I',activatedBy:'test-bursar',ipAddress:null}),/recorded for retry/);
+const retryable=await r.listMysqlRetryableAdmissionFeeActivations(10);assert.equal(retryable.length,1);assert.equal((retryable[0] as any).applicationId,'application-2');assert.equal((retryable[0] as any).status,'FAILED');
+
+const [a]=await admin.execute('SELECT COUNT(*) AS n FROM edocasti_fee_repo_test.fee_audit_logs');assert.ok(Number((a as any[])[0].n) >= 25);await r.closeMysqlFeeRepository();
 }finally{if(made)await admin.query('DROP DATABASE edocasti_fee_repo_test');await admin.end();}
 process.stdout.write('MySQL fee catalogue repository transaction and audit tests passed.\\n');
