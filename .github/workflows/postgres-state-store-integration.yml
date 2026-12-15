@@ -11,6 +11,7 @@ on:
       - '.github/workflows/postgres-state-store-integration.yml'
       - 'database/migrations/011_staging_durable_application_state.sql'
       - 'scripts/test-postgres-state-store.ts'
+      - 'server/services/migrations.ts'
       - 'server/db.ts'
       - 'server/neon.ts'
       - 'package.json'
