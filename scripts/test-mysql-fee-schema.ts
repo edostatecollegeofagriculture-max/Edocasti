@@ -10,7 +10,7 @@ const url = new URL(raw);
 assert.ok(['127.0.0.1', 'localhost', '::1'].includes(url.hostname), 'Local CI MySQL only');
 assert.equal(url.pathname, '/edocasti_test', 'Unexpected test database');
 assert.equal(url.username, 'root', 'CI root test account required');
-const admin = await mysql.createConnection({ uri: raw });
+const connectionOptions = { host: url.hostname, port: url.port ? Number(url.port) : 3306, user: decodeURIComponent(url.username), password: decodeURIComponent(url.password), multipleStatements: true };\nconst admin = await mysql.createConnection({ ...connectionOptions, database: 'edocasti_test' });
 let created = false;
 try {
   const [rows] = await admin.execute("SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = 'edocasti_fee_schema_test'");
@@ -18,7 +18,7 @@ try {
   await admin.query('CREATE DATABASE edocasti_fee_schema_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
   created = true;
   url.pathname = '/edocasti_fee_schema_test';
-  const db = await mysql.createConnection({ uri: url.toString(), multipleStatements: true });
+  const db = await mysql.createConnection({ ...connectionOptions, database: 'edocasti_fee_schema_test' });
   try {
     const ddl = fs.readFileSync(path.resolve('database/mysql/002_fee_management_schema.sql'), 'utf8');
     await db.query(ddl);
