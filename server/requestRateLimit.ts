@@ -10,6 +10,8 @@ const POLICIES: Policy[] = [
   { method: 'POST', path: '/api/v1/auth/register-applicant', limit: 10, windowMs: 60 * 60 * 1000, label: 'applicant registrations' },
   { method: 'POST', path: '/api/v1/admissions/apply', limit: 10, windowMs: 60 * 60 * 1000, label: 'admission applications' },
   { method: 'POST', path: '/api/v1/admissions/upload-guest-document', limit: 20, windowMs: 60 * 60 * 1000, label: 'guest document uploads' },
+  { method: 'POST', path: '/api/v1/paystack/initialize', limit: 5, windowMs: 10 * 60 * 1000, label: 'Paystack checkout initializations' },
+  { method: 'GET', path: '/api/v1/paystack/verify', limit: 20, windowMs: 15 * 60 * 1000, label: 'Paystack transaction verifications' },
 ];
 
 /** Deterministic fixed-window counter, exported for database-free regression tests. */
