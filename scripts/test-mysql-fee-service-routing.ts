@@ -3,6 +3,7 @@ import fs from 'node:fs';
 
 const source = fs.readFileSync('server/services/fees.ts', 'utf8');
 const routes = fs.readFileSync('server/routes/fees.ts', 'utf8');
+const apiRoutes = fs.readFileSync('server/routes/api.ts', 'utf8');
 
 function functionBody(name: string): string {
   const start = source.indexOf(`export async function ${name}`);
@@ -55,5 +56,6 @@ assert.ok(
 assert.match(routes, /authenticateToken\(req, res, \(\) => \{/);
 assert.match(routes, /FEE_MANAGEMENT_ENABLED !== 'true'/);
 assert.match(routes, /FEE_MANAGEMENT_DISABLED/);
+assert.match(apiRoutes, /if \(!app\.feeActivationRequiredAt \|\| !isFeeManagementEnabled\(\)\) return true;/);
 
 console.log('MySQL fee service routing and disabled-feature guard checks passed.');
