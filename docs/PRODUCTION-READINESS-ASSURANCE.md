@@ -49,7 +49,7 @@ The application now rejects production startup when these are missing/invalid. P
 | B6 | Repeat-run evidence | Prior migration-010 disposable test reported by project owner; attach logs |
 | B7 | Signed migration-by-migration SQL review | SQL reviewed for scope; DBA approval pending |
 | B8 | Confirm applied/deferred status from target database | Pending; 006–010 are deferred by current allowlist |
-| B9 | Restore backup to isolated fresh database and boot | Pending |
+| B9 | Restore backup to isolated fresh database and boot | PASS - isolated PostgreSQL 18 recovery test; synthetic data only |
 | C1–C8 | Written suspension exception, owner, review/expiry date and audit treatment | Pending institutional decision |
 | D1–D9 | Security and functional test evidence | Pending independent test execution |
 | E1–E8 | Representative workflow UAT and institutional sign-off | Pending institutional participation |
@@ -111,3 +111,36 @@ Evidence boundary:
 - This is a code-level startup-order correction. Runtime boot rejection evidence is still pending.
 - No application was started and no database was accessed or modified for this change.
 - The pull request remains draft and must not be merged or deployed until all applicable release gates are satisfied.
+
+## B9 isolated PostgreSQL recovery evidence - 2026-12-15
+
+**Result: PASS - isolated synthetic-data backup and restore test.**
+
+The B9 recovery harness was executed against two dedicated disposable PostgreSQL 18 databases on local port 5433:
+
+- Source: `edocasti_recovery_source`
+- Restore target: `edocasti_recovery_restore`
+- PostgreSQL utilities: `pg_dump 18.6` and `pg_restore 18.6`
+
+Verified results:
+
+- Both databases were confirmed empty before the test.
+- The seven currently allowlisted migrations (001–005, 011 and 012) were applied to the disposable source database.
+- Synthetic application state was committed at revision 2.
+- A custom-format backup was created (34,508 bytes).
+- The backup was restored into the separate recovery database.
+- The restored migration ledger, checksums, synthetic state markers and revision were verified.
+- A separate application process successfully initialized and read the restored durable state.
+- The backup SHA256 was independently recomputed and matched the evidence manifest.
+
+Backup SHA256:
+
+`cf8e0ee16a6e54b87e93e9be547922c0bed381fa1a809807e6fae3db16aaf999`
+
+Local evidence directory:
+
+`B9-RECOVERY-EVIDENCE/20261215-072252/`
+
+**Evidence boundary:** This test used synthetic data in two disposable local databases. It does not establish recovery of institutional or production data, production backup scheduling, off-site backup retention, recovery-time objectives, or a production disaster-recovery exercise. Those operational controls remain subject to separate verification and approval.
+
+The binary backup is retained locally and is not intended for Git commits.
