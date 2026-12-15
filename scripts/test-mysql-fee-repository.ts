@@ -40,6 +40,12 @@ await r.addMysqlFeeScheduleItem({scheduleId:nextSchedule.id,feeCatalogItemId:nex
 await r.publishMysqlProgramFeeSchedule(nextSchedule.id,'test-bursar',null);
 const nextGenerated=await r.generateMysqlStudentFeeObligations('student-3','programme-1','2027/2028','ND II','NEW_SESSION','test-bursar',null);
 assert.equal(nextGenerated.generatedCount,1);assert.equal(nextGenerated.totalAmount,3000);
+await r.unpublishMysqlProgramFeeSchedule(nextSchedule.id,'test-bursar',null);
+await r.addMysqlFeeScheduleItem({scheduleId:nextSchedule.id,feeCatalogItemId:oneTime.id,amountOverride:null,allocationPriority:2,actorUserId:'test-bursar',ipAddress:null});
+await r.publishMysqlProgramFeeSchedule(nextSchedule.id,'test-bursar',null);
+const crossSessionOneTime=await r.generateMysqlStudentFeeObligations('student-3','programme-1','2027/2028','ND II','ADMISSION','test-bursar',null);
+assert.equal(crossSessionOneTime.generatedCount,0);
+assert.equal(crossSessionOneTime.skippedCount,2);
 await admin.execute("INSERT INTO edocasti_fee_repo_test.student_fee_obligations (id,student_id,programme_id,session,level,fee_catalog_item_id,fee_name_snapshot,fee_category_snapshot,fee_type_snapshot,allocation_priority_snapshot,amount_due,amount_paid,balance,status,source,generated_at) VALUES ('ob1','student-1','programme-1','2026/2027','ND I',?,'Laboratory materials','OPTIONAL','PER_SESSION',10,1000,0,1000,'UNPAID','NEW_SESSION',NOW(3))",[scheduleFee.id]);
 const payment1=await r.recordMysqlFeePayment({studentId:'student-1',amount:600,method:'MANUAL',recordedBy:'test-bursar',idempotencyKey:'idem-1',notes:'manual receipt 1',session:'2026/2027',allocationCategory:null,feeCatalogItemId:null,ipAddress:null});
 assert.equal(payment1.allocations.reduce((sum:any,a:any)=>sum+a.amountAllocated,0),600);
@@ -59,6 +65,13 @@ assert.equal(concurrent.filter(x=>x.status==='fulfilled').length,1);
 assert.equal(concurrent.filter(x=>x.status==='rejected').length,1);
 const concurrentFees=await r.getMysqlStudentFees('student-2');assert.equal(Number((concurrentFees[0] as any).balance),300);
 
+const concurrentActivations=await Promise.all([
+ r.activateMysqlAdmissionFeeObligations({applicationId:'application-concurrent',studentId:'student-6',programmeId:'programme-1',session:'2026/2027',level:'ND I',activatedBy:'test-bursar',ipAddress:null}),
+ r.activateMysqlAdmissionFeeObligations({applicationId:'application-concurrent',studentId:'student-6',programmeId:'programme-1',session:'2026/2027',level:'ND I',activatedBy:'test-bursar',ipAddress:null})
+]);
+assert.equal(concurrentActivations.filter(x=>x.alreadyCompleted===false).length,1);
+assert.equal(concurrentActivations.filter(x=>x.alreadyCompleted===true).length,1);
+assert.equal((await r.getMysqlStudentFees('student-6')).length,2);
 const activated=await r.activateMysqlAdmissionFeeObligations({applicationId:'application-1',studentId:'student-4',programmeId:'programme-1',session:'2026/2027',level:'ND I',activatedBy:'test-bursar',ipAddress:null});
 assert.equal(activated.status,'COMPLETED');assert.equal(activated.alreadyCompleted,false);
 const activatedAgain=await r.activateMysqlAdmissionFeeObligations({applicationId:'application-1',studentId:'student-4',programmeId:'programme-1',session:'2026/2027',level:'ND I',activatedBy:'test-bursar',ipAddress:null});
