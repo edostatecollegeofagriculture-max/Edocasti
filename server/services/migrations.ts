@@ -331,6 +331,22 @@ async function applicationStateSchemaIsValid(): Promise<boolean | null> {
   }
 }
 
+export async function assertNoUnverifiedBackfillFootprint(
+  name: string,
+  exists: (table: string) => Promise<boolean> = tableExists
+): Promise<void> {
+  const footprint = BACKFILL_FOOTPRINTS[name];
+  if (!footprint) return;
+
+  for (const table of footprint) {
+    if (await exists(table)) {
+      throw new Error(
+        `[EDOCASTI] Migrations: existing schema footprint detected for ${name} while the migration ledger is empty. Automatic backfill is disabled because complete structural equivalence has not been proven. Stop and obtain DBA-led schema reconciliation; do not delete or fabricate migration ledger rows.`
+      );
+    }
+  }
+}
+
 async function shouldBackfill(name: string): Promise<boolean> {
   // Migration 011 has a dedicated structural validator. Other migrations are
   // deliberately not auto-backfilled until complete schema fingerprints and
@@ -339,17 +355,7 @@ async function shouldBackfill(name: string): Promise<boolean> {
     return (await applicationStateSchemaIsValid()) === true;
   }
 
-  const footprint = BACKFILL_FOOTPRINTS[name];
-  if (!footprint) return false;
-
-  for (const table of footprint) {
-    if (await tableExists(table)) {
-      throw new Error(
-        `[EDOCASTI] Migrations: existing schema footprint detected for ${name} while the migration ledger is empty. Automatic backfill is disabled because complete structural equivalence has not been proven. Stop and obtain DBA-led schema reconciliation; do not delete or fabricate migration ledger rows.`
-      );
-    }
-  }
-
+  await assertNoUnverifiedBackfillFootprint(name);
   return false;
 }
 
