@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 import { getPgClient } from '../neon';
+import { db } from '../db';
+import { listMysqlFeeCatalogItems, createMysqlFeeCatalogItem, updateMysqlFeeCatalogItem, designateMysqlFeeCatalogItem, resolveMysqlDesignatedDocumentFee, deleteMysqlFeeCatalogItem } from './mysqlFeeRepository';
 
 function reqText(value: unknown, field: string, maxLen = 150): string {
   if (typeof value !== 'string') {
@@ -160,6 +162,8 @@ function mapCatalogRow(row: Record<string, any>) {
 }
 
 export async function listFeeCatalogItems(includeInactive = false) {
+  if (db.getDatabaseAdapter() === 'mysql') return listMysqlFeeCatalogItems(includeInactive);
+
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
   try {
@@ -189,6 +193,8 @@ export async function createFeeCatalogItem(params: {
   feeCode?: string | null;
   ipAddress?: string | null;
 }) {
+  if (db.getDatabaseAdapter() === 'mysql') return createMysqlFeeCatalogItem({ actorUserId: actor, name: cleanName, amount: cleanAmount, feeType: params.feeType, category: params.category, description: cleanDesc, feeCode: cleanFeeCode, ipAddress: params.ipAddress ?? null });
+
   const actor = reqText(params.actorUserId, 'Actor user ID', 256);
   const cleanName = reqText(params.name, 'Fee name');
   const cleanAmount = validateAmount(params.amount);
@@ -276,6 +282,8 @@ export async function updateFeeCatalogItem(
   updates: Record<string, any>,
   ipAddress: string | null = null
 ) {
+  if (db.getDatabaseAdapter() === 'mysql') return updateMysqlFeeCatalogItem(actor, cid, updates, ipAddress);
+
   const actor = reqText(actorUserId, 'Actor user ID', 256);
   const cid = reqText(itemId, 'Fee catalog ID', 256);
 
@@ -372,6 +380,8 @@ export async function designateFeeCatalogItem(
   feeCodeInput: unknown,
   ipAddress: string | null = null
 ) {
+  if (db.getDatabaseAdapter() === 'mysql') return designateMysqlFeeCatalogItem(actor, cid, targetCode, ipAddress);
+
   const actor = reqText(actorUserId, 'Actor user ID', 256);
   const cid = reqText(itemId, 'Fee catalog ID', 256);
   const targetCode = normalizeRequiredFeeCode(feeCodeInput);
@@ -453,6 +463,17 @@ export async function designateFeeCatalogItem(
 export async function resolveDesignatedDocumentFee(
   docType: 'TRANSCRIPT' | 'FINAL_CERTIFICATE'
 ) {
+  if (db.getDatabaseAdapter() === 'mysql') {
+    try {
+      return await resolveMysqlDesignatedDocumentFee(feeCode, label, (code, status, message) =>
+        new DocumentFeeCatalogError(code as DocumentFeeCatalogError['code'], status, feeCode, message)
+      );
+    } catch (error) {
+      if (error instanceof DocumentFeeCatalogError) throw error;
+      throw new DocumentFeeCatalogError('DOCUMENT_FEE_CATALOG_UNAVAILABLE', 503, feeCode, 'The MySQL Bursary Fee Catalog is unavailable.');
+    }
+  }
+
   const feeCode = DOCUMENT_FEE_CODES[docType];
   const label =
     docType === 'TRANSCRIPT'
@@ -579,6 +600,8 @@ export async function deleteFeeCatalogItem(
   actorUserId: string,
   ipAddress: string | null = null
 ) {
+  if (db.getDatabaseAdapter() === 'mysql') return deleteMysqlFeeCatalogItem(cid, actor, ipAddress);
+
   const cid = reqText(itemId, 'Fee catalog ID', 256);
   const actor = reqText(actorUserId, 'Actor user ID', 256);
 

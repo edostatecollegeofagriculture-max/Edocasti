@@ -228,6 +228,7 @@ async function startServer() {
         );
       }
       try {
+        await closeMysqlFeeRepository();
         await db.closePersistentStore();
       } catch (error) {
         shutdownFailed = true;

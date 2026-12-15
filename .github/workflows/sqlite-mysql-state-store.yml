@@ -10,6 +10,9 @@ on:
       - 'scripts/test-sqlite-state-store.ts'
       - 'scripts/test-mysql-state-store.ts'
       - 'scripts/test-mysql-fee-schema.ts'
+      - 'scripts/test-mysql-fee-repository.ts'
+      - 'server/services/mysqlFeeRepository.ts'
+      - 'server/services/fees.ts'
       - 'database/mysql/**'
       - 'package.json'
       - 'package-lock.json'
@@ -21,6 +24,11 @@ on:
       - 'server/persistence/**'
       - 'scripts/test-sqlite-state-store.ts'
       - 'scripts/test-mysql-state-store.ts'
+      - 'scripts/test-mysql-fee-schema.ts'
+      - 'scripts/test-mysql-fee-repository.ts'
+      - 'server/services/mysqlFeeRepository.ts'
+      - 'server/services/fees.ts'
+      - 'database/mysql/**'
       - 'package.json'
       - 'package-lock.json'
 
@@ -64,5 +72,6 @@ jobs:
       - run: npm run test:sqlite-state-store
       - run: npm run test:mysql-state-store
       - run: npm run test:mysql-fee-schema
+      - run: npm run test:mysql-fee-repository
       - run: npm run lint
       - run: npm run build
