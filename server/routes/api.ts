@@ -30,14 +30,11 @@ import {
 import {
   hasStudentPaidAcceptanceFee,
   resolveAcceptanceFeeAmount,
-  settleStudentAcceptanceFeeMock,
 } from '../services/acceptanceFee';
-import { resolveDocumentCatalogFeeSafe } from '../services/fees';
+import { resolveDocumentCatalogFeeSafe, getStudentFeesPg, getStudentPaymentHistoryPg } from '../services/fees';
 import {
   buildStudentFeeSummary,
   evaluateDocumentPaymentGate,
-  payConsolidatedOutstanding,
-  payIndividualFeeItem,
   reconcileStudentInvoicesAndPayments,
   syncFeeWaiverCollection,
 } from '../services/studentFinance';
@@ -2601,7 +2598,7 @@ async function attemptAdmissionFeeActivation(
   actorUserId: string,
   ipAddress: string
 ): Promise<boolean> {
-  if (!app.feeActivationRequiredAt) return true;
+  if (!app.feeActivationRequiredAt || !isFeeManagementEnabled()) return true;
   try {
     const prog = (db.getState().programmes || []).find((p: any) => p.id === app.programmeId);
     const level = student.level || `${prog?.qualification || 'ND'} I`;
@@ -3656,56 +3653,13 @@ apiRouter.post('/admissions/:appId/decline-offer', authenticateToken, (req: Auth
   return res.json({ success: true, application: app, message: 'Admission offer declined.' });
 });
 
-apiRouter.post('/admissions/:appId/pay-acceptance', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
-  const appId = String(req.params.appId || '');
-  const state = db.getState();
-  const user = req.user!;
-  const app = (state.applications || []).find((a: any) => a.id === appId && a.userId === user.id);
-  if (!app) return res.status(404).json({ success: false, message: 'Application not found or unauthorized.' });
-  if (!['ADMITTED', 'OFFERED', 'ACCEPTED'].includes(app.status)) {
-    return res.status(400).json({ success: false, message: 'Acceptance fee can only be paid after admission is offered.' });
-  }
-  const body = req.body || {};
-  const paymentMethod = String(body.paymentMethod || 'Bank Transfer').trim();
-  const transactionReference = String(body.transactionReference || '').trim();
-  if (!transactionReference) {
-    return res.status(400).json({ success: false, message: 'Transaction reference or teller number is required.' });
-  }
-  const feeAmount = Number(requireSetting(state, 'acceptanceFee', 'Acceptance Fee'));
-  app.acceptanceFeePaid = true;
-  app.acceptancePaymentDetails = {
-    feeAmount,
-    paymentMethod,
-    transactionReference,
-    proofDocumentUrl: body.proofDocumentUrl || undefined,
-    paidAt: utcNowIso(),
-  };
-
-  let studentRecord = (state.students || []).find((s: any) => s.userId === user.id);
-  if (studentRecord) {
-    studentRecord.acceptanceFeePaid = true;
-    studentRecord.acceptancePaymentRef = transactionReference;
-    studentRecord.acceptancePaidAt = utcNowIso();
-    studentRecord.acceptanceFeeAmount = feeAmount;
-  } else {
-    app.status = 'ACCEPTED';
-    app.offerResponse = 'ACCEPTED';
-    const applicantUser = (state.users || []).find((u: any) => u.id === user.id) || user;
-    studentRecord = migrateApplicantToStudent(state, app, applicantUser, true);
-    studentRecord.acceptanceFeePaid = true;
-    studentRecord.acceptancePaymentRef = transactionReference;
-  }
-  db.saveState();
-  const newToken = generateToken((state.users || []).find((u: any) => u.id === user.id) || user, req.impersonatedBy);
-  return res.json({
-    success: true,
-    message: 'Acceptance fee recorded and Student Portal access unlocked.',
-    application: app,
-    student: studentRecord,
-    token: newToken,
-    user: serializeAuthUser(state, (state.users || []).find((u: any) => u.id === user.id) || user),
-  });
-});
+// Applicant-supplied references are not proof of payment. This endpoint remains fail-closed
+// until acceptance-fee checkout is routed through the verified payment-provider workflow.
+apiRouter.post(
+  '/admissions/:appId/pay-acceptance',
+  authenticateToken,
+  (_req: AuthenticatedRequest, res: Response) => paymentProviderUnavailable(_req, res)
+);
 
 apiRouter.post('/admissions/:appId/accept-offer', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   const appId = String(req.params.appId || '');
@@ -3930,7 +3884,7 @@ apiRouter.post(
 // ==================== STUDENTS ====================
 // Static /students/me* routes MUST come before /students/:studentId
 
-apiRouter.get('/students/me', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+apiRouter.get('/students/me', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   const state = db.getState();
   const student = (state.students || []).find((s: any) => s.userId === user.id);
@@ -3942,17 +3896,38 @@ apiRouter.get('/students/me', authenticateToken, (req: AuthenticatedRequest, res
     actor: `${user.fullName} (${user.role})`,
     trigger: 'STUDENT_ME_LOAD',
   });
-  const rec = reconcileStudentInvoicesAndPayments(state, student);
-  if (gradSync.changed || rec.changed) {
-    db.saveState();
+  let feeSummary:any;
+  let acceptanceAmount:number;
+  if(db.getDatabaseAdapter()==='mysql'){
+    try{
+      const obligations=await getStudentFeesPg(String(student.id)) as any[];
+      const compulsory=obligations.filter((row:any)=>String(row.fee_category_snapshot)==='COMPULSORY'&&Number(row.balance)>0);
+      if(obligations.some((row:any)=>!Number.isFinite(Number(row.balance))))throw new Error('Invalid relational fee balance.');
+      const acceptance=obligations.find((row:any)=>String(row.fee_code||'')==='ACCEPTANCE_FEE');
+      const acceptanceFeePaid=Boolean(acceptance&&Number(acceptance.balance)<=0);
+      acceptanceAmount=acceptance?Number(acceptance.amount_due):0;
+      const totalOutstandingCompulsory=compulsory.reduce((sum:number,row:any)=>sum+Number(row.balance),0);
+      feeSummary={
+        acceptanceFeePaid,
+        idCardEligible:acceptanceFeePaid&&totalOutstandingCompulsory<=0,
+        totalOutstandingCompulsory,
+        outstandingCompulsoryItems:compulsory.map((row:any)=>({id:String(row.id),title:String(row.fee_name_snapshot),balance:Number(row.balance)})),
+      };
+    }catch(error){
+      console.error('[EDOCASTI] Relational student profile fee gate failed:',error instanceof Error?error.message:'Unknown error');
+      return res.status(503).json({success:false,code:'RELATIONAL_FEE_GATE_UNAVAILABLE',message:'Student financial eligibility cannot be verified right now.'});
+    }
+    if(gradSync.changed)db.saveState();
+  }else{
+    const rec = reconcileStudentInvoicesAndPayments(state, student);
+    if (gradSync.changed || rec.changed) db.saveState();
+    feeSummary=buildStudentFeeSummary(state, student);
+    acceptanceAmount=student.acceptanceFeeAmount||resolveAcceptanceFeeAmount(state,student);
   }
 
   const prog = (state.programmes || []).find((p: any) => p.id === student.programmeId);
   const dept = (state.departments || []).find((d: any) => d.id === student.departmentId);
   const app = (state.applications || []).find((a: any) => a.userId === user.id);
-
-  const feeSummary = buildStudentFeeSummary(state, student);
-  const acceptanceAmount = student.acceptanceFeeAmount || resolveAcceptanceFeeAmount(state, student);
 
   return res.json({
     success: true,
@@ -3970,16 +3945,16 @@ apiRouter.get('/students/me', authenticateToken, (req: AuthenticatedRequest, res
       acceptanceFeeAmount: acceptanceAmount,
       idCardEligible: feeSummary.idCardEligible,
       totalOutstandingCompulsory: feeSummary.totalOutstandingCompulsory,
-      outstandingCompulsoryItems: feeSummary.outstandingCompulsoryItems.map((item) => ({
+      outstandingCompulsoryItems: feeSummary.outstandingCompulsoryItems.map((item:any) => ({
         id: item.id,
         title: item.title,
-        balance: item.balanceRemaining,
+        balance: item.balance ?? item.balanceRemaining,
       })),
     },
   });
 });
 
-apiRouter.get('/students/me/id-card', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+apiRouter.get('/students/me/id-card', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   const state = db.getState();
   const student = (state.students || []).find((s: any) => s.userId === user.id);
@@ -3987,9 +3962,33 @@ apiRouter.get('/students/me/id-card', authenticateToken, (req: AuthenticatedRequ
     return res.status(404).json({ success: false, message: 'Student profile not found.' });
   }
 
-  const feeSummary = buildStudentFeeSummary(state, student);
-  const acceptanceAmount = student.acceptanceFeeAmount || resolveAcceptanceFeeAmount(state, student);
-  if (feeSummary.totalOutstandingCompulsory > 0) {
+  let totalOutstandingCompulsory:number;
+  let outstandingCompulsoryItems:Array<{id:string;title:string;balance:number}>;
+  let acceptanceFeePaid:boolean;
+  let acceptanceAmount:number;
+  if(db.getDatabaseAdapter()==='mysql'){
+    try{
+      const obligations=await getStudentFeesPg(String(student.id)) as any[];
+      const items=obligations.map((row:any)=>({id:String(row.id),title:String(row.fee_name_snapshot),balance:Number(row.balance),category:String(row.fee_category_snapshot),feeCode:String(row.fee_code||'')}));
+      if(items.some(item=>!Number.isFinite(item.balance)))throw new Error('Invalid relational fee balance.');
+      const acceptance=items.find(item=>item.feeCode==='ACCEPTANCE_FEE');
+      acceptanceFeePaid=Boolean(acceptance&&acceptance.balance<=0);
+      acceptanceAmount=acceptance?Number(obligations.find((row:any)=>String(row.id)===acceptance.id)?.amount_due||0):0;
+      const outstanding=items.filter(item=>item.category==='COMPULSORY'&&item.balance>0);
+      totalOutstandingCompulsory=outstanding.reduce((sum,item)=>sum+item.balance,0);
+      outstandingCompulsoryItems=outstanding.map(({id,title,balance})=>({id,title,balance}));
+    }catch(error){
+      console.error('[EDOCASTI] Relational ID-card eligibility check failed:',error instanceof Error?error.message:'Unknown error');
+      return res.status(503).json({success:false,code:'RELATIONAL_FEE_GATE_UNAVAILABLE',message:'Student ID Card eligibility cannot be verified right now. No access has been granted.'});
+    }
+  }else{
+    const feeSummary=buildStudentFeeSummary(state,student);
+    totalOutstandingCompulsory=feeSummary.totalOutstandingCompulsory;
+    outstandingCompulsoryItems=feeSummary.outstandingCompulsoryItems.map(i=>({id:i.id,title:i.title,balance:i.balanceRemaining}));
+    acceptanceFeePaid=feeSummary.acceptanceFeePaid;
+    acceptanceAmount=student.acceptanceFeeAmount||resolveAcceptanceFeeAmount(state,student);
+  }
+  if (totalOutstandingCompulsory > 0 || !acceptanceFeePaid) {
     db.logAudit({
       userId: user.id,
       userEmail: user.email,
@@ -3997,12 +3996,9 @@ apiRouter.get('/students/me/id-card', authenticateToken, (req: AuthenticatedRequ
       resource: 'STUDENT_ID_CARD',
       details: {
         studentId: student.id,
-        totalOutstandingCompulsory: feeSummary.totalOutstandingCompulsory,
-        unpaidItems: feeSummary.outstandingCompulsoryItems.map((i) => ({
-          id: i.id,
-          title: i.title,
-          balance: i.balanceRemaining,
-        })),
+        totalOutstandingCompulsory,
+        acceptanceFeePaid,
+        unpaidItems: outstandingCompulsoryItems,
       },
       ipAddress: clientIp(req),
     });
@@ -4010,12 +4006,8 @@ apiRouter.get('/students/me/id-card', authenticateToken, (req: AuthenticatedRequ
       success: false,
       code: 'COMPULSORY_FEES_REQUIRED',
       acceptanceFeeAmount: acceptanceAmount,
-      totalOutstandingCompulsory: feeSummary.totalOutstandingCompulsory,
-      outstandingCompulsoryItems: feeSummary.outstandingCompulsoryItems.map((i) => ({
-        id: i.id,
-        title: i.title,
-        balance: i.balanceRemaining,
-      })),
+      totalOutstandingCompulsory,
+      outstandingCompulsoryItems,
       message:
         'Your Student ID Card is locked until all compulsory school and departmental fees are paid in full.',
     });
@@ -4044,11 +4036,11 @@ apiRouter.get('/students/me/id-card', authenticateToken, (req: AuthenticatedRequ
       photoUrl: student.photoUrl || user.photoUrl || app?.photoUrl || '',
       programmeName: prog ? prog.name : null,
       departmentName: dept ? dept.name : null,
-      acceptanceFeePaid: true,
+      acceptanceFeePaid,
       acceptanceFeeAmount: acceptanceAmount,
       idCardEligible: true,
-      totalOutstandingCompulsory: 0,
-      outstandingCompulsoryItems: [],
+      totalOutstandingCompulsory,
+      outstandingCompulsoryItems,
     },
   });
 });
@@ -6584,7 +6576,7 @@ apiRouter.post(
     }
 
     const catalogResolution = await resolveDocumentCatalogFeeSafe(docType);
-    if (!catalogResolution.ok) {
+    if (catalogResolution.ok === false) {
       db.logAudit({
         userId: actor.id,
         userEmail: actor.email,
@@ -6977,133 +6969,73 @@ apiRouter.get('/finance/invoices', authenticateToken, (req: AuthenticatedRequest
   return res.json({ success: true, invoices });
 });
 
-apiRouter.post('/finance/pay', authenticateToken, paymentProviderUnavailable, (req: AuthenticatedRequest, res: Response) => {
-  const { invoiceId, channel } = req.body || {};
-  const state = db.getState();
-  const invoice = (state.invoices || []).find((i: any) => i.id === invoiceId);
-  const actor = req.user!;
-  const payingStudent = (state.students || []).find((s: any) => s.userId === actor.id);
+apiRouter.post('/finance/pay', authenticateToken, paymentProviderUnavailable);
 
-  if (actor.role !== 'STUDENT' || !payingStudent) {
-    return res.status(403).json({
-      success: false,
-      message: 'You can only pay invoices assigned to your own student account.',
-    });
-  }
-  if (!invoice) {
-    return res.status(404).json({ success: false, message: 'Invoice not found.' });
-  }
-  if (invoice.studentId !== payingStudent.id) {
-    return res.status(403).json({
-      success: false,
-      message: 'You can only pay invoices assigned to your own student account.',
-    });
-  }
+apiRouter.post('/finance/pay-acceptance', authenticateToken, paymentProviderUnavailable);
 
-  const remaining = Number(invoice.amount || 0) - Number(invoice.amountPaid || 0);
-  if (remaining <= 0) {
-    return res.status(400).json({ success: false, message: 'Invoice is already fully settled.' });
-  }
-
-  const nowMs = Date.now();
-  const ref = `EDOCASTI-TX-${String(nowMs).slice(-6)}${randomInt(100, 999)}`;
-  const paidAt = utcNowIso();
-  const tx = {
-    id: `pay-${nowMs}`,
-    reference: ref,
-    invoiceId: invoice.id,
-    studentId: invoice.studentId,
-    amount: remaining,
-    channel: channel || 'Remita',
-    status: 'VERIFIED',
-    providerReference: `RRR-${randomInt(1000, 9999)}-${String(nowMs).slice(-4)}`,
-    paidAt,
-    verifiedBy: 'Automated Gateway Reconciler',
-  };
-  invoice.amountPaid = invoice.amount;
-  invoice.status = 'PAID';
-
-  if (
-    String(invoice.id).startsWith('inv-acc-') ||
-    String(invoice.title || '').toLowerCase().includes('acceptance')
-  ) {
-    payingStudent.acceptanceFeePaid = true;
-    payingStudent.acceptancePaidAt = paidAt;
-    payingStudent.acceptancePaymentRef = ref;
-    payingStudent.acceptanceFeeAmount = invoice.amount;
-  }
-
-  if (!Array.isArray(state.payments)) state.payments = [];
-  state.payments.unshift(tx);
-  db.saveState();
-  db.logAudit({
-    userId: actor.id,
-    userEmail: actor.email,
-    action: 'PAYMENT_SETTLED_VERIFIED',
-    resource: 'FINANCE',
-    details: { invoiceId: invoice.id, reference: ref, amount: remaining, channel: tx.channel },
-    ipAddress: clientIp(req),
-  });
-  return res.json({
-    success: true,
-    message: 'Payment verified and receipt generated successfully.',
-    transaction: tx,
-    invoice,
-  });
-});
-
-apiRouter.post('/finance/pay-acceptance', authenticateToken, paymentProviderUnavailable, (req: AuthenticatedRequest, res: Response) => {
-  const state = db.getState();
-  const actor = req.user!;
-  const student = (state.students || []).find((s: any) => s.userId === actor.id);
-  if (actor.role !== 'STUDENT' || !student) {
-    return res.status(403).json({
-      success: false,
-      message: 'Only active students can settle their admission acceptance fee.',
-    });
-  }
-
-  const body = req.body || {};
-  const channel = typeof body.channel === 'string' ? body.channel.trim() : undefined;
-  const result = settleStudentAcceptanceFeeMock(state, student, channel);
-  db.saveState();
-  db.logAudit({
-    userId: actor.id,
-    userEmail: actor.email,
-    action: result.alreadyPaid ? 'ACCEPTANCE_FEE_PAYMENT_CHECKED' : 'ACCEPTANCE_FEE_PAID_MOCK',
-    resource: 'FINANCE',
-    details: {
-      studentId: student.id,
-      invoiceId: result.invoice.id,
-      reference: result.transaction.reference,
-      amount: result.transaction.amount,
-      channel: result.transaction.channel,
-    },
-    ipAddress: clientIp(req),
-  });
-  return res.json({
-    success: true,
-    message: result.alreadyPaid
-      ? 'Admission Acceptance Fee has already been settled.'
-      : 'Mock Acceptance Fee payment verified! Your Student ID Card and Final Certificate access are now unlocked.',
-    alreadyPaid: result.alreadyPaid,
-    student: {
-      ...result.student,
-      acceptanceFeePaid: true,
-      acceptanceFeeAmount: result.invoice.amount,
-    },
-    invoice: result.invoice,
-    transaction: result.transaction,
-  });
-});
-
-apiRouter.get('/finance/my-fee-summary', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+apiRouter.get('/finance/my-fee-summary', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   const state = db.getState();
   const student = (state.students || []).find((s: any) => s.userId === user.id);
-  if (!student) {
-    return res.status(404).json({ success: false, message: 'Student profile not found.' });
+  if (!student) return res.status(404).json({ success: false, message: 'Student profile not found.' });
+
+  if (db.getDatabaseAdapter() === 'mysql') {
+    try {
+      const [obligations, history] = await Promise.all([
+        getStudentFeesPg(String(student.id)),
+        getStudentPaymentHistoryPg(String(student.id)),
+      ]);
+      const obligationItems = (obligations as any[]).map((row) => {
+        const amountDue=Number(row.amount_due),amountPaid=Number(row.amount_paid),balanceRemaining=Number(row.balance);
+        if (![amountDue,amountPaid,balanceRemaining].every(Number.isFinite)) throw new Error('MySQL returned an invalid fee obligation amount.');
+        return {
+          id:String(row.id),sourceType:'OBLIGATION' as const,sourceId:String(row.id),
+          title:String(row.fee_name_snapshot),category:String(row.fee_category_snapshot),feeCode:row.fee_code?String(row.fee_code):undefined,
+          session:String(row.session),level:String(row.level),dueDate:row.due_date||undefined,
+          isCompulsory:String(row.fee_category_snapshot)==='COMPULSORY',
+          amountDue,amountPaid,amountWaived:0,balanceRemaining,
+          status:balanceRemaining<=0?'PAID':amountPaid>0?'PARTIAL':'UNPAID',
+        };
+      });
+      const items=obligationItems;
+      const outstandingItems=items.filter(item=>item.balanceRemaining>0);
+      const paidItems=items.filter(item=>item.balanceRemaining<=0);
+      const outstandingCompulsoryItems=outstandingItems.filter(item=>item.isCompulsory);
+      const totalApplicableAll=items.reduce((n,item)=>n+item.amountDue,0);
+      const totalPaidAll=items.reduce((n,item)=>n+item.amountPaid,0);
+      const totalOutstandingAll=outstandingItems.reduce((n,item)=>n+item.balanceRemaining,0);
+      const compulsory=items.filter(item=>item.isCompulsory);
+      const totalApplicableCompulsory=compulsory.reduce((n,item)=>n+item.amountDue,0);
+      const totalPaidCompulsory=compulsory.reduce((n,item)=>n+item.amountPaid,0);
+      const totalOutstandingCompulsory=outstandingCompulsoryItems.reduce((n,item)=>n+item.balanceRemaining,0);
+      const allocations=(history as any).allocations||[];
+      const payments=((history as any).payments||[]).map((payment:any)=>({
+        id:String(payment.id),reference:String(payment.notes||payment.receipt_number||payment.id),
+        invoiceId:'',feeItemId:undefined,feeTitle:'Student Fee Payment',
+        studentId:String(payment.student_id),amount:Number(payment.amount),
+        channel:String(payment.method),status:'VERIFIED',providerReference:String(payment.notes||payment.receipt_number||payment.id),
+        paidAt:payment.recorded_at instanceof Date?payment.recorded_at.toISOString():String(payment.recorded_at||''),
+        verifiedBy:String(payment.recorded_by||''),
+        allocations:allocations.filter((a:any)=>String(a.payment_id)===String(payment.id)).map((a:any)=>({obligationId:String(a.obligation_id),feeTitle:String(a.fee_name_snapshot),amount:Number(a.amount_allocated)})),
+      }));
+      const acceptanceObligation=obligationItems.find(item=>item.feeCode==='ACCEPTANCE_FEE');
+      const acceptanceFeePaid=Boolean(acceptanceObligation&&acceptanceObligation.balanceRemaining<=0);
+      const acceptanceFeeAmount=acceptanceObligation?.amountDue||0;
+      const summary={
+        studentId:String(student.id),session:String(student.progressionSession||state.settings?.currentSession||''),
+        level:String(student.level||''),items,paidItems,outstandingItems,outstandingCompulsoryItems,
+        totalApplicableAll,totalPaidAll,totalWaivedAll:0,totalOutstandingAll,
+        totalApplicableCompulsory,totalPaidCompulsory,totalWaivedCompulsory:0,totalOutstandingCompulsory,
+        acceptanceFeePaid,acceptanceFeeAmount,idCardEligible:acceptanceFeePaid&&totalOutstandingCompulsory<=0,
+        payments,pendingPayments:[],totalPendingVerification:0,waivers:[],reconciliationNotes:[],
+      };
+      return res.json({success:true,summary});
+    } catch(error) {
+      console.error('[EDOCASTI] Relational student fee summary failed:',error instanceof Error?error.message:'Unknown error');
+      return res.status(503).json({success:false,code:'RELATIONAL_FEE_SUMMARY_UNAVAILABLE',message:'Your relational fee ledger is temporarily unavailable. No payment status was changed.'});
+    }
   }
+
   const rec = reconcileStudentInvoicesAndPayments(state, student);
   if (rec.changed) db.saveState();
   const summary = buildStudentFeeSummary(state, student);
@@ -7128,125 +7060,9 @@ apiRouter.get(
   }
 );
 
-apiRouter.post('/finance/pay-item', authenticateToken, paymentProviderUnavailable, (req: AuthenticatedRequest, res: Response) => {
-  const state = db.getState();
-  const actor = req.user!;
-  const student = (state.students || []).find((s: any) => s.userId === actor.id);
-  if (actor.role !== 'STUDENT' || !student) {
-    return res.status(403).json({
-      success: false,
-      message: 'Only active students can pay items on their own fee ledger.',
-    });
-  }
+apiRouter.post('/finance/pay-item', authenticateToken, paymentProviderUnavailable);
 
-  const body = req.body || {};
-  const feeItemId = typeof body.feeItemId === 'string' ? body.feeItemId.trim() : '';
-  const channel = typeof body.channel === 'string' && body.channel.trim() ? body.channel.trim() : 'Remita';
-  if (!feeItemId) {
-    return res.status(400).json({ success: false, message: 'A valid feeItemId is required.' });
-  }
-
-  try {
-    const outcome = payIndividualFeeItem(
-      state,
-      student,
-      feeItemId,
-      channel,
-      `${actor.fullName} (Self-Service)`
-    );
-    if (!outcome?.paidItem) {
-      return res.status(409).json({
-        success: false,
-        message: 'Payment did not produce a settled fee item.',
-      });
-    }
-    const paidItem = outcome.paidItem;
-    db.saveState();
-    db.logAudit({
-      userId: actor.id,
-      userEmail: actor.email,
-      action: 'FEE_ITEM_PAID_VERIFIED',
-      resource: 'FINANCE',
-      details: {
-        studentId: student.id,
-        feeItemId,
-        feeTitle: paidItem.title,
-        amount: outcome.payment.amount,
-        reference: outcome.payment.reference,
-        channel,
-        remainingCompulsory: outcome.summary.totalOutstandingCompulsory,
-      },
-      ipAddress: clientIp(req),
-    });
-    return res.json({
-      success: true,
-      message: `${paidItem.title} (₦${Number(outcome.payment.amount).toLocaleString('en-NG')}) settled successfully.`,
-      payment: outcome.payment,
-      summary: outcome.summary,
-    });
-  } catch (err: any) {
-    return res.status(err?.statusCode || 400).json({
-      success: false,
-      message: err?.message || 'Unable to process individual fee payment.',
-    });
-  }
-});
-
-apiRouter.post('/finance/pay-consolidated', authenticateToken, paymentProviderUnavailable, (req: AuthenticatedRequest, res: Response) => {
-  const state = db.getState();
-  const actor = req.user!;
-  const student = (state.students || []).find((s: any) => s.userId === actor.id);
-  if (actor.role !== 'STUDENT' || !student) {
-    return res.status(403).json({
-      success: false,
-      message: 'Only active students can pay their consolidated fee balance.',
-    });
-  }
-
-  const body = req.body || {};
-  const includeOptional = body.includeOptional !== false;
-  const channel = typeof body.channel === 'string' && body.channel.trim() ? body.channel.trim() : 'Remita';
-
-  try {
-    const outcome = payConsolidatedOutstanding(
-      state,
-      student,
-      includeOptional,
-      channel,
-      `${actor.fullName} (Consolidated Checkout)`
-    );
-    db.saveState();
-    db.logAudit({
-      userId: actor.id,
-      userEmail: actor.email,
-      action: 'CONSOLIDATED_FEES_PAID_VERIFIED',
-      resource: 'FINANCE',
-      details: {
-        studentId: student.id,
-        includeOptional,
-        paidItemCount: outcome.paidItemCount,
-        totalPaidNow: outcome.totalPaidNow,
-        references: outcome.payments.map((p: any) => p.reference),
-        channel,
-        idCardEligible: outcome.summary.idCardEligible,
-      },
-      ipAddress: clientIp(req),
-    });
-    return res.json({
-      success: true,
-      message: `Consolidated payment of ₦${Number(outcome.totalPaidNow).toLocaleString('en-NG')} settled across ${outcome.paidItemCount} outstanding item(s).`,
-      totalPaidNow: outcome.totalPaidNow,
-      paidItemCount: outcome.paidItemCount,
-      payments: outcome.payments,
-      summary: outcome.summary,
-    });
-  } catch (err: any) {
-    return res.status(err?.statusCode || 400).json({
-      success: false,
-      message: err?.message || 'Unable to process consolidated fee payment.',
-    });
-  }
-});
+apiRouter.post('/finance/pay-consolidated', authenticateToken, paymentProviderUnavailable);
 
 apiRouter.get(
   '/finance/waivers',
@@ -7359,7 +7175,17 @@ apiRouter.get(
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
   (_req: AuthenticatedRequest, res: Response) => {
-    return res.json({ success: true, payments: db.getState().payments || [] });
+    const payments = (db.getState().payments || []).map((payment: any) => {
+      if (payment.provider !== 'Paystack') return payment;
+      const {
+        authorizationUrl: _authorizationUrl,
+        accessCode: _accessCode,
+        email: _email,
+        ...safePayment
+      } = payment;
+      return safePayment;
+    });
+    return res.json({ success: true, payments });
   }
 );
 

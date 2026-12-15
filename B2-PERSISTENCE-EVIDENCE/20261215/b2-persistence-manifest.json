@@ -1,0 +1,59 @@
+{
+  "test": "EDOCASTI B2 isolated PostgreSQL durable-state write, restart and read-back",
+  "result": "PASS",
+  "workflow": {
+    "name": "Isolated PostgreSQL state-store integration",
+    "runNumber": 20,
+    "runId": 49483528417,
+    "url": "https://github.com/edostatecollegeofagriculture-max/Edocasti/actions/runs/49483528417",
+    "job": "postgres-state-store",
+    "jobId": 152332614036,
+    "conclusion": "success",
+    "testedCommit": "d92a0d8d0b87f356072954911526d27e761c8d42"
+  },
+  "environment": {
+    "provider": "GitHub Actions ephemeral PostgreSQL service container",
+    "postgresImage": "postgres:16",
+    "database": "edocasti_test",
+    "nodeMajor": 24,
+    "host": "127.0.0.1",
+    "port": 5432
+  },
+  "verified": {
+    "freshDisposableDatabaseRequired": true,
+    "allowlistedMigrationsApplied": 7,
+    "migrationRerunWasNoOp": true,
+    "durableStateFixtureInserted": true,
+    "applicationWriteMarker": "restart-persistence-ok",
+    "firstWriteRevision": 2,
+    "separateNodeProcessRestartReadBack": true,
+    "concurrentIndependentWriters": {
+      "successfulCommits": 1,
+      "revisionConflicts": 1,
+      "resultingRevision": 3
+    },
+    "winningConcurrentValueSurvivedAnotherRestart": true,
+    "emptyDurableStateRefusedGeneratedSeedInitialization": true
+  },
+  "logEvidence": [
+    "[PASS] Durable state update and revision increment.",
+    "[PASS] State survives a separate application-process restart.",
+    "[PASS] Concurrent independent writers: one commit and one revision conflict.",
+    "[PASS] Winning concurrent state survives another process restart.",
+    "[PASS] Empty durable-state table refuses generated seed initialisation.",
+    "RESULT: isolated PostgreSQL state-store integration tests passed."
+  ],
+  "safety": {
+    "scope": "Ephemeral GitHub Actions PostgreSQL service database only",
+    "existingLocalB9DatabasesTouched": false,
+    "productionOrNeonAccessed": false,
+    "institutionalDataAccessed": false,
+    "persistentDatabaseRetained": false,
+    "workflowContainerCleanupCompleted": true
+  },
+  "limitations": [
+    "This is automated integration evidence in an ephemeral PostgreSQL 16 CI service, not a production or Render staging database exercise.",
+    "It proves the tested synthetic JSONB state write and separate-process read-back path; it does not prove recovery of institutional data or production operational recovery controls."
+  ],
+  "provenance": "Recorded from the successful GitHub Actions run and its decoded job log."
+}

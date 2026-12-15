@@ -3,40 +3,58 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { db, utcNowIso } from './server/db';
-import { testPostgresConnection } from './server/neon';
+import { closeMysqlFeeRepository } from './server/services/mysqlFeeRepository';
 import apiRouter from './server/routes/api';
 import documentsV2Router from './server/routes/documentsV2';
 import feesRouter from './server/routes/fees';
 import progressionRouter from './server/routes/progression';
 import { runPendingMigrations } from './server/services/migrations'; /* SERVER_MIGRATIONS_PATCH_V1 */
+import { validateProductionEnvironment } from './server/productionReadiness';
+import { financeMutationGuard } from './server/financeMutationGuard';
+import { publicSettingsGuard } from './server/publicApiGuard';
+import { publicRequestRateLimit } from './server/requestRateLimit';
+import paystackRouter from './server/routes/paystack';
 
 const PORT = Number(process.env.PORT) || 3000;
-const HOST = '127.0.0.1';
+const HOST = process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1';
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
 async function startServer() {
+  const productionConfig = validateProductionEnvironment();
   if (process.env.EDOCASTI_READ_ONLY_DATA !== 'true') {
-    await runPendingMigrations();
+    if (db.getDatabaseAdapter() === 'postgres') await runPendingMigrations();
     await db.initializePersistentStore();
   } else {
-    console.log('[EDOCASTI] Read-only inspection: PostgreSQL initialization and migrations skipped.');
+    console.log('[EDOCASTI] Read-only inspection: persistent-store initialization and migrations skipped.');
   }
 
   const app = express();
-  app.set('trust proxy', true);
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (IS_PRODUCTION) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    next();
+  });
 
   const corsOriginsRaw = (process.env.CORS_ORIGIN || '').trim();
-  const allowedOrigins = corsOriginsRaw
+  const allowedOrigins = productionConfig?.corsOrigins || (corsOriginsRaw
     ? corsOriginsRaw.split(',').map((o) => o.trim()).filter(Boolean)
-    : null;
+    : null);
 
   app.use((req: Request, res: Response, next: NextFunction) => {
     const origin = req.headers.origin;
-    if (!allowedOrigins) {
+    if (!allowedOrigins && !IS_PRODUCTION) {
       res.setHeader('Access-Control-Allow-Origin', origin || '*');
-    } else if (origin && allowedOrigins.includes(origin)) {
+    } else if (origin && allowedOrigins && allowedOrigins.includes(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
+    }
+    if (origin && allowedOrigins && !allowedOrigins.includes(origin)) {
+      if (req.method === 'OPTIONS') return res.status(403).end();
     }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Idempotency-Key');
@@ -51,9 +69,12 @@ async function startServer() {
   app.use((req: Request, res: Response, next: NextFunction) => {
     const isApiRequest = /^\/api(?:\/|$)/i.test(req.path);
 
+    const isHealthRequest = req.path.toLowerCase() === '/api/health';
+
     if (
       process.env.EDOCASTI_READ_ONLY_DATA === 'true' &&
       isApiRequest &&
+      !isHealthRequest &&
       req.method.toUpperCase() !== 'OPTIONS'
     ) {
       return res.status(403).json({
@@ -65,11 +86,21 @@ async function startServer() {
     next();
   });
 
-  app.use(express.json({ limit: '16mb' }));
+  app.use(express.json({
+    limit: '16mb',
+    verify: (req, _res, buffer) => {
+      (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buffer);
+    },
+  }));
   app.use(express.urlencoded({ extended: true, limit: '16mb' }));
 
+  // Enforce server-controlled invoice settlement fields and immutable payment history.
+  app.use(publicRequestRateLimit);
+  app.use(publicSettingsGuard);
+  app.use(financeMutationGuard);
+
   // EDOCASTI_RESPONSE_DURABILITY_GUARD
-  // Do not report a successful mutation until queued PostgreSQL writes are confirmed.
+  // Do not report a successful mutation until queued durable writes are confirmed.
   app.use((req: Request, res: Response, next: NextFunction) => {
     const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(
       req.method.toUpperCase()
@@ -77,7 +108,7 @@ async function startServer() {
 
     if (
       !isMutation ||
-      process.env.EDOCASTI_USE_POSTGRES_STATE !== 'true'
+      !db.requiresWriteFlush()
     ) {
       next();
       return;
@@ -125,17 +156,27 @@ async function startServer() {
     next();
   });
   app.get('/api/health', async (_req: Request, res: Response) => {
-    const pgConnected = process.env.EDOCASTI_READ_ONLY_DATA === 'true'
-      ? false
-      : await testPostgresConnection();
-    res.json({
-      status: 'UP',
-      database: pgConnected ? 'POSTGRES_CONNECTED' : 'LOCAL_JSON_FILE',
+    const readOnlyInspection = process.env.EDOCASTI_READ_ONLY_DATA === 'true';
+    const databaseAdapter = db.getDatabaseAdapter();
+    const databaseConnected = readOnlyInspection ? false : await db.testDatabaseConnection();
+    const persistentStateReady = db.isPersistentStoreReady();
+    const ready = !readOnlyInspection && databaseConnected && persistentStateReady;
+    const databaseStatus = readOnlyInspection
+      ? 'READ_ONLY_INSPECTION'
+      : databaseConnected
+        ? `${databaseAdapter.toUpperCase()}_CONNECTED`
+        : `${databaseAdapter.toUpperCase()}_UNAVAILABLE`;
+
+    res.status(ready ? 200 : 503).json({
+      status: ready ? 'UP' : 'NOT_READY',
+      database: databaseStatus,
+      persistentStateReady,
       service: 'EDOCASTI College Portal API',
       timestamp: utcNowIso(),
     });
   });
 
+  app.use('/api/v1/paystack', paystackRouter);
   app.use('/api/v1/academic-progression', progressionRouter);
   app.use('/api/v1/documents-v2', documentsV2Router);
   app.use('/api/v1/fees', feesRouter);
@@ -170,9 +211,47 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, HOST, () => {
+  const server = app.listen(PORT, HOST, () => {
     console.log(`[EDOCASTI] Server listening on http://${HOST}:${PORT} (${IS_PRODUCTION ? 'production' : 'development'})`);
   });
+
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[EDOCASTI] ${signal} received; stopping new requests and flushing durable writes.`);
+
+    server.close(async (serverError) => {
+      let shutdownFailed = Boolean(serverError);
+      if (serverError) {
+        console.error('[EDOCASTI] HTTP server shutdown error:', serverError.message);
+      }
+      try {
+        await db.flushPendingWrites();
+      } catch (error) {
+        shutdownFailed = true;
+        console.error(
+          '[EDOCASTI] Pending writes could not be confirmed during shutdown:',
+          error instanceof Error ? error.message : 'Unknown persistence error'
+        );
+      }
+      try {
+        await closeMysqlFeeRepository();
+        await db.closePersistentStore();
+      } catch (error) {
+        shutdownFailed = true;
+        console.error(
+          '[EDOCASTI] Persistent store close failed:',
+          error instanceof Error ? error.message : 'Unknown close error'
+        );
+      }
+      process.exitCode = shutdownFailed ? 1 : 0;
+      console.log('[EDOCASTI] Graceful shutdown completed.');
+    });
+  };
+
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer().catch((err) => {

@@ -59,18 +59,20 @@ const ALLOWED_MIGRATIONS: readonly string[] = [
  * Format: migrationName -> list of { table, columns? }
  * If ALL of the listed checks pass, the migration is backfilled as applied.
  */
-const BACKFILL_EVIDENCE: Record<string, Array<{ table: string; columns?: string[] }>> = {
+// Migrations 001-005 and 012 do not yet have complete, migration-specific
+// structural fingerprints. A table/column presence check is not sufficient
+// evidence to mark them applied. If any footprint exists while the ledger is
+// empty, stop for DBA-led schema reconciliation rather than guessing.
+const BACKFILL_FOOTPRINTS: Record<string, string[]> = {
   '001_fee_management_schema': [
-    { table: 'fee_catalog' },
-    { table: 'program_fee_schedule' },
-    { table: 'student_fee_obligations' },
+    'fee_catalog', 'program_fee_schedule', 'program_fee_schedule_items',
+    'student_fee_obligations', 'student_payments', 'student_payment_allocations',
   ],
-  '002_fee_audit_logs': [{ table: 'fee_audit_logs' }],
-  '003_fee_schedule_amount_snapshot': [{ table: 'program_fee_schedule_items' }],
-  '004_admission_activation_ledger': [{ table: 'admission_fee_activation_ledger' }],
-  '005_payment_allocation_scope': [{ table: 'student_payment_allocations' }],
-  '011_staging_durable_application_state': [{ table: 'ecasti_application_state' }],
-  '012_document_fee_catalog_codes': [{ table: 'fee_catalog', columns: ['fee_code'] }],
+  '002_fee_audit_logs': ['fee_audit_logs'],
+  '003_fee_schedule_amount_snapshot': ['program_fee_schedule_items'],
+  '004_admission_activation_ledger': ['admission_fee_activation_ledger'],
+  '005_payment_allocation_scope': ['student_payments'],
+  '012_document_fee_catalog_codes': ['fee_catalog'],
 };
 
 const DRY_RUN = process.env.EDOCASTI_MIGRATIONS_DRY_RUN === 'true';
@@ -289,6 +291,7 @@ async function applicationStateSchemaIsValid(): Promise<boolean | null> {
       WHERE n.nspname = 'public'
         AND c.relname = 'ecasti_application_state'
         AND c.relkind IN ('r', 'p')
+        AND con.contype IN ('p', 'c')
     `);
 
     const constraints = (constraintResult.rows || []).map((row: any) => ({
@@ -328,26 +331,32 @@ async function applicationStateSchemaIsValid(): Promise<boolean | null> {
   }
 }
 
+export async function assertNoUnverifiedBackfillFootprint(
+  name: string,
+  exists: (table: string) => Promise<boolean> = tableExists
+): Promise<void> {
+  const footprint = BACKFILL_FOOTPRINTS[name];
+  if (!footprint) return;
+
+  for (const table of footprint) {
+    if (await exists(table)) {
+      throw new Error(
+        `[EDOCASTI] Migrations: existing schema footprint detected for ${name} while the migration ledger is empty. Automatic backfill is disabled because complete structural equivalence has not been proven. Stop and obtain DBA-led schema reconciliation; do not delete or fabricate migration ledger rows.`
+      );
+    }
+  }
+}
+
 async function shouldBackfill(name: string): Promise<boolean> {
-  // Migration 011 requires structural evidence, not just a matching table name.
+  // Migration 011 has a dedicated structural validator. Other migrations are
+  // deliberately not auto-backfilled until complete schema fingerprints and
+  // partial-schema regression fixtures exist.
   if (name === '011_staging_durable_application_state') {
     return (await applicationStateSchemaIsValid()) === true;
   }
 
-  const evidence = BACKFILL_EVIDENCE[name];
-  if (!evidence) return false;
-
-  for (const check of evidence) {
-    if (!(await tableExists(check.table))) return false;
-
-    if (check.columns) {
-      for (const col of check.columns) {
-        if (!(await columnExists(check.table, col))) return false;
-      }
-    }
-  }
-
-  return true;
+  await assertNoUnverifiedBackfillFootprint(name);
+  return false;
 }
 
 async function backfillExistingSchema(
@@ -384,6 +393,29 @@ async function backfillExistingSchema(
   return stillPending;
 }
 
+/**
+ * Migration files historically include their own outer BEGIN/COMMIT statements.
+ * pg executes a multi-statement query containing COMMIT as a transaction boundary,
+ * which would close the runner's transaction before the schema_migrations insert.
+ *
+ * Remove only a standalone wrapper at the beginning/end of the file. The original
+ * SQL remains unchanged for checksum calculation and drift detection.
+ */
+function stripOuterTransactionWrapper(sql: string): string {
+  const leading = sql.match(
+    /^((?:(?:\s+)|(?:--[^\r\n]*(?:\r?\n|$))|(?:\/\*[\s\S]*?\*\/))*)BEGIN\s*;/i
+  );
+  const trailing = /COMMIT\s*;\s*(?:(?:\s+)|(?:--[^\r\n]*(?:\r?\n|$))|(?:\/\*[\s\S]*?\*\/))*$/i.exec(sql);
+
+  if (!leading && !trailing) return sql;
+  if (!leading || !trailing || trailing.index < leading[0].length) {
+    throw new Error('[EDOCASTI] Migration has an incomplete or invalid outer transaction wrapper.');
+  }
+
+  return sql.slice(0, leading[1].length) +
+    sql.slice(leading[0].length, trailing.index);
+}
+
 // ---------------------------------------------------------------------------
 // Apply a single migration in its own transaction
 // ---------------------------------------------------------------------------
@@ -394,7 +426,9 @@ async function applyMigration(mig: MigrationFile): Promise<void> {
   try {
     await client.query('BEGIN');
     try {
-      await client.query(mig.sql);
+      // Keep schema changes and the ledger row inside this same transaction.
+      // The migration checksum still covers the untouched source file.
+      await client.query(stripOuterTransactionWrapper(mig.sql));
       await client.query(
         `INSERT INTO schema_migrations (name, checksum, backfilled)
          VALUES ($1, $2, FALSE)`,
@@ -415,33 +449,25 @@ async function applyMigration(mig: MigrationFile): Promise<void> {
 // Public entry point
 // ---------------------------------------------------------------------------
 
-export async function runPendingMigrations(): Promise<void> {
-  if (!isPostgresConfigured()) {
-    console.log(
-      '[EDOCASTI] Migrations: DATABASE_URL not configured; skipping migration runner.'
-    );
-    return;
-  }
-
+async function runPendingMigrationsWithLock(): Promise<void> {
   console.log(
     `[EDOCASTI] Migrations: starting${DRY_RUN ? ' (DRY RUN - nothing will be written)' : ''}`
   );
 
-  // A dry run must not create the ledger table.
+  // Inspect schema and migration files before creating a ledger. If an
+  // untracked legacy schema is present, fail closed without even bootstrapping
+  // schema_migrations as a side effect.
   const ledgerExists = await tableExists('schema_migrations');
-
-  if (!ledgerExists && !DRY_RUN) {
-    await ensureLedgerTable();
-  }
-
-  // When the ledger is absent during dry-run, treat it as empty in memory.
-  const applied = ledgerExists
-    ? await readApplied()
-    : new Map<string, AppliedRow>();
+  const migrationFiles: MigrationFile[] =
+    ALLOWED_MIGRATIONS.map(loadMigrationFile);
 
   // A ledger entry is not proof that the live table still has the right schema.
   const applicationStateSchemaValid =
     await applicationStateSchemaIsValid();
+
+  const applied = ledgerExists
+    ? await readApplied()
+    : new Map<string, AppliedRow>();
 
   if (
     applied.has('011_staging_durable_application_state') &&
@@ -452,9 +478,6 @@ export async function runPendingMigrations(): Promise<void> {
     );
   }
 
-  const migrationFiles: MigrationFile[] =
-    ALLOWED_MIGRATIONS.map(loadMigrationFile);
-
   // Check for checksum drift on already-applied migrations.
   for (const mig of migrationFiles) {
     const existing = applied.get(mig.name);
@@ -464,8 +487,9 @@ export async function runPendingMigrations(): Promise<void> {
         `[EDOCASTI] Migrations: checksum mismatch for ${mig.name}.\n` +
           `  Recorded:  ${existing.checksum}\n` +
           `  On disk:   ${mig.checksum}\n` +
-          `This means the migration file was edited after being applied. ` +
-          `Fix the file or remove the schema_migrations row manually.`
+          `This means the migration file differs from the version recorded at apply time. ` +
+          `Startup is blocked. Do not delete or alter the ledger row and do not rerun this migration. ` +
+          `Preserve the database and obtain DBA-led checksum and schema reconciliation.`
       );
     }
   }
@@ -473,6 +497,17 @@ export async function runPendingMigrations(): Promise<void> {
   const pendingBeforeBackfill = migrationFiles.filter(
     (migration) => !applied.has(migration.name)
   );
+
+  if (!ledgerExists) {
+    for (const migration of pendingBeforeBackfill) {
+      if (migration.name !== '011_staging_durable_application_state') {
+        await assertNoUnverifiedBackfillFootprint(migration.name);
+      }
+    }
+
+    // Only bootstrap after the empty-ledger schema preflight has passed.
+    if (!DRY_RUN) await ensureLedgerTable();
+  }
 
   const pending = await backfillExistingSchema(
     pendingBeforeBackfill,
@@ -499,4 +534,56 @@ export async function runPendingMigrations(): Promise<void> {
   }
 
   console.log('[EDOCASTI] Migrations: complete.');
+}
+
+/**
+ * A session-level advisory lock serializes the complete migration decision and
+ * apply sequence across application instances. The lock connection is held
+ * separately while existing helpers use their normal pooled connections.
+ */
+export async function withMigrationAdvisoryLock<T>(
+  client: {
+    query: (sql: string, values?: unknown[]) => Promise<unknown>;
+    release: () => void;
+  },
+  operation: () => Promise<T>
+): Promise<T> {
+  let acquired = false;
+  try {
+    await client.query(
+      "SELECT pg_advisory_lock(hashtextextended($1, 0))",
+      ['edocasti:migration-runner']
+    );
+    acquired = true;
+    return await operation();
+  } finally {
+    if (acquired) {
+      try {
+        await client.query(
+          "SELECT pg_advisory_unlock(hashtextextended($1, 0))",
+          ['edocasti:migration-runner']
+        );
+      } finally {
+        client.release();
+      }
+    } else {
+      client.release();
+    }
+  }
+}
+
+export async function runPendingMigrations(): Promise<void> {
+  if (!isPostgresConfigured()) {
+    console.log(
+      '[EDOCASTI] Migrations: DATABASE_URL not configured; skipping migration runner.'
+    );
+    return;
+  }
+
+  const lockClient = await getPgClient();
+  if (!lockClient) {
+    throw new Error('[EDOCASTI] Migrations: unable to acquire migration lock connection.');
+  }
+
+  await withMigrationAdvisoryLock(lockClient, runPendingMigrationsWithLock);
 }

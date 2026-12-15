@@ -617,6 +617,7 @@ export interface FeeLedgerItem {
   invoiceId?: string;
   title: string;
   category: string;
+  feeCode?: string;
   session: string;
   level?: string;
   dueDate?: string;
@@ -648,6 +649,7 @@ export interface StudentFeeSummary {
   totalWaivedCompulsory: number;
   totalOutstandingCompulsory: number;
   acceptanceFeePaid: boolean;
+  acceptanceFeeAmount?: number;
   idCardEligible: boolean;
   payments: PaymentTransaction[];
   pendingPayments?: Array<{

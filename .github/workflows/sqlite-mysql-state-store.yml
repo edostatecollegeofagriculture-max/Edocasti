@@ -1,0 +1,81 @@
+name: SQLite and MySQL state-store integration
+
+on:
+  push:
+    branches:
+      - safety/production-readiness-guards
+    paths:
+      - '.github/workflows/sqlite-mysql-state-store.yml'
+      - 'server/persistence/**'
+      - 'scripts/test-sqlite-state-store.ts'
+      - 'scripts/test-mysql-state-store.ts'
+      - 'scripts/test-mysql-fee-schema.ts'
+      - 'scripts/test-mysql-fee-repository.ts'
+      - 'scripts/test-mysql-fee-service-routing.ts'
+      - 'scripts/fingerprint-mysql-schemas.ts'
+      - 'server/services/mysqlFeeRepository.ts'
+      - 'server/services/fees.ts'
+      - 'database/mysql/**'
+      - 'package.json'
+      - 'package-lock.json'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/sqlite-mysql-state-store.yml'
+      - 'server/persistence/**'
+      - 'scripts/test-sqlite-state-store.ts'
+      - 'scripts/test-mysql-state-store.ts'
+      - 'scripts/test-mysql-fee-schema.ts'
+      - 'scripts/test-mysql-fee-repository.ts'
+      - 'server/services/mysqlFeeRepository.ts'
+      - 'server/services/fees.ts'
+      - 'database/mysql/**'
+      - 'package.json'
+      - 'package-lock.json'
+
+concurrency:
+  group: sqlite-mysql-state-store-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  state-store:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: edocasti_test_password
+          MYSQL_DATABASE: edocasti_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pedocasti_test_password"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      NODE_ENV: test
+      MYSQL_TEST_URL: mysql://root:edocasti_test_password@127.0.0.1:3306/edocasti_test
+      MYSQL_TEST_DATABASE: edocasti_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Synchronize lockfile for this verification run
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - run: npm ci
+      - run: npm run test:sqlite-state-store
+      - run: npm run test:mysql-state-store
+      - run: npm run test:mysql-fee-schema
+      - run: npm run test:mysql-fee-repository
+      - run: npm run test:mysql-fee-routing
+      - run: npm run db:fingerprint:mysql-schemas
+      - run: npm run lint
+      - run: npm run build

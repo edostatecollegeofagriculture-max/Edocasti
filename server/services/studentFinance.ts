@@ -980,8 +980,8 @@ export function evaluateDocumentPaymentGate(
   let documentFeeSource: DocumentPaymentGateResult['documentFeeSource'] = resolution.ok
     ? 'BURSARY_FEE_CATALOG'
     : 'UNAVAILABLE';
-  const documentFeeError = resolution.ok ? null : resolution.message;
-  const documentFeeErrorCode = resolution.ok ? null : resolution.errorCode;
+  const documentFeeError = resolution.ok === false ? resolution.message : null;
+  const documentFeeErrorCode = resolution.ok === false ? resolution.errorCode : null;
 
   if (existingDocInvoice) {
     documentFeeAmount = normalizeMoney(existingDocInvoice.amount);
@@ -1034,7 +1034,7 @@ export function evaluateDocumentPaymentGate(
       `${docLabel} (${resolution.feeName} [${resolution.feeCode}]): ₦${resolution.amount.toLocaleString('en-NG')} (invoice issued upon generation)`
     );
   }
-  if (!resolution.ok) {
+  if (resolution.ok === false) {
     statusLines.push(`Document fee configuration error: ${resolution.message}`);
   }
 
@@ -1071,193 +1071,33 @@ export function evaluateDocumentPaymentGate(
   };
 }
 
-function recordFeeItemPaymentEffects(
-  state: Record<string, any>,
-  student: Record<string, any>,
-  item: FeeLedgerItem,
-  amountToPay: number,
-  channel: string,
-  actorName: string
-) {
-  const now = utcNowIso();
-  const suffix = Math.floor(100000 + Math.random() * 899999);
-  const reference = `EDOCASTI-TX-${suffix}`;
-  const providerReference = `${channel === 'Interswitch' ? 'ISW' : 'RRR'}-${Math.floor(1000 + Math.random() * 9000)}-${suffix}`;
-
-  if (!Array.isArray(state.payments)) state.payments = [];
-  const payment = {
-    id: `pay-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-    reference,
-    invoiceId: item.invoiceId || '',
-    feeItemId: item.id,
-    feeTitle: item.title,
-    studentId: student.id,
-    amount: normalizeMoney(amountToPay),
-    channel,
-    status: 'VERIFIED',
-    providerReference,
-    paidAt: now,
-    verifiedBy: actorName,
-  };
-  state.payments.push(payment);
-
-  if (item.sourceType === 'ACCEPTANCE') {
-    student.acceptanceFeePaid = true;
-    student.acceptancePaidAt = now;
-    student.acceptancePaymentRef = reference;
-    student.acceptanceFeeAmount = item.amountDue;
-    const accInv = (state.invoices || []).find(
-      (inv: any) => inv.studentId === student.id && isAcceptanceTitleOrCategory(inv.title)
-    );
-    if (accInv) {
-      accInv.amountPaid = accInv.amount;
-      accInv.status = 'PAID';
-    }
-    for (const doc of state.issuedDocuments || []) {
-      if (doc.studentId === student.id && doc.type === 'FINAL_CERTIFICATE') {
-        doc.acceptanceFeePaid = true;
-        doc.isUnlocked = doc.paymentStatus === 'PAID';
-      }
-    }
-  } else if (item.sourceType === 'INVOICE') {
-    const inv = (state.invoices || []).find((i: any) => i.id === item.sourceId);
-    if (inv) {
-      inv.amountPaid = Math.min(
-        normalizeMoney(inv.amount),
-        normalizeMoney(Number(inv.amountPaid || 0) + amountToPay)
-      );
-      inv.status = inv.amountPaid >= inv.amount ? 'PAID' : 'PARTIAL';
-    }
-    for (const doc of state.issuedDocuments || []) {
-      if (doc.invoiceId === item.sourceId) {
-        doc.paymentStatus = inv?.status === 'PAID' ? 'PAID' : doc.paymentStatus;
-        doc.isUnlocked =
-          doc.paymentStatus === 'PAID' &&
-          (doc.type !== 'FINAL_CERTIFICATE' || Boolean(student.acceptanceFeePaid));
-      }
-    }
-  } else if (item.sourceType === 'OBLIGATION') {
-    const ob = (state.studentFeeObligations || []).find((o: any) => o.id === item.sourceId);
-    if (ob) {
-      ob.amountPaid = Math.min(
-        normalizeMoney(ob.amountDue),
-        normalizeMoney(Number(ob.amountPaid || 0) + amountToPay)
-      );
-      ob.balance = Math.max(0, normalizeMoney(Number(ob.amountDue || 0) - ob.amountPaid));
-      ob.status = ob.balance <= 0 ? 'PAID' : 'PARTIAL';
-    }
-  } else if (item.sourceType === 'SCHEDULE' && item.invoiceId) {
-    const inv = (state.invoices || []).find((i: any) => i.id === item.invoiceId);
-    if (inv) {
-      if (typeof inv.legacyCredit !== 'number') {
-        const taggedBefore = (state.payments || [])
-          .filter(
-            (p: any) =>
-              p.id !== payment.id &&
-              p.status === 'VERIFIED' &&
-              p.feeItemId &&
-              p.invoiceId === inv.id
-          )
-          .reduce((s: number, p: any) => s + normalizeMoney(p.amount), 0);
-        inv.legacyCredit = Math.max(0, normalizeMoney(Number(inv.amountPaid || 0) - taggedBefore));
-      }
-      inv.amountPaid = Math.min(
-        normalizeMoney(inv.amount),
-        normalizeMoney(Number(inv.amountPaid || 0) + amountToPay)
-      );
-      inv.status = inv.amountPaid >= inv.amount ? 'PAID' : 'PARTIAL';
-    }
-  }
-
-  return payment;
+function paymentProviderUnavailableError(): Error & { statusCode: number; code: string } {
+  const err = new Error(
+    'Online payment settlement is disabled until verified payment-provider integration is configured.'
+  ) as Error & { statusCode: number; code: string };
+  err.statusCode = 503;
+  err.code = 'PAYMENT_PROVIDER_NOT_CONFIGURED';
+  return err;
 }
 
 export function payIndividualFeeItem(
-  state: Record<string, any>,
-  student: Record<string, any>,
-  feeItemId: string,
-  channel: string,
-  actorName: string
-): { payment: any; summary: any; paidItem: any } {
-  const err: any = new Error(
-    'Online payment settlement is disabled until verified payment-provider integration is configured.'
-  );
-  err.statusCode = 503;
-  err.code = 'PAYMENT_PROVIDER_NOT_CONFIGURED';
-  throw err;
-  // DEAD CODE AFTER UNCONDITIONAL THROW — payment settlement suspended.
-  // Commented out to remove unreachable code (tsc errors TS18048/TS2345).
-  // Re-enable together with payment-provider integration (see Phase C).
-  /*
-  const before = buildStudentFeeSummary(state, student);
-  const item = before.items.find((i) => i.id === feeItemId);
-  if (!item) {
-    const err: any = new Error('Selected fee item was not found for your account.');
-    err.statusCode = 404;
-    throw err;
-  }
-  if (item.balanceRemaining <= 0) {
-    const err: any = new Error(`${item.title} has already been settled.`);
-    err.statusCode = 409;
-    throw err;
-  }
-
-  const payment = recordFeeItemPaymentEffects(
-    state,
-    student,
-    item,
-    item.balanceRemaining,
-    channel,
-    actorName
-  );
-  const summary = buildStudentFeeSummary(state, student);
-  return { payment, summary, paidItem: item };
-  */
+  _state: Record<string, any>,
+  _student: Record<string, any>,
+  _feeItemId: string,
+  _channel: string,
+  _actorName: string
+): never {
+  throw paymentProviderUnavailableError();
 }
 
 export function payConsolidatedOutstanding(
-  state: Record<string, any>,
-  student: Record<string, any>,
-  includeOptional: boolean,
-  channel: string,
-  actorName: string
-) {
-  const err: any = new Error(
-    'Online payment settlement is disabled until verified payment-provider integration is configured.'
-  );
-  err.statusCode = 503;
-  err.code = 'PAYMENT_PROVIDER_NOT_CONFIGURED';
-  throw err;
-  const before = buildStudentFeeSummary(state, student);
-  const targetItems = includeOptional
-    ? before.outstandingItems
-    : before.outstandingCompulsoryItems;
-
-  if (targetItems.length === 0) {
-    const err: any = new Error('There are no outstanding fees remaining to pay.');
-    err.statusCode = 409;
-    throw err;
-  }
-
-  const payments: any[] = [];
-  for (const item of targetItems) {
-    if (item.balanceRemaining <= 0) continue;
-    const p = recordFeeItemPaymentEffects(
-      state,
-      student,
-      item,
-      item.balanceRemaining,
-      channel,
-      actorName
-    );
-    payments.push(p);
-  }
-
-  const summary = buildStudentFeeSummary(state, student);
-  const totalPaidNow = normalizeMoney(
-    payments.reduce((sum, p) => sum + normalizeMoney(p.amount), 0)
-  );
-  return { payments, totalPaidNow, paidItemCount: payments.length, summary };
+  _state: Record<string, any>,
+  _student: Record<string, any>,
+  _includeOptional: boolean,
+  _channel: string,
+  _actorName: string
+): never {
+  throw paymentProviderUnavailableError();
 }
 
 export function syncFeeWaiverCollection(state: Record<string, any>) {

@@ -1,0 +1,14 @@
+{
+  "test": "EDOCASTI B9 isolated PostgreSQL backup and restore",
+  "sourceDatabase": "edocasti_recovery_source",
+  "restoreDatabase": "edocasti_recovery_restore",
+  "postgresPort": 5433,
+  "backupFile": "edocasti-recovery-source.dump",
+  "backupBytes": 34508,
+  "backupSha256": "cf8e0ee16a6e54b87e93e9be547922c0bed381fa1a809807e6fae3db16aaf999",
+  "migrationCount": 7,
+  "restoredRevision": 2,
+  "syntheticMarker": "B9-DURABLE-WRITE-VERIFIED",
+  "applicationReadBack": true,
+  "generatedAt": "2026-12-15T06:23:23.696Z"
+}

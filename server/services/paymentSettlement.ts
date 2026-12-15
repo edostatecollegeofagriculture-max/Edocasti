@@ -159,7 +159,7 @@ export function applyVerifiedPaymentToLedger(
       if (application.userId === student.userId) {
         application.acceptanceFeePaid = true;
         application.acceptancePaymentDetails = {
-          feeAmount: acceptanceDue,
+          feeAmount: money(payment.amount),
           paymentMethod: String(payment.channel || 'Paystack'),
           transactionReference: String(payment.reference),
           paidAt: input.verifiedAt,

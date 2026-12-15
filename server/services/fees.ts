@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 import { getPgClient } from '../neon';
+import { db } from '../db';
+import { listMysqlFeeCatalogItems, createMysqlFeeCatalogItem, updateMysqlFeeCatalogItem, designateMysqlFeeCatalogItem, resolveMysqlDesignatedDocumentFee, deleteMysqlFeeCatalogItem, listMysqlProgramFeeSchedules, getMysqlProgramFeeSchedule, createMysqlProgramFeeSchedule, addMysqlFeeScheduleItem, updateMysqlFeeScheduleItem, removeMysqlFeeScheduleItem, cloneMysqlProgramFeeSchedule, publishMysqlProgramFeeSchedule, unpublishMysqlProgramFeeSchedule, setMysqlFeeScheduleActive, getMysqlStudentFees, getMysqlStudentPaymentHistory, recordMysqlFeePayment, generateMysqlStudentFeeObligations, activateMysqlAdmissionFeeObligations, listMysqlRetryableAdmissionFeeActivations, createMysqlPaystackAttempt, getMysqlPaystackAttempt, settleMysqlPaystackAttempt, updateMysqlPaystackAttemptCheckout, closeMysqlPaystackAttempt, createMysqlDocumentFeeObligation, getMysqlDocumentRequests, getMysqlDocumentRequestByDocumentId, markMysqlDocumentRequestIssued } from './mysqlFeeRepository';
 
 function reqText(value: unknown, field: string, maxLen = 150): string {
   if (typeof value !== 'string') {
@@ -90,9 +92,13 @@ export const DOCUMENT_FEE_CODES = {
 export type DesignatedDocumentFeeCode =
   (typeof DOCUMENT_FEE_CODES)[keyof typeof DOCUMENT_FEE_CODES];
 
+export const ACCEPTANCE_FEE_CODE = 'ACCEPTANCE_FEE' as const;
+export type DesignatedFeeCode = DesignatedDocumentFeeCode | typeof ACCEPTANCE_FEE_CODE;
+
 export const ALLOWED_DESIGNATED_FEE_CODES = new Set<string>([
   DOCUMENT_FEE_CODES.TRANSCRIPT,
   DOCUMENT_FEE_CODES.FINAL_CERTIFICATE,
+  ACCEPTANCE_FEE_CODE,
 ]);
 
 export class DocumentFeeCatalogError extends Error {
@@ -119,7 +125,7 @@ export class DocumentFeeCatalogError extends Error {
   }
 }
 
-function normalizeOptionalFeeCode(value: unknown): DesignatedDocumentFeeCode | null {
+function normalizeOptionalFeeCode(value: unknown): DesignatedFeeCode | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== 'string') {
     throw new Error('Fee code must be text.');
@@ -128,17 +134,17 @@ function normalizeOptionalFeeCode(value: unknown): DesignatedDocumentFeeCode | n
   if (!clean) return null;
   if (!ALLOWED_DESIGNATED_FEE_CODES.has(clean)) {
     throw new Error(
-      `Invalid fee code "${clean}". Allowed designated codes are ${DOCUMENT_FEE_CODES.TRANSCRIPT} and ${DOCUMENT_FEE_CODES.FINAL_CERTIFICATE}.`
+      `Invalid fee code "${clean}". Allowed designated codes are ${DOCUMENT_FEE_CODES.TRANSCRIPT}, ${DOCUMENT_FEE_CODES.FINAL_CERTIFICATE}, and ${ACCEPTANCE_FEE_CODE}.`
     );
   }
-  return clean as DesignatedDocumentFeeCode;
+  return clean as DesignatedFeeCode;
 }
 
-function normalizeRequiredFeeCode(value: unknown): DesignatedDocumentFeeCode {
+function normalizeRequiredFeeCode(value: unknown): DesignatedFeeCode {
   const code = normalizeOptionalFeeCode(value);
   if (!code) {
     throw new Error(
-      `A valid designated fee code is required (${DOCUMENT_FEE_CODES.TRANSCRIPT} or ${DOCUMENT_FEE_CODES.FINAL_CERTIFICATE}).`
+      `A valid designated fee code is required (${DOCUMENT_FEE_CODES.TRANSCRIPT}, ${DOCUMENT_FEE_CODES.FINAL_CERTIFICATE}, or ${ACCEPTANCE_FEE_CODE}).`
     );
   }
   return code;
@@ -160,6 +166,8 @@ function mapCatalogRow(row: Record<string, any>) {
 }
 
 export async function listFeeCatalogItems(includeInactive = false) {
+  if (db.getDatabaseAdapter() === 'mysql') return listMysqlFeeCatalogItems(includeInactive);
+
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
   try {
@@ -206,6 +214,7 @@ export async function createFeeCatalogItem(params: {
     }
     cleanDesc = params.description.trim();
   }
+  if (db.getDatabaseAdapter() === 'mysql') return createMysqlFeeCatalogItem({ actorUserId: actor, name: cleanName, amount: cleanAmount, feeType: params.feeType, category: params.category, description: cleanDesc, feeCode: cleanFeeCode, ipAddress: params.ipAddress ?? null });
 
   const itemId = crypto.randomUUID();
   const client = await getPgClient();
@@ -278,6 +287,34 @@ export async function updateFeeCatalogItem(
 ) {
   const actor = reqText(actorUserId, 'Actor user ID', 256);
   const cid = reqText(itemId, 'Fee catalog ID', 256);
+  if (db.getDatabaseAdapter() === 'mysql') {
+    const clean: Record<string, any> = {};
+    const allowed = new Set(['name', 'amount', 'feeType', 'category', 'isActive', 'description', 'feeCode']);
+    for (const key of Object.keys(updates || {})) {
+      if (!allowed.has(key)) throw new Error('Unsupported fee catalog field: ' + key);
+    }
+    if ('name' in updates) clean.name = reqText(updates.name, 'Fee name', 255);
+    if ('amount' in updates) clean.amount = validateAmount(updates.amount);
+    if ('feeType' in updates) {
+      if (updates.feeType !== 'ONE_TIME' && updates.feeType !== 'PER_SESSION') throw new Error('Invalid fee type.');
+      clean.feeType = updates.feeType;
+    }
+    if ('category' in updates) {
+      if (updates.category !== 'COMPULSORY' && updates.category !== 'OPTIONAL') throw new Error('Invalid fee category.');
+      clean.category = updates.category;
+    }
+    if ('isActive' in updates) {
+      if (typeof updates.isActive !== 'boolean') throw new Error('Active status must be true or false.');
+      clean.isActive = updates.isActive;
+    }
+    if ('description' in updates) {
+      if (updates.description === null || updates.description === undefined) clean.description = '';
+      else if (typeof updates.description !== 'string' || updates.description.length > 5000) throw new Error('Description cannot exceed 5000 characters.');
+      else clean.description = updates.description.trim();
+    }
+    if ('feeCode' in updates) clean.feeCode = updates.feeCode;
+    return updateMysqlFeeCatalogItem(actor, cid, clean, ipAddress);
+  }
 
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
@@ -375,6 +412,7 @@ export async function designateFeeCatalogItem(
   const actor = reqText(actorUserId, 'Actor user ID', 256);
   const cid = reqText(itemId, 'Fee catalog ID', 256);
   const targetCode = normalizeRequiredFeeCode(feeCodeInput);
+  if (db.getDatabaseAdapter() === 'mysql') return designateMysqlFeeCatalogItem(actor, cid, targetCode, ipAddress);
 
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
@@ -458,6 +496,16 @@ export async function resolveDesignatedDocumentFee(
     docType === 'TRANSCRIPT'
       ? 'Transcript processing fee'
       : 'Final graduation certificate issuance fee';
+  if (db.getDatabaseAdapter() === 'mysql') {
+    try {
+      return await resolveMysqlDesignatedDocumentFee(feeCode, label, (code, status, message) =>
+        new DocumentFeeCatalogError(code as DocumentFeeCatalogError['code'], status, feeCode, message)
+      );
+    } catch (error) {
+      if (error instanceof DocumentFeeCatalogError) throw error;
+      throw new DocumentFeeCatalogError('DOCUMENT_FEE_CATALOG_UNAVAILABLE', 503, feeCode, 'The MySQL Bursary Fee Catalog is unavailable.');
+    }
+  }
 
   const client = await getPgClient();
   if (!client) {
@@ -581,6 +629,7 @@ export async function deleteFeeCatalogItem(
 ) {
   const cid = reqText(itemId, 'Fee catalog ID', 256);
   const actor = reqText(actorUserId, 'Actor user ID', 256);
+  if (db.getDatabaseAdapter() === 'mysql') return deleteMysqlFeeCatalogItem(cid, actor, ipAddress);
 
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
@@ -707,6 +756,9 @@ async function lockDraftSchedule(
 }
 
 export async function listProgramFeeSchedules(includeInactive = false) {
+
+  if (db.getDatabaseAdapter() === 'mysql') return listMysqlProgramFeeSchedules(includeInactive);
+
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
   try {
@@ -731,7 +783,10 @@ export async function listProgramFeeSchedules(includeInactive = false) {
 }
 
 export async function getProgramFeeSchedule(scheduleId: string) {
+
   const sid = reqText(scheduleId, 'Schedule ID');
+  if (db.getDatabaseAdapter() === 'mysql') return getMysqlProgramFeeSchedule(sid);
+
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
   try {
@@ -776,11 +831,14 @@ export async function createProgramFeeSchedule(params: {
   actorUserId: string;
   ipAddress?: string | null;
 }) {
+
   const actor = reqText(params.actorUserId, 'Actor user ID');
   const pid = reqText(params.programmeId, 'Programme ID');
   const sess = reqText(params.session, 'Academic session');
   const lvl = reqText(params.level, 'Level');
   const sid = crypto.randomUUID();
+
+  if (db.getDatabaseAdapter() === 'mysql') return createMysqlProgramFeeSchedule({ programmeId: pid, session: sess, level: lvl, actorUserId: actor, ipAddress: params.ipAddress ?? null });
 
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
@@ -831,6 +889,7 @@ export async function addFeeScheduleItem(params: {
   actorUserId: string;
   ipAddress?: string | null;
 }) {
+
   const actor = reqText(params.actorUserId, 'Actor user ID');
   const sid = reqText(params.scheduleId, 'Schedule ID');
   const catId = reqText(params.feeCatalogItemId, 'Fee catalog item ID');
@@ -840,6 +899,8 @@ export async function addFeeScheduleItem(params: {
       : validateAmount(params.amountOverride, 'Amount override');
   const priority = validatePriority(params.allocationPriority);
   const itemId = crypto.randomUUID();
+
+  if (db.getDatabaseAdapter() === 'mysql') return addMysqlFeeScheduleItem({ scheduleId: sid, feeCatalogItemId: catId, amountOverride: override, allocationPriority: priority, actorUserId: actor, ipAddress: params.ipAddress ?? null });
 
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
@@ -909,6 +970,7 @@ export async function updateFeeScheduleItem(params: {
   actorUserId: string;
   ipAddress?: string | null;
 }) {
+
   const actor = reqText(params.actorUserId, 'Actor user ID');
   const sid = reqText(params.scheduleId, 'Schedule ID');
   const iid = reqText(params.itemId, 'Schedule item ID');
@@ -921,6 +983,8 @@ export async function updateFeeScheduleItem(params: {
       : validateAmount(params.updates.amountOverride, 'Amount override')
     : null;
   const reqPriority = hasPriority ? validatePriority(Number(params.updates.allocationPriority)) : null;
+
+  if (db.getDatabaseAdapter() === 'mysql') return updateMysqlFeeScheduleItem({ scheduleId: sid, itemId: iid, amountOverride: hasOverride ? reqOverride : undefined, allocationPriority: hasPriority ? reqPriority as number : undefined, actorUserId: actor, ipAddress: params.ipAddress ?? null });
 
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
@@ -983,9 +1047,12 @@ export async function removeFeeScheduleItem(params: {
   actorUserId: string;
   ipAddress?: string | null;
 }) {
+
   const actor = reqText(params.actorUserId, 'Actor user ID');
   const sid = reqText(params.scheduleId, 'Schedule ID');
   const iid = reqText(params.itemId, 'Schedule item ID');
+
+  if (db.getDatabaseAdapter() === 'mysql') return removeMysqlFeeScheduleItem({ scheduleId: sid, itemId: iid, actorUserId: actor, ipAddress: params.ipAddress ?? null });
 
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
@@ -1026,9 +1093,12 @@ export async function cloneProgramFeeSchedule(params: {
   actorUserId: string;
   ipAddress?: string | null;
 }) {
+
   const actor = reqText(params.actorUserId, 'Actor user ID');
   const srcId = reqText(params.sourceScheduleId, 'Source schedule ID');
   const newId = crypto.randomUUID();
+
+  if (db.getDatabaseAdapter() === 'mysql') return cloneMysqlProgramFeeSchedule({ sourceScheduleId: srcId, programmeId: params.programmeId ? reqText(params.programmeId, 'Programme ID') : '', session: params.session ? reqText(params.session, 'Academic session') : '', level: params.level ? reqText(params.level, 'Level') : '', actorUserId: actor, ipAddress: params.ipAddress ?? null });
 
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
@@ -1092,8 +1162,11 @@ export async function publishProgramFeeSchedule(
   actorUserId: string,
   ipAddress: string | null = null
 ) {
+
   const actor = reqText(actorUserId, 'Actor user ID');
   const sid = reqText(scheduleId, 'Schedule ID');
+  if (db.getDatabaseAdapter() === 'mysql') return publishMysqlProgramFeeSchedule(sid, actor, ipAddress);
+
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
   try {
@@ -1147,8 +1220,11 @@ export async function unpublishProgramFeeSchedule(
   actorUserId: string,
   ipAddress: string | null = null
 ) {
+
   const actor = reqText(actorUserId, 'Actor user ID');
   const sid = reqText(scheduleId, 'Schedule ID');
+  if (db.getDatabaseAdapter() === 'mysql') return unpublishMysqlProgramFeeSchedule(sid, actor, ipAddress);
+
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
   try {
@@ -1192,8 +1268,11 @@ export async function setFeeScheduleActive(
   actorUserId: string,
   ipAddress: string | null = null
 ) {
+
   const actor = reqText(actorUserId, 'Actor user ID');
   const sid = reqText(scheduleId, 'Schedule ID');
+  if (db.getDatabaseAdapter() === 'mysql') return setMysqlFeeScheduleActive(sid, active, actor, ipAddress);
+
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
   try {
@@ -1251,6 +1330,9 @@ export async function setFeeScheduleActive(
 // ==================== STUDENT OBLIGATIONS & PAYMENTS ====================
 
 export async function getStudentFeesPg(studentId: string) {
+  const sid = reqText(studentId, 'Student ID', 256);
+  if (db.getDatabaseAdapter() === 'mysql') return getMysqlStudentFees(sid);
+
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
   try {
@@ -1273,6 +1355,9 @@ export async function getStudentFeesPg(studentId: string) {
 }
 
 export async function getStudentPaymentHistoryPg(studentId: string) {
+  const sid = reqText(studentId, 'Student ID', 256);
+  if (db.getDatabaseAdapter() === 'mysql') return getMysqlStudentPaymentHistory(sid);
+
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
   try {
@@ -1316,7 +1401,7 @@ export async function recordFeePayment(params: {
   method: string;
   recordedBy: string;
   idempotencyKey: string;
-  notes?: string | null;
+  notes: string;
   session?: string | null;
   ipAddress?: string | null;
   allocationCategory?: string | null;
@@ -1346,10 +1431,11 @@ export async function recordFeePayment(params: {
     throw new Error('Select either a payment category or an individual fee item, not both.');
   }
 
-  const cleanNotes =
-    typeof params.notes === 'string' && params.notes.trim() ? params.notes.trim() : null;
+  const cleanNotes = reqText(params.notes, 'Payment evidence or receipt reference', 500);
   const cleanSession =
     typeof params.session === 'string' && params.session.trim() ? params.session.trim() : null;
+
+  if (db.getDatabaseAdapter() === 'mysql') return recordMysqlFeePayment({ studentId: sid, amount: cleanAmount, method: meth, recordedBy: recBy, idempotencyKey: idem, notes: cleanNotes, session: cleanSession, allocationCategory: allocCat, feeCatalogItemId: feeCatId, ipAddress: params.ipAddress ?? null });
 
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
@@ -1527,6 +1613,7 @@ export async function recordFeePayment(params: {
         allocationCategory: allocCat,
         feeCatalogItemId: feeCatId,
         allocationCount: allocations.length,
+        evidenceReferenceProvided: true,
       },
       params.ipAddress ?? null
     );
@@ -1571,6 +1658,8 @@ export async function generateStudentFeeObligations(
   if (source !== 'ADMISSION' && source !== 'NEW_SESSION') {
     throw new Error('Invalid obligation generation source.');
   }
+
+  if (db.getDatabaseAdapter() === 'mysql') return generateMysqlStudentFeeObligations(sid, pid, sess, lvl, source, actor, ipAddress);
 
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
@@ -1692,6 +1781,18 @@ export async function activateAdmissionFeeObligations(params: {
   const lvl = reqText(params.level, 'Student level', 200);
   const actor = reqText(params.activatedBy, 'Activating user ID', 200);
   const ipAddr = (params.ipAddress || '').trim() || null;
+
+  if (db.getDatabaseAdapter() === 'mysql') {
+    return activateMysqlAdmissionFeeObligations({
+      applicationId: appId,
+      studentId: sid,
+      programmeId: pid,
+      session: sess,
+      level: lvl,
+      activatedBy: actor,
+      ipAddress: ipAddr,
+    });
+  }
 
   const lockClient = await getPgClient();
   if (!lockClient) throw new Error('PostgreSQL is not configured.');
@@ -1879,6 +1980,8 @@ export async function activateAdmissionFeeObligations(params: {
 
 export async function listRetryableAdmissionFeeActivations(limit = 50) {
   const safeLimit = Math.min(Math.max(Number.isFinite(limit) ? Math.trunc(limit) : 50, 1), 200);
+  if (db.getDatabaseAdapter() === 'mysql') return listMysqlRetryableAdmissionFeeActivations(limit);
+
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
   try {
@@ -1902,4 +2005,44 @@ export async function listRetryableAdmissionFeeActivations(limit = 50) {
   } finally {
     client.release();
   }
+}
+
+
+export async function createRelationalPaystackAttempt(params: Parameters<typeof createMysqlPaystackAttempt>[0]) {
+ if (db.getDatabaseAdapter() !== 'mysql') throw new Error('Relational Paystack attempts require the MySQL adapter.');
+ return createMysqlPaystackAttempt(params);
+}
+export async function getRelationalPaystackAttempt(reference:string) {
+ if (db.getDatabaseAdapter() !== 'mysql') throw new Error('Relational Paystack attempts require the MySQL adapter.');
+ return getMysqlPaystackAttempt(reference);
+}
+export async function settleRelationalPaystackAttempt(params: Parameters<typeof settleMysqlPaystackAttempt>[0]) {
+ if (db.getDatabaseAdapter() !== 'mysql') throw new Error('Relational Paystack settlement requires the MySQL adapter.');
+ return settleMysqlPaystackAttempt(params);
+}
+export async function updateRelationalPaystackCheckout(reference:string,url:string,accessCode:string|null) {
+ if (db.getDatabaseAdapter() !== 'mysql') throw new Error('Relational Paystack checkout requires the MySQL adapter.');
+ return updateMysqlPaystackAttemptCheckout(reference,url,accessCode);
+}
+export async function closeRelationalPaystackAttempt(reference:string,status:'FAILED'|'ABANDONED') {
+ if (db.getDatabaseAdapter() !== 'mysql') throw new Error('Relational Paystack attempts require the MySQL adapter.');
+ return closeMysqlPaystackAttempt(reference,status);
+}
+
+
+export async function createRelationalDocumentFeeObligation(params:Parameters<typeof createMysqlDocumentFeeObligation>[0]){
+ if(db.getDatabaseAdapter()!=='mysql')throw new Error('Relational document fee requests require the MySQL adapter.');
+ return createMysqlDocumentFeeObligation(params);
+}
+export async function getRelationalDocumentRequests(studentId:string,documentType?:'TRANSCRIPT'|'FINAL_CERTIFICATE'){
+ if(db.getDatabaseAdapter()!=='mysql')throw new Error('Relational document requests require the MySQL adapter.');
+ return getMysqlDocumentRequests(studentId,documentType);
+}
+export async function getRelationalDocumentRequestByDocumentId(documentId:string){
+ if(db.getDatabaseAdapter()!=='mysql')throw new Error('Relational document requests require the MySQL adapter.');
+ return getMysqlDocumentRequestByDocumentId(documentId);
+}
+export async function markRelationalDocumentRequestIssued(documentId:string,actor:string,ipAddress:string|null){
+ if(db.getDatabaseAdapter()!=='mysql')throw new Error('Relational document requests require the MySQL adapter.');
+ return markMysqlDocumentRequestIssued(documentId,actor,ipAddress);
 }
