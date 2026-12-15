@@ -94,16 +94,50 @@ export function evaluateFinanceMutationGuard(
 }
 
 export function financeMutationGuard(req: Request, res: Response, next: NextFunction): void {
-  if (!/^\/api\/v1\/finance\//.test(req.path)) {
+  const verb = req.method.toUpperCase();
+  const pathname = req.path;
+  if (!/^\/api\/v1\/finance\//.test(pathname)) {
     next();
     return;
   }
 
-  // Lazy import avoids coupling the pure policy function to database startup.
+  // Apply checks that do not need persisted state before loading the database.
+  const quickDecision = evaluateFinanceMutationGuard(
+    verb,
+    pathname,
+    req.body,
+    { invoices: [], payments: [] }
+  );
+  if (quickDecision) {
+    res.status(quickDecision.status).json({
+      success: false,
+      code: quickDecision.code,
+      message: quickDecision.message,
+    });
+    return;
+  }
+
+  const invoiceItem = /^\/api\/v1\/finance\/invoices\/([^/]+)$/.test(pathname);
+  const payload = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+    ? req.body as Record<string, unknown>
+    : {};
+  const needsState =
+    (verb === 'DELETE' && invoiceItem) ||
+    (verb === 'PUT' && invoiceItem &&
+      ['amount', 'studentId', 'session'].some((field) =>
+        Object.prototype.hasOwnProperty.call(payload, field)
+      ));
+
+  if (!needsState) {
+    next();
+    return;
+  }
+
+  // Only state-dependent invoice history checks require loading the database.
   void import('./db').then(({ db }) => {
     const decision = evaluateFinanceMutationGuard(
-      req.method,
-      req.path,
+      verb,
+      pathname,
       req.body,
       db.getState()
     );
