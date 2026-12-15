@@ -283,7 +283,34 @@ export async function updateFeeCatalogItem(
 ) {
   const actor = reqText(actorUserId, 'Actor user ID', 256);
   const cid = reqText(itemId, 'Fee catalog ID', 256);
-  if (db.getDatabaseAdapter() === 'mysql') return updateMysqlFeeCatalogItem(actor, cid, updates, ipAddress);
+  if (db.getDatabaseAdapter() === 'mysql') {
+    const clean: Record<string, any> = {};
+    const allowed = new Set(['name', 'amount', 'feeType', 'category', 'isActive', 'description', 'feeCode']);
+    for (const key of Object.keys(updates || {})) {
+      if (!allowed.has(key)) throw new Error('Unsupported fee catalog field: ' + key);
+    }
+    if ('name' in updates) clean.name = reqText(updates.name, 'Fee name', 255);
+    if ('amount' in updates) clean.amount = validateAmount(updates.amount);
+    if ('feeType' in updates) {
+      if (updates.feeType !== 'ONE_TIME' && updates.feeType !== 'PER_SESSION') throw new Error('Invalid fee type.');
+      clean.feeType = updates.feeType;
+    }
+    if ('category' in updates) {
+      if (updates.category !== 'COMPULSORY' && updates.category !== 'OPTIONAL') throw new Error('Invalid fee category.');
+      clean.category = updates.category;
+    }
+    if ('isActive' in updates) {
+      if (typeof updates.isActive !== 'boolean') throw new Error('Active status must be true or false.');
+      clean.isActive = updates.isActive;
+    }
+    if ('description' in updates) {
+      if (updates.description === null || updates.description === undefined) clean.description = '';
+      else if (typeof updates.description !== 'string' || updates.description.length > 5000) throw new Error('Description cannot exceed 5000 characters.');
+      else clean.description = updates.description.trim();
+    }
+    if ('feeCode' in updates) clean.feeCode = updates.feeCode;
+    return updateMysqlFeeCatalogItem(actor, cid, clean, ipAddress);
+  }
 
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
