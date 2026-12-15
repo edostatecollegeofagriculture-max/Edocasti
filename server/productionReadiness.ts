@@ -79,6 +79,41 @@ export function validateProductionEnvironment(
     }
   }
 
+  const paystackEnabled = env.PAYSTACK_ENABLED === 'true';
+  if (paystackEnabled) {
+    const paystackSecret = (env.PAYSTACK_SECRET_KEY || '').trim();
+    const paystackWebhookSecret = (env.PAYSTACK_WEBHOOK_SECRET || '').trim();
+    const paystackCallbackUrl = (env.PAYSTACK_CALLBACK_URL || '').trim();
+
+    if (!/^sk_(test|live)_[A-Za-z0-9]+$/.test(paystackSecret)) {
+      errors.push('PAYSTACK_SECRET_KEY must be configured with a valid Paystack secret key when Paystack is enabled.');
+    }
+    if (!paystackWebhookSecret.startsWith('whsec_')) {
+      errors.push('PAYSTACK_WEBHOOK_SECRET must be configured with a Paystack webhook signing secret when Paystack is enabled.');
+    }
+    if (env.NODE_ENV === 'production') {
+      if (!paystackSecret.startsWith('sk_live_')) {
+        errors.push('Production Paystack payments require PAYSTACK_SECRET_KEY with the live-key prefix.');
+      }
+      if (env.PAYSTACK_LIVE_PAYMENTS_APPROVED !== 'true') {
+        errors.push('PAYSTACK_LIVE_PAYMENTS_APPROVED must be true before production Paystack payments can be enabled.');
+      }
+      if (!paystackCallbackUrl) {
+        errors.push('PAYSTACK_CALLBACK_URL must be configured for production Paystack payments.');
+      } else {
+        try {
+          if (new URL(paystackCallbackUrl).protocol !== 'https:') {
+            errors.push('Production PAYSTACK_CALLBACK_URL must use HTTPS.');
+          }
+        } catch {
+          errors.push('PAYSTACK_CALLBACK_URL must be a valid absolute HTTPS URL.');
+        }
+      }
+    } else if (!paystackSecret.startsWith('sk_test_')) {
+      errors.push('Non-production Paystack environments must use a test secret key.');
+    }
+  }
+
   if (env.FEE_MANAGEMENT_ENABLED !== 'false') {
     errors.push('FEE_MANAGEMENT_ENABLED must remain false until financial controls are formally approved.');
   }
