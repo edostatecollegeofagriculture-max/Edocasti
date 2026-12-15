@@ -44,7 +44,7 @@ export function consumeRateLimit(
 }
 
 export function resolvePublicRateLimitPolicy(method: string, requestPath: string): Policy | null {
-  const normalizedPath = requestPath.split('?')[0].replace(/\\/+$/, '').toLowerCase();
+  const normalizedPath = requestPath.split('?')[0].replace(/\/+$/, '').toLowerCase();
   return POLICIES.find(
     (item) => item.method === method.toUpperCase() && item.path === normalizedPath
   ) || null;
