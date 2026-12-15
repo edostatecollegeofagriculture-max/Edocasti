@@ -10,7 +10,7 @@ import {
   hasStudentPaidAcceptanceFee,
   resolveAcceptanceFeeAmount,
 } from '../services/acceptanceFee';
-import { resolveDocumentCatalogFeeSafe } from '../services/fees';
+import { resolveDocumentCatalogFeeSafe, getStudentFeesPg, createRelationalDocumentFeeObligation, getRelationalDocumentRequests, getRelationalDocumentRequestByDocumentId, markRelationalDocumentRequestIssued } from '../services/fees';
 import {
   computeHonoursClassFromCgpa,
   reassessAndSyncNdGraduation,
@@ -32,8 +32,16 @@ documentsV2Router.get(
   '/',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'REGISTRAR'),
-  (_req: AuthenticatedRequest, res: Response) => {
+  async (_req: AuthenticatedRequest, res: Response) => {
     const state = db.getState();
+    if (db.getDatabaseAdapter() === 'mysql') {
+      const docs = [];
+      for (const doc of (state.issuedDocuments || [])) {
+        const request = await getRelationalDocumentRequestByDocumentId(String(doc.id));
+        docs.push({ ...doc, paymentStatus: request && Number(request.balance) <= 0 ? 'PAID' : 'UNPAID', documentRequestStatus: request?.request_status || 'MISSING' });
+      }
+      return res.json({ success: true, documents: docs });
+    }
     const docs = (state.issuedDocuments || []).map((doc: any) => {
       const inv = (state.invoices || []).find((i: any) => i.id === doc.invoiceId);
       const publishedResults = (state.results || [])
@@ -73,10 +81,72 @@ documentsV2Router.get(
       return res.status(404).json({ success: false, message: 'Student not found.' });
     }
     if (db.getDatabaseAdapter() === 'mysql') {
-      return res.status(503).json({
-        success: false,
-        code: 'RELATIONAL_DOCUMENT_PAYMENT_GATE_REQUIRED',
-        message: 'Document eligibility is temporarily unavailable on MySQL until transcript and certificate fees are represented and settled in the relational fee ledger. No document has been issued.',
+      const actor = req.user!;
+      const gradSync = reassessAndSyncNdGraduation(state, studentId, {
+        actor: `${actor.fullName} (${actor.role})`,
+        trigger: 'REGISTRAR_DOCUMENT_ELIGIBILITY_CHECK',
+      });
+      if (gradSync.changed) db.saveState();
+      const catalogResolution = await resolveDocumentCatalogFeeSafe(docType);
+      const [obligations, requests] = await Promise.all([
+        getStudentFeesPg(studentId) as Promise<any[]>,
+        getRelationalDocumentRequests(studentId, docType),
+      ]);
+      const blockingItems = obligations.filter((item: any) =>
+        String(item.fee_category_snapshot) === 'COMPULSORY' &&
+        String(item.source) !== 'DOCUMENT_REQUEST' &&
+        Number(item.balance) > 0
+      );
+      const existingDocument = (state.issuedDocuments || []).find((item: any) =>
+        item.studentId === studentId && item.type === docType
+      ) || null;
+      const request = requests.find((item: any) =>
+        ['PENDING_PAYMENT', 'PAID', 'ISSUED'].includes(String(item.request_status))
+      ) || null;
+      const documentFeeStatus = request
+        ? Number(request.balance) <= 0 ? 'PAID' : Number(request.amount_paid) > 0 ? 'PARTIAL' : 'UNPAID'
+        : 'NOT_YET_ISSUED';
+      return res.json({
+        success: true,
+        studentId,
+        docType,
+        alreadyIssued: Boolean(existingDocument),
+        existingDocument,
+        currentStage: gradSync.eligibility.currentStage,
+        progressionStatus: gradSync.eligibility.progressionStatus,
+        graduationEligible: gradSync.eligibility.eligible,
+        certificateAllowed: gradSync.eligibility.currentStage === 'GRADUATED',
+        graduationClass: gradSync.eligibility.graduationClass,
+        graduationDate: gradSync.eligibility.graduationDate,
+        graduationSession: gradSync.eligibility.graduationSession,
+        graduationApprovedBy: gradSync.eligibility.graduationApprovedBy || student.graduationApprovedBy || null,
+        blockedGraduationReason: gradSync.eligibility.blockedReason,
+        nonGraduatingReasons: gradSync.eligibility.nonGraduatingReasons,
+        paymentGate: {
+          eligible: blockingItems.length === 0 && catalogResolution.ok,
+          blockingItems: blockingItems.map((item: any) => ({ id: item.id, title: item.fee_name_snapshot, session: item.session, amountDue: Number(item.amount_due), amountPaid: Number(item.amount_paid), balanceRemaining: Number(item.balance), sourceType: 'OBLIGATION', sourceId: item.id })),
+          pendingVerificationItems: [],
+          existingDocumentInvoice: null,
+          documentRequest: request ? { id: request.request_id, documentId: request.document_id, obligationId: request.fee_obligation_id, status: request.request_status, balance: Number(request.balance) } : null,
+          documentFeeStatus,
+          documentFeeAmount: request ? Number(request.amount_snapshot) : catalogResolution.ok ? catalogResolution.amount : null,
+          documentFeeCode: catalogResolution.ok ? catalogResolution.feeCode : catalogResolution.feeCode,
+          documentFeeCatalogItemId: catalogResolution.ok ? catalogResolution.feeCatalogItemId : null,
+          documentFeeName: catalogResolution.ok ? catalogResolution.feeName : null,
+          documentFeeSource: 'BURSARY_FEE_CATALOG',
+          documentFeeError: catalogResolution.ok ? null : catalogResolution.message,
+          documentFeeErrorCode: catalogResolution.ok ? null : catalogResolution.errorCode,
+          statusLines: [
+            ...blockingItems.map((item: any) => `Outstanding applicable fee: ${item.fee_name_snapshot} – ₦${Number(item.balance).toLocaleString('en-NG')}`),
+            request ? `Document fee: ₦${Number(request.amount_snapshot).toLocaleString('en-NG')} – ${documentFeeStatus}` : 'Document fee request has not yet been created.',
+          ],
+          totalApplicableAll: obligations.reduce((sum: number, item: any) => sum + Number(item.amount_due || 0), 0),
+          totalPaidAll: obligations.reduce((sum: number, item: any) => sum + Number(item.amount_paid || 0), 0),
+          totalWaivedAll: 0,
+          totalOutstandingAll: obligations.reduce((sum: number, item: any) => sum + Number(item.balance || 0), 0),
+          totalOutstandingCompulsory: blockingItems.reduce((sum: number, item: any) => sum + Number(item.balance || 0), 0),
+          idCardEligible: blockingItems.length === 0,
+        },
       });
     }
 
