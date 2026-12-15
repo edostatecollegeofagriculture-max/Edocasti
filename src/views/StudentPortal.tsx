@@ -533,9 +533,17 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
     setLoading(true);
     try {
       const res = await api.initializePaystackPayment({ invoiceId });
-      if (!res.success || !res.authorizationUrl) {
-        throw new Error('Paystack checkout could not be initialized.');
+      if (!res.success) throw new Error('Payment checkout could not be initialized.');
+      if (res.simulation) {
+        setStatusMessage('Completing local simulated invoice payment...');
+        const completed = await api.completeSimulatedPayment(res.reference);
+        if (!completed.success || !completed.paymentRecorded) throw new Error(completed.message || 'Simulated payment was not confirmed.');
+        await loadStudentData();
+        setStatusMessage('SIMULATED PAYMENT ONLY: the local invoice ledger was updated. No external funds were received.');
+        setLoading(false);
+        return;
       }
+      if (!res.authorizationUrl) throw new Error('Paystack checkout URL was not returned.');
       setStatusMessage(`Opening Paystack ${res.mode === 'live' ? 'payment' : 'test checkout'} for invoice payment...`);
       window.location.assign(res.authorizationUrl);
     } catch (err: any) {
@@ -552,9 +560,17 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
     setLoading(true);
     try {
       const res = await api.initializePaystackPayment({ feeItemId: `acceptance-${student.id}` });
-      if (!res.success || !res.authorizationUrl) {
-        throw new Error('Paystack checkout could not be initialized.');
+      if (!res.success) throw new Error('Acceptance-fee checkout could not be initialized.');
+      if (res.simulation) {
+        setStatusMessage('Completing local simulated acceptance-fee payment...');
+        const completed = await api.completeSimulatedPayment(res.reference);
+        if (!completed.success || !completed.paymentRecorded) throw new Error(completed.message || 'Simulated payment was not confirmed.');
+        await loadStudentData();
+        setStatusMessage('SIMULATED PAYMENT ONLY: acceptance-fee ledger updated. No external funds were received.');
+        setLoading(false);
+        return;
       }
+      if (!res.authorizationUrl) throw new Error('Paystack checkout URL was not returned.');
       setStatusMessage(`Opening Paystack ${res.mode === 'live' ? 'payment' : 'test checkout'} for the acceptance fee...`);
       window.location.assign(res.authorizationUrl);
     } catch (err: any) {
@@ -568,9 +584,18 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
     setLoading(true);
     try {
       const res = await api.initializePaystackPayment({ feeItemId: feeItem.id });
-      if (!res.success || !res.authorizationUrl) {
-        throw new Error('Paystack checkout could not be initialized.');
+      if (!res.success) throw new Error('Fee checkout could not be initialized.');
+      if (res.simulation) {
+        setStatusMessage(`Completing local simulated payment for ${feeItem.title}...`);
+        const completed = await api.completeSimulatedPayment(res.reference);
+        if (!completed.success || !completed.paymentRecorded) throw new Error(completed.message || 'Simulated payment was not confirmed.');
+        await loadStudentData();
+        setStatusMessage(`SIMULATED PAYMENT ONLY: ${feeItem.title} ledger updated. No external funds were received.`);
+        setPayingTarget(null);
+        setLoading(false);
+        return;
       }
+      if (!res.authorizationUrl) throw new Error('Paystack checkout URL was not returned.');
       setStatusMessage(`Opening Paystack ${res.mode === 'live' ? 'payment' : 'test checkout'} for ${feeItem.title}...`);
       window.location.assign(res.authorizationUrl);
     } catch (err: any) {
