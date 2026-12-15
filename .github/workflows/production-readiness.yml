@@ -21,5 +21,6 @@ jobs:
       - run: npm ci
       - run: npm run test:production-readiness
       - run: npm run test:migration-runner-safety
+      - run: npm run test:finance-mutation-guard
       - run: npm run lint
       - run: npm run build
