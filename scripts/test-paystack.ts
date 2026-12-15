@@ -40,6 +40,7 @@ assert.equal(verifyPaystackWebhookSignature(rawBody, 'invalid', secret, now), fa
 const verified = {
   id: 1234567890123,
   status: 'success',
+  domain: 'test',
   reference: 'EDOCASTI-PSK-1-abcd',
   amount: 125000,
   currency: 'NGN',
@@ -50,6 +51,7 @@ const expected = {
   amountKobo: 125000,
   currency: 'NGN',
   email: 'student@example.edu.ng',
+  mode: 'test' as const,
 };
 assert.deepEqual(validatePaystackTransaction(verified, expected), { ok: true });
 assert.equal(validatePaystackTransaction({ ...verified, amount: 124999 }, expected).ok, false);
@@ -57,6 +59,7 @@ assert.equal(validatePaystackTransaction({ ...verified, currency: 'USD' }, expec
 assert.equal(validatePaystackTransaction({ ...verified, reference: 'OTHER-REFERENCE' }, expected).ok, false);
 assert.equal(validatePaystackTransaction({ ...verified, customer: { email: 'other@example.edu.ng' } }, expected).ok, false);
 assert.equal(validatePaystackTransaction({ ...verified, status: 'pending' }, expected).ok, false);
+assert.equal(validatePaystackTransaction({ ...verified, domain: 'live' }, expected).ok, false);
 
 let initializeRequest: { url: string; init?: RequestInit } | undefined;
 const initializeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
