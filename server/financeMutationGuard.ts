@@ -1,0 +1,128 @@
+import type { NextFunction, Request, Response } from 'express';
+
+type FinanceState = {
+  invoices?: Array<Record<string, any>>;
+  payments?: Array<Record<string, any>>;
+};
+
+export type FinanceGuardDecision = {
+  status: number;
+  code: string;
+  message: string;
+} | null;
+
+/**
+ * Prevent client-controlled invoice settlement and destructive payment-ledger
+ * mutations. Payment settlement must be performed only by a verified backend
+ * provider callback or an explicitly authorized reconciliation workflow.
+ */
+export function evaluateFinanceMutationGuard(
+  method: string,
+  requestPath: string,
+  body: unknown,
+  state: FinanceState
+): FinanceGuardDecision {
+  const verb = method.toUpperCase();
+  const pathname = requestPath.split('?')[0];
+  const payload = body && typeof body === 'object' && !Array.isArray(body)
+    ? body as Record<string, unknown>
+    : {};
+
+  const invoiceCollection = pathname === '/api/v1/finance/invoices';
+  const invoiceItem = /^\/api\/v1\/finance\/invoices\/([^/]+)$/.exec(pathname);
+  const paymentItem = /^\/api\/v1\/finance\/payments\/([^/]+)$/.exec(pathname);
+
+  if (verb === 'POST' && invoiceCollection) {
+    if (['status', 'amountPaid', 'paidAt', 'paymentReference', 'providerReference'].some(
+      (field) => Object.prototype.hasOwnProperty.call(payload, field)
+    )) {
+      return {
+        status: 400,
+        code: 'INVOICE_SETTLEMENT_FIELDS_SERVER_CONTROLLED',
+        message: 'Invoice settlement fields are controlled by the server and cannot be supplied when creating an invoice.',
+      };
+    }
+  }
+
+  if (verb === 'PUT' && invoiceItem) {
+    if (['status', 'amountPaid', 'paidAt', 'paymentReference', 'providerReference'].some(
+      (field) => Object.prototype.hasOwnProperty.call(payload, field)
+    )) {
+      return {
+        status: 400,
+        code: 'INVOICE_SETTLEMENT_FIELDS_SERVER_CONTROLLED',
+        message: 'Invoice settlement fields can only be changed by verified payment processing.',
+      };
+    }
+
+    const invoiceId = decodeURIComponent(invoiceItem[1]);
+    const invoice = (state.invoices || []).find((item) => item.id === invoiceId);
+    if (invoice && (state.payments || []).some(
+      (payment) => payment.invoiceId === invoiceId &&
+        ['VERIFIED', 'SETTLED', 'SUCCESS', 'COMPLETED'].includes(String(payment.status || '').toUpperCase())
+    ) && ['amount', 'studentId', 'session'].some(
+      (field) => Object.prototype.hasOwnProperty.call(payload, field)
+    )) {
+      return {
+        status: 409,
+        code: 'INVOICE_WITH_VERIFIED_PAYMENT_LOCKED',
+        message: 'Invoice amount, student and session cannot be changed after a verified payment exists.',
+      };
+    }
+  }
+
+  if (verb === 'DELETE' && paymentItem) {
+    return {
+      status: 409,
+      code: 'PAYMENT_LEDGER_RECORD_IMMUTABLE',
+      message: 'Payment ledger records cannot be deleted. Corrections require an auditable reversal or reconciliation process.',
+    };
+  }
+
+  if (verb === 'DELETE' && invoiceItem) {
+    const invoiceId = decodeURIComponent(invoiceItem[1]);
+    const hasPayments = (state.payments || []).some((payment) => payment.invoiceId === invoiceId);
+    if (hasPayments) {
+      return {
+        status: 409,
+        code: 'INVOICE_HAS_PAYMENT_HISTORY',
+        message: 'An invoice with payment history cannot be deleted. Use an auditable adjustment or reversal process.',
+      };
+    }
+  }
+
+  return null;
+}
+
+export function financeMutationGuard(req: Request, res: Response, next: NextFunction): void {
+  if (!/^\/api\/v1\/finance\//.test(req.path)) {
+    next();
+    return;
+  }
+
+  // Lazy import avoids coupling the pure policy function to database startup.
+  void import('./db').then(({ db }) => {
+    const decision = evaluateFinanceMutationGuard(
+      req.method,
+      req.path,
+      req.body,
+      db.getState()
+    );
+    if (decision) {
+      res.status(decision.status).json({
+        success: false,
+        code: decision.code,
+        message: decision.message,
+      });
+      return;
+    }
+    next();
+  }).catch((error: unknown) => {
+    console.error('[EDOCASTI] Finance mutation guard failed closed:', error instanceof Error ? error.message : 'Unknown error');
+    res.status(503).json({
+      success: false,
+      code: 'FINANCE_GUARD_UNAVAILABLE',
+      message: 'Finance operation is temporarily unavailable because its integrity checks could not be completed.',
+    });
+  });
+}
