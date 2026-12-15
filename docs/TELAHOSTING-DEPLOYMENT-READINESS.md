@@ -64,13 +64,13 @@ Before any DDL or import:
 
 1. Confirm the exact target host and database name independently in the hosting panel.
 2. Confirm a verified, restorable target backup and record its timestamp/checksum.
-3. Have the database owner review `database/mysql/001_application_state.sql` and, separately, `database/mysql/002_fee_management_schema.sql`. Run `npm run db:fingerprint:mysql-schemas` and preserve the two SHA-256 values alongside the approved commit SHA.
+3. Have the database owner review `database/mysql/001_application_state.sql`, `database/mysql/002_fee_management_schema.sql`, `database/mysql/003_paystack_provider_attempts.sql` and `database/mysql/004_document_fee_requests.sql`. Run `npm run db:fingerprint:mysql-schemas` and preserve all four SHA-256 values alongside the approved commit SHA.
 4. Confirm the least-privilege runtime account. It must not have database administration, DDL, trigger-management, audit UPDATE/DELETE or broad grant privileges.
 5. Re-run the fingerprint command immediately before DDL rehearsal and compare both hashes with the approved evidence. Rehearse DDL and import on a disposable database using the exact MySQL version and hosting-compatible privileges.
 6. Compare source/target record counts and application-level reconciliation results. Confirm no unexplained loss, duplicates or identity mismatch.
 7. Obtain written approval before applying any schema or importing any institutional state.
 
-The current state import utility is insert-only and refuses to overwrite an existing singleton state row. It does not migrate PostgreSQL fee-table records into the MySQL fee tables. Do not assume those datasets are included in the SQLite application-state export.
+The document fee ledger creates one obligation per transcript request and restricts each student to one final-certificate request. Verify both rules during the disposable-database rehearsal. The current state import utility is insert-only and refuses to overwrite an existing singleton state row. It does not migrate PostgreSQL fee-table records into the MySQL fee tables. Do not assume those datasets are included in the SQLite application-state export.
 
 ## 5. First deployment smoke checks
 
@@ -91,16 +91,16 @@ Do not enable fees or accept online payments based only on a successful health c
 
 Before enabling fee management:
 
-- Complete independent review of fee catalogue and schedule rules.
+- Complete independent review of fee catalogue and schedule rules, including compulsory designated acceptance, transcript and final-certificate fee items.
 - Reconcile all imported fee definitions and student obligations against approved source records.
-- Test one-time and per-session obligation generation, duplicate prevention, reversals/corrections, partial and full manual allocation, concurrent attempts and immutable audit records.
+- Test one-time and per-session obligation generation, repeat transcript requests, single final-certificate request enforcement, verified document release, duplicate prevention, reversals/corrections, partial and full manual allocation, concurrent attempts and immutable audit records.
 - Confirm evidence-reference review and Bursary authorization procedures.
 - Complete institutional UAT and obtain written approval.
 
 Before online payments:
 
 - Select the institution-approved gateway.
-- Implement server-to-server transaction verification, callback signature validation, amount/currency/student/invoice/reference matching, idempotency and replay protection.
+- Verify server-to-server transaction verification, callback signature validation, amount/currency/student/obligation/reference matching, idempotency and replay protection across admission, session and document-fee obligations.
 - Test invalid signatures, mismatched amounts, duplicate callbacks, timeouts, delayed callbacks and provider outages.
 - Keep online settlement fail-closed until all checks pass.
 
