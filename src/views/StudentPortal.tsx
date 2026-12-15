@@ -122,9 +122,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [acceptanceFeePaid, setAcceptanceFeePaid] = useState<boolean>(false);
   const [acceptanceFeeAmount, setAcceptanceFeeAmount] = useState<number>(15000);
-  const [acceptanceChannel, setAcceptanceChannel] = useState<'Remita' | 'Card' | 'Bank Transfer' | 'Interswitch'>('Remita');
   const [feeSummary, setFeeSummary] = useState<StudentFeeSummary | null>(null);
-  const [paymentChannel, setPaymentChannel] = useState<'Remita' | 'Card' | 'Bank Transfer' | 'Interswitch'>('Remita');
   const [payingTarget, setPayingTarget] = useState<string | null>(null);
   const [consolidatedModalOpen, setConsolidatedModalOpen] = useState(false);
   const [idCardServerCheck, setIdCardServerCheck] = useState<{
@@ -583,44 +581,10 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
   };
 
   const handlePayConsolidated = async () => {
-    setPayingTarget('CONSOLIDATED');
-    setLoading(true);
-    try {
-      const res = await api.payConsolidatedFees(true, paymentChannel);
-      if (res.success) {
-        if (res.summary) setFeeSummary(res.summary);
-        setConsolidatedModalOpen(false);
-        setStatusMessage(
-          `Consolidated payment of ₦${Number(res.totalPaidNow || 0).toLocaleString('en-NG')} settled across ${res.paidItemCount || 'all'} fee items. All compulsory clearances & ID Card are now unlocked!`
-        );
-        await loadStudentData();
-        if (res.payments && res.payments.length > 0) {
-          onOpenPrintModal('PAYMENT_RECEIPT', {
-            reference: res.payments[0].reference,
-            amount: res.totalPaidNow,
-            paidAt: res.payments[0].paidAt,
-            channel: paymentChannel,
-            providerReference: res.payments.map((p: any) => p.reference).join(', '),
-            feeTitle: `Consolidated Settlement (${res.paidItemCount} items)`,
-            /* PATCH-FEEITEM:consolidated-FINALPASS */
-            feeName: `Consolidated Settlement (${res.paidItemCount} items)`,
-            feeItems: (feeSummary?.outstandingItems || []).map((it) => ({
-              feeCode: it.id,
-              feeName: it.title,
-              description: `${it.category} - ${it.session} - ${it.level}`, /* MIDDOT-FIXED */
-              amount: Number(it.balanceRemaining || 0),
-            })),
-            student,
-          });
-        }
-      }
-    } catch (err: any) {
-      setStatusMessage(err.message || 'Consolidated fee payment failed.');
-    } finally {
-      setPayingTarget(null);
-      setLoading(false);
-    }
+    setConsolidatedModalOpen(false);
+    setStatusMessage('Paystack checkout currently processes one fee item per verified transaction. Please use the individual Pay buttons. No payment has been initiated.');
   };
+
 
   const isExtensionStudent = String(student?.level || '').startsWith('Extension');
   const termEligibleCourses = eligibleCourses.filter(
@@ -1778,7 +1742,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                   Student Fee Invoices &amp; Bursary Clearance
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Pay individual fee items or settle all remaining balances at once. Consolidated balance adjusts immediately after every payment or waiver.
+                  Pay individual fee items through Paystack. Your balance updates after the provider confirms each payment.
                 </p>
               </div>
               <div className="flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-300">
@@ -1861,10 +1825,10 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                   <button
                     type="button"
                     disabled={loading}
-                    onClick={() => setConsolidatedModalOpen(true)}
+                    onClick={() => setStatusMessage('Consolidated Paystack checkout is not enabled yet. Please pay outstanding items individually.')}
                     className="px-5 py-3 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-black text-xs flex items-center gap-2 cursor-pointer shadow-md disabled:opacity-50"
                   >
-                    <CreditCard className="w-4 h-4" /> PAY ALL OUTSTANDING FEES (₦{feeSummary.totalOutstandingAll.toLocaleString('en-NG')})
+                    <CreditCard className="w-4 h-4" /> CONSOLIDATED CHECKOUT NOT YET AVAILABLE
                   </button>
                 ) : (
                   <span className="px-4 py-2 rounded-xl bg-emerald-100 text-emerald-800 font-bold text-xs inline-flex items-center gap-1.5">
@@ -2155,10 +2119,10 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                 <div className="flex items-start justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
                   <div>
                     <h3 className="text-base font-black text-slate-900 dark:text-white">
-                      Confirm Consolidated Fee Settlement
+                      Consolidated Checkout Not Available
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Settling all {feeSummary.outstandingItems.length} outstanding fee item(s) via {paymentChannel}
+                      Pay outstanding fee items individually through Paystack
                     </p>
                   </div>
                   <button
