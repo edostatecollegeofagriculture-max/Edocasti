@@ -40,3 +40,36 @@ jobs:
       # Production MySQL payment settlement remains fail-closed until relational ledger integration is complete.
       - run: npm run lint
       - run: npm run build
+
+  mysql-fee-ledger:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: edocasti_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Validate MySQL fee and Paystack provider schema
+        env:
+          NODE_ENV: test
+          MYSQL_TEST_URL: mysql://root:root@127.0.0.1:3306/edocasti_test
+        run: npm run test:mysql-fee-schema
+      - name: Test MySQL fee and Paystack settlement transactions
+        env:
+          NODE_ENV: test
+          MYSQL_TEST_URL: mysql://root:root@127.0.0.1:3306/edocasti_test
+        run: npm run test:mysql-fee-repository
