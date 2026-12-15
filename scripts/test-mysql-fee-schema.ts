@@ -10,7 +10,8 @@ const url = new URL(raw);
 assert.ok(['127.0.0.1', 'localhost', '::1'].includes(url.hostname), 'Local CI MySQL only');
 assert.equal(url.pathname, '/edocasti_test', 'Unexpected test database');
 assert.equal(url.username, 'root', 'CI root test account required');
-const connectionOptions = { host: url.hostname, port: url.port ? Number(url.port) : 3306, user: decodeURIComponent(url.username), password: decodeURIComponent(url.password), multipleStatements: true };\nconst admin = await mysql.createConnection({ ...connectionOptions, database: 'edocasti_test' });
+const connectionOptions = { host: url.hostname, port: url.port ? Number(url.port) : 3306, user: decodeURIComponent(url.username), password: decodeURIComponent(url.password), multipleStatements: true };
+const admin = await mysql.createConnection({ ...connectionOptions, database: 'edocasti_test' });
 let created = false;
 try {
   const [rows] = await admin.execute("SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = 'edocasti_fee_schema_test'");
