@@ -65,7 +65,7 @@ assert.throws(
 );
 assert.throws(
   () => validateProductionEnvironment({ ...valid, EDOCASTI_ALLOW_STARTUP_MIGRATIONS: 'true' }),
-  /Automatic startup migrations must remain disabled/
+  /EDOCASTI_ALLOW_STARTUP_MIGRATIONS must be false/
 );
 assert.throws(
   () => validateProductionEnvironment({ ...valid, EDOCASTI_READ_ONLY_DATA: 'true' }),
