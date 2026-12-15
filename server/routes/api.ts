@@ -2598,7 +2598,7 @@ async function attemptAdmissionFeeActivation(
   actorUserId: string,
   ipAddress: string
 ): Promise<boolean> {
-  if (!app.feeActivationRequiredAt) return true;
+  if (!app.feeActivationRequiredAt || !isFeeManagementEnabled()) return true;
   try {
     const prog = (db.getState().programmes || []).find((p: any) => p.id === app.programmeId);
     const level = student.level || `${prog?.qualification || 'ND'} I`;
