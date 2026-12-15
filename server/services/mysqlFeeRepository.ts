@@ -197,7 +197,7 @@ export async function settleMysqlPaystackAttempt(p:{reference:string;studentId:s
   }
   if(attempt.status!=='PENDING')throw Object.assign(new Error('This Paystack payment attempt is not eligible for settlement.'),{statusCode:409});
   if(!Number.isSafeInteger(p.providerTransactionId)||p.providerTransactionId<=0)throw new Error('Paystack transaction ID is invalid.');
-  const [obRows]=await c.execute('SELECT id,student_id,fee_catalog_item_id,fee_name_snapshot,fee_category_snapshot,amount_due,amount_paid,balance,status,session FROM student_fee_obligations WHERE id=? AND student_id=? FOR UPDATE',[attempt.obligation_id,p.studentId]);
+  const [obRows]=await c.execute('SELECT id,student_id,fee_catalog_item_id,fee_name_snapshot,fee_category_snapshot,amount_due,amount_paid,balance,status,session,source FROM student_fee_obligations WHERE id=? AND student_id=? FOR UPDATE',[attempt.obligation_id,p.studentId]);
   const obligation=(obRows as Row[])[0];
   if(!obligation)throw new Error('The fee obligation could not be reconciled.');
   const amount=moneyValue(attempt.amount),balance=moneyValue(obligation.balance);
@@ -206,6 +206,7 @@ export async function settleMysqlPaystackAttempt(p:{reference:string;studentId:s
   await c.execute("INSERT INTO student_payments (id,receipt_number,idempotency_key,student_id,amount,method,recorded_by,recorded_at,notes,session,allocation_category,fee_catalog_item_id) VALUES (?,?,?,?,?,'PAYSTACK','system:paystack',?,?,?,NULL,?)",[paymentId,receipt,idempotencyKey,p.studentId,amount,p.verifiedAt,'Paystack reference '+attempt.provider_reference,obligation.session,obligation.fee_catalog_item_id]);
   const paid=Math.round((moneyValue(obligation.amount_paid)+amount)*100)/100;
   await c.execute("UPDATE student_fee_obligations SET amount_paid=?,balance=0,status='PAID' WHERE id=? AND student_id=?",[paid,obligation.id,p.studentId]);
+  if(String(obligation.source)==='DOCUMENT_REQUEST')await c.execute("UPDATE student_document_requests SET status='PAID' WHERE fee_obligation_id=? AND status='PENDING_PAYMENT'",[obligation.id]);
   await c.execute('INSERT INTO student_payment_allocations (id,payment_id,obligation_id,fee_catalog_item_id,fee_name_snapshot,fee_category_snapshot,amount_allocated) VALUES (?,?,?,?,?,?,?)',[crypto.randomUUID(),paymentId,obligation.id,obligation.fee_catalog_item_id,obligation.fee_name_snapshot,obligation.fee_category_snapshot,amount]);
   await c.execute("UPDATE payment_provider_attempts SET status='VERIFIED',provider_transaction_id=?,payment_id=?,verified_at=? WHERE id=? AND status='PENDING'",[p.providerTransactionId,paymentId,p.verifiedAt,attempt.id]);
   await audit(c,'system:paystack','PAYSTACK_PAYMENT_SETTLED',paymentId,{reference:p.reference,providerTransactionId:p.providerTransactionId,studentId:p.studentId,obligationId:obligation.id,amount,currency:'NGN',receiptNumber:receipt},null,'STUDENT_PAYMENT');
