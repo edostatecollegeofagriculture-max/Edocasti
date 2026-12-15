@@ -24,14 +24,14 @@ The fee subsystem is being ported incrementally. The MySQL-native repository now
 - Payment idempotency, receipt uniqueness, allocation scope and cross-table obligation/catalogue identity are retained.
 - Audit UPDATE/DELETE triggers reject ordinary mutation. The runtime database account must additionally be denied UPDATE, DELETE, DDL and administrative privileges on the audit table; MySQL TRUNCATE is a privilege-controlled DDL operation and is not blocked by row triggers.
 
-## Required work before enabling the subsystem
+## Remaining work before enabling the subsystem
 
-1. Complete concurrency and failure-injection coverage for the MySQL admission activation ledger; do not route MySQL requests through `getPgClient()`.
-2. Complete further MySQL-specific concurrency, replay, rollback, and admission activation coverage. Student fee reads, obligation generation, payment allocation, idempotency, and admission activation now use MySQL.
-3. Replace PostgreSQL advisory locks and `FOR UPDATE` semantics with MySQL/InnoDB transactions and row locks; preserve serializable financial invariants and deadlock retry policy.
-4. Expand disposable MySQL integration tests to cover concurrent schedule activation, concurrent payment allocation, idempotent replay, partial/full allocation, one-time obligations, admission activation retry, rollback, and restart/read-back. Current CI covers catalogue CRUD/designation, duplicate designation, schedule lifecycle and uniqueness, admission/new-session obligation generation and duplicate suppression, manual payment partial/full allocation, idempotency replay/mismatch, concurrent over-allocation prevention, admission activation idempotency/retry, audit insertion/immutability, schema creation, lint and build.
-5. Add schema fingerprint and checksum verification before any controlled deployment migration. Startup migrations remain disabled.
-6. Perform a controlled import rehearsal from a verified source backup; reconcile row counts, monetary totals, foreign keys and audit history.
-7. Only after independent review and institutional approval may the feature flag policy be reconsidered.
+1. Extend failure-injection and concurrency testing for admission activation, including lock timeout, process interruption between obligation generation and ledger completion, and recovery after a process restart.
+2. Expand tests for concurrent schedule activation, cross-process state-store writes, transaction rollback, receipt collisions, cross-session one-time obligations and read-back after repository/pool restart.
+3. Add a schema fingerprint and checksum verification report for the exact approved MySQL DDL before any controlled deployment rehearsal. Startup migrations remain disabled.
+4. Rehearse the application-state import and fee-schema DDL separately on a disposable database matching the hosting provider's exact MySQL version and privilege model. The state export does not include a separate PostgreSQL fee-table dataset; if such records exist, design and reconcile a distinct migration for them.
+5. Reconcile source and target records, fee definitions, student obligations, payment totals, allocation totals and audit history. Require an independently verified backup and rollback procedure.
+6. Complete independent financial-control review, institutional UAT and written approval before reconsidering `FEE_MANAGEMENT_ENABLED=false`.
+7. Select the institution-approved online payment provider and implement server-to-server verification, signed callback validation, amount/currency/student/invoice/reference matching, idempotency and replay protection. Keep all online settlement routes fail-closed until the complete test suite passes.
 
 Until these steps are complete, `FEE_MANAGEMENT_ENABLED=false` remains mandatory and online payment settlement remains unavailable.
