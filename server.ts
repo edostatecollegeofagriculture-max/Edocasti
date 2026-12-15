@@ -11,6 +11,7 @@ import progressionRouter from './server/routes/progression';
 import { runPendingMigrations } from './server/services/migrations'; /* SERVER_MIGRATIONS_PATCH_V1 */
 import { validateProductionEnvironment } from './server/productionReadiness';
 import { financeMutationGuard } from './server/financeMutationGuard';
+import { publicSettingsGuard } from './server/publicApiGuard';
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1';
@@ -87,6 +88,7 @@ async function startServer() {
   app.use(express.urlencoded({ extended: true, limit: '16mb' }));
 
   // Enforce server-controlled invoice settlement fields and immutable payment history.
+  app.use(publicSettingsGuard);
   app.use(financeMutationGuard);
 
   // EDOCASTI_RESPONSE_DURABILITY_GUARD
