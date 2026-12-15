@@ -8,6 +8,8 @@ export interface VerifiedPaymentSettlementInput {
   verifiedAt: string;
   verifiedBy: string;
   consolidatedInvoice?: boolean;
+  provider?: string;
+  channel?: string;
 }
 
 export type VerifiedPaymentSettlementResult =
@@ -68,7 +70,7 @@ export function applyVerifiedPaymentToLedger(
   if (transactionId && (state.payments || []).some((item: any) =>
     item !== payment &&
     String(item.status || '').toUpperCase() === 'VERIFIED' &&
-    String(item.provider || '').toLowerCase() === 'paystack' &&
+    String(item.provider || '').toLowerCase() === String(input.provider || 'Paystack').toLowerCase() &&
     String(item.providerTransactionId || '') === transactionId
   )) {
     return { ok: false, message: 'This provider transaction has already been credited to another payment.' };
@@ -164,7 +166,8 @@ export function applyVerifiedPaymentToLedger(
   payment.status = 'VERIFIED';
   payment.providerReference = String(transaction.reference || payment.reference);
   payment.providerTransactionId = transactionId || null;
-  payment.channel = 'Paystack';
+  payment.provider = input.provider || 'Paystack';
+  payment.channel = input.channel || 'Paystack';
   payment.currency = 'NGN';
   payment.gatewayResponse = String(transaction.gateway_response || 'Successful');
   payment.receiptNumber = String(
