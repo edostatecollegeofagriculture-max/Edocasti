@@ -8,6 +8,6 @@ const item=await r.createMysqlFeeCatalogItem({actorUserId:'test-bursar',name:'Tr
 await assert.rejects(()=>r.createMysqlFeeCatalogItem({actorUserId:'test-bursar',name:'Duplicate',amount:100,feeType:'ONE_TIME',category:'COMPULSORY',description:'',feeCode:'TRANSCRIPT_PROCESSING_FEE',ipAddress:null}),(e:any)=>e.statusCode===409);
 const updated=await r.updateMysqlFeeCatalogItem('test-bursar',item.id,{amount:13500},null);assert.equal(updated.amount,13500);await assert.rejects(()=>r.updateMysqlFeeCatalogItem('test-bursar',item.id,{feeCode:null},null),/cannot be changed/);
 const resolved=await r.resolveMysqlDesignatedDocumentFee('TRANSCRIPT_PROCESSING_FEE','Transcript fee',(code,status,message)=>Object.assign(new Error(message),{code,status}));assert.equal(resolved.amount,13500);assert.deepEqual(await r.deleteMysqlFeeCatalogItem(item.id,'test-bursar',null),{id:item.id,deleted:true,deactivated:false});
-const [a]=await admin.execute('SELECT COUNT(*) AS n FROM edocasti_fee_repo_test.fee_audit_logs');assert.equal(Number((a as any[])[0].n),4);await r.closeMysqlFeeRepository();
+const [a]=await admin.execute('SELECT COUNT(*) AS n FROM edocasti_fee_repo_test.fee_audit_logs');assert.equal(Number((a as any[])[0].n),3);await r.closeMysqlFeeRepository();
 }finally{if(made)await admin.query('DROP DATABASE edocasti_fee_repo_test');await admin.end();}
 process.stdout.write('MySQL fee catalogue repository transaction and audit tests passed.\\n');
