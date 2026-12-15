@@ -271,8 +271,9 @@ class DatabaseEngine {
       this.mysqlWriteQueue = Promise.resolve();
       const databaseUrl = (process.env.DATABASE_URL || '').trim();
       const expectedDatabaseName = (process.env.EDOCASTI_EXPECTED_DATABASE_NAME || '').trim();
+      const expectedDatabaseHost = (process.env.EDOCASTI_EXPECTED_DATABASE_HOST || '').trim();
       const requireTls = process.env.MYSQL_SSL === 'true';
-      const store = new MysqlStateStore(databaseUrl, expectedDatabaseName, requireTls);
+      const store = new MysqlStateStore(databaseUrl, expectedDatabaseName, expectedDatabaseHost, requireTls);
       try {
         const snapshot = await store.initialize();
         this.state = snapshot.state;

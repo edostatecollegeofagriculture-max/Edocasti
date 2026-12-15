@@ -1,6 +1,7 @@
 export interface ProductionReadinessConfig {
   databaseUrl: string;
   expectedDatabaseName: string;
+  expectedDatabaseHost: string;
   jwtSecret: string;
   corsOrigins: string[];
   mysqlSsl: boolean;
@@ -15,6 +16,7 @@ export function validateProductionEnvironment(
   const databaseUrl = (env.DATABASE_URL || '').trim();
   const adapter = (env.EDOCASTI_DATABASE_ADAPTER || '').trim().toLowerCase();
   const expectedDatabaseName = (env.EDOCASTI_EXPECTED_DATABASE_NAME || '').trim();
+  const expectedDatabaseHost = (env.EDOCASTI_EXPECTED_DATABASE_HOST || '').trim().toLowerCase();
   const jwtSecret = env.JWT_SECRET || '';
   const corsRaw = (env.CORS_ORIGIN || '').trim();
   const mysqlSsl = env.MYSQL_SSL === 'true';
@@ -39,6 +41,12 @@ export function validateProductionEnvironment(
 
   if (!expectedDatabaseName) {
     errors.push('EDOCASTI_EXPECTED_DATABASE_NAME must identify the approved production database.');
+  }
+  if (!expectedDatabaseHost) {
+    errors.push('EDOCASTI_EXPECTED_DATABASE_HOST must identify the approved production database host.');
+  }
+  if (parsedDatabaseUrl && expectedDatabaseHost && parsedDatabaseUrl.hostname.toLowerCase() !== expectedDatabaseHost) {
+    errors.push('DATABASE_URL host must match EDOCASTI_EXPECTED_DATABASE_HOST.');
   }
   if (parsedDatabaseUrl && expectedDatabaseName) {
     const urlDatabaseName = decodeURIComponent(parsedDatabaseUrl.pathname.replace(/^\/+/, ''));
@@ -81,5 +89,5 @@ export function validateProductionEnvironment(
   if (errors.length) {
     throw new Error('[EDOCASTI] Production configuration rejected:\n- ' + errors.join('\n- '));
   }
-  return { databaseUrl, expectedDatabaseName, jwtSecret, corsOrigins, mysqlSsl };
+  return { databaseUrl, expectedDatabaseName, expectedDatabaseHost, jwtSecret, corsOrigins, mysqlSsl };
 }

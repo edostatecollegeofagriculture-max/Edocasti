@@ -9,10 +9,15 @@ export class MysqlStateStore {
   private readonly pool: Pool;
   private readonly expectedDatabaseName: string;
 
-  constructor(databaseUrl: string, expectedDatabaseName: string, requireTls = true) {
+  constructor(databaseUrl: string, expectedDatabaseName: string, expectedDatabaseHost: string, requireTls = true) {
     const expected = expectedDatabaseName.trim();
+    const expectedHost = expectedDatabaseHost.trim().toLowerCase();
     if (!expected) {
       throw new Error('[EDOCASTI] MySQL access refused: expected database name is required.');
+    }
+
+    if (!expectedHost) {
+      throw new Error('[EDOCASTI] MySQL access refused: expected database host is required.');
     }
 
     let parsed: URL;
