@@ -45,8 +45,8 @@ The application now rejects production startup when these are missing/invalid. P
 | B2 | Staging write, process restart, read-back evidence | PASS - isolated GitHub Actions PostgreSQL 16 integration; synthetic state only |
 | B3 | Production boot without DATABASE_URL must fail before listening or JSON fallback | PASS - local production bundle rejection; Render runtime not exercised |
 | B4 | Two concurrent writers and revision-conflict evidence | PASS - one writer commits, stale writer rejected; losing process fails closed on reads and writes |
-| B5 | Rollback evidence | Prior migration-010 disposable test reported by project owner; attach logs |
-| B6 | Repeat-run evidence | Prior migration-010 disposable test reported by project owner; attach logs |
+| B5 | Rollback evidence | PASS - disposable PostgreSQL 18 test; forced transaction failure left zero of nine target tables |
+| B6 | Repeat-run evidence | PASS WITH SCOPE LIMITATION - second application succeeded; nine tables, five FKs and fourteen indexes remained; full schema-definition diff not captured |
 | B7 | Signed migration-by-migration SQL review | SQL reviewed for scope; DBA approval pending |
 | B8 | Confirm applied/deferred status from target database | Pending; 006–010 are deferred by current allowlist |
 | B9 | Restore backup to isolated fresh database and boot | PASS - isolated PostgreSQL 18 recovery test; synthetic data only |
@@ -269,3 +269,43 @@ Validation:
 - Isolated PostgreSQL concurrency integration workflow: PASS, [run #36](https://github.com/edostatecollegeofagriculture-max/Edocasti/actions/runs/49486340615). The log confirms state reads and subsequent writes were blocked in the losing process, alongside the one-commit/one-conflict outcome, restart read-back, TypeScript validation, production build, and cleanup.
 
 No production, Neon, local B9, or institutional database was accessed. CI used only its ephemeral PostgreSQL 16 service database and synthetic fixtures. No deployment or merge occurred.
+
+
+## B5/B6 Migration 010 disposable rollback and repeat-application evidence - 2026-12-15
+
+**B5 rollback: PASS. B6 repeat application: PASS WITH SCOPE LIMITATION.**
+
+The repository contains a prior disposable PostgreSQL test result record for three local databases on `127.0.0.1:5433`:
+
+- Fresh/repeat: `ecasti_mig010_fresh_20261214221130`
+- Rollback: `ecasti_mig010_rollback_20261214221130`
+- Constraint mismatch: `ecasti_mig010_mismatch_20261214221130`
+
+The machine-readable result file reports:
+- Fresh application and repeat application: PASS.
+- Nine target tables, five foreign keys and fourteen indexes.
+- Mismatched-constraint rejection: PASS.
+- Transaction rollback: PASS.
+- Original local database untouched; staging database untouched; source JSON unchanged; disposable databases retained and not automatically dropped.
+
+### B5 — rollback
+
+The reviewed PowerShell harness applies the Migration 010 rerun-safe review draft in a disposable database, substitutes a controlled `SELECT 1 / 0` failure before the transaction's COMMIT, requires the SQL command to fail, and then verifies that none of the nine target tables remain. The recorded result is `rollbackTest: PASS`.
+
+### B6 — repeat application
+
+The harness applies the same review draft twice to the fresh disposable database. Both applications must complete. After each run, it verifies nine target tables, five named foreign keys with `ON DELETE RESTRICT`, and fourteen indexes.
+
+**Scope limitation:** the harness verifies object counts after the second run; it does not compare a complete before/after schema-definition inventory. The test plan proposed that stronger comparison, but the executed harness does not implement it. The B6 result is therefore qualified and should not be interpreted as a complete proof that every column, default, constraint, and index definition remained identical.
+
+### Evidence and safety boundary
+
+- Result summary: `EDOCASTI_Migration_010_Disposable_Test_Results.json`.
+- Test plan: `EDOCASTI_Migration_010_Disposable_Test_Plan.md`.
+- Executed harness: `scripts/run-migration-010-disposable-tests.ps1`.
+- Tested SQL: `database/migrations/010_core_entities_and_legacy_finance_RERUN_SAFE_REVIEW.sql`.
+- No raw console log was present in the reviewed repository evidence; the JSON summary and reproducible harness are retained as evidence.
+- These tests exercised the Migration 010 review draft, not the current startup migration runner. Migrations 006–010 remain deferred in `server/services/migrations.ts`.
+- This was prior disposable-database evidence, not a new execution in this review. No database was accessed, created, modified, or migrated during this review. No Neon/production database or institutional data was accessed.
+
+Machine-readable evidence: `B5-B6-MIGRATION-010-EVIDENCE/20261215/b5-b6-migration-010-manifest.json`.
