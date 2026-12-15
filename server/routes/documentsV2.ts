@@ -166,157 +166,13 @@ documentsV2Router.get(
       actor: `${actor.fullName} (${actor.role})`,
       trigger: 'REGISTRAR_DOCUMENT_ELIGIBILITY_CHECK',
     });
-    const rec = db.getDatabaseAdapter() === 'mysql'
-      ? { changed: false }
-      : reconcileStudentInvoicesAndPayments(state, student);
+    const rec = reconcileStudentInvoicesAndPayments(state, student);
     if (gradSync.changed || rec.changed) {
       db.saveState();
     }
 
     const catalogResolution = await resolveDocumentCatalogFeeSafe(docType);
-    if (db.getDatabaseAdapter() === 'mysql') {
-      const obligations = await getStudentFeesPg(String(student.id)) as any[];
-      const blocking = obligations.filter((item: any) =>
-        String(item.fee_category_snapshot) === 'COMPULSORY' &&
-        String(item.source) !== 'DOCUMENT_REQUEST' &&
-        Number(item.balance) > 0
-      );
-      const acceptance = obligations.find((item: any) => String(item.fee_code || '') === 'ACCEPTANCE_FEE');
-      if (!acceptance || Number(acceptance.balance) > 0) {
-        blocking.push({
-          id: acceptance?.id || 'ACCEPTANCE_FEE',
-          fee_name_snapshot: acceptance?.fee_name_snapshot || 'Admission Acceptance Fee',
-          session: acceptance?.session || student.sessionAdmitted || state.settings?.currentSession || '',
-          balance: Number(acceptance?.balance ?? acceptance?.amount_due ?? 0),
-        });
-      }
-      if (blocking.length > 0) {
-        return res.status(409).json({
-          success: false,
-          code: 'COMPULSORY_FEES_OUTSTANDING',
-          message: 'Document requests require all compulsory student fee obligations, including the acceptance fee, to be fully settled.',
-          blockingItems: blocking.map((item: any) => ({
-            id: item.id,
-            title: item.fee_name_snapshot,
-            session: item.session,
-            balanceRemaining: Number(item.balance),
-          })),
-        });
-      }
-
-      const requests = await getRelationalDocumentRequests(String(student.id), docType);
-      const orphanRequest = requests.find((item: any) =>
-        !(state.issuedDocuments || []).some((doc: any) => String(doc.id) === String(item.document_id))
-      );
-      const request = orphanRequest
-        ? {
-            requestId: String(orphanRequest.request_id),
-            documentId: String(orphanRequest.document_id),
-            obligationId: String(orphanRequest.fee_obligation_id),
-            feeCatalogItemId: String(orphanRequest.fee_catalog_item_id),
-            feeName: String(orphanRequest.fee_name),
-            feeCode: String(orphanRequest.fee_code),
-            amount: Number(orphanRequest.amount_snapshot),
-            amountPaid: Number(orphanRequest.amount_paid),
-            balance: Number(orphanRequest.balance),
-            status: String(orphanRequest.request_status),
-            reused: true,
-          }
-        : await createRelationalDocumentFeeObligation({
-            studentId: String(student.id),
-            programmeId: String(student.programmeId || ''),
-            session: String(student.progressionSession || state.settings?.currentSession || '2026/2027'),
-            level: String(student.level || 'ND I'),
-            documentType: docType,
-            feeCode: catalogResolution.feeCode,
-            createdBy: String(actor.id),
-            ipAddress: ip,
-          });
-
-      if (request.reused && (state.issuedDocuments || []).some((doc: any) => String(doc.id) === request.documentId)) {
-        return res.status(409).json({
-          success: false,
-          code: 'DOCUMENT_REQUEST_ALREADY_EXISTS',
-          message: 'A transcript request is already awaiting payment or release. Complete that request before starting another.',
-          documentId: request.documentId,
-          feeObligationId: request.obligationId,
-          balance: request.balance,
-        });
-      }
-
-      const nowMs = Date.now();
-      const currentSession = String(student.graduationSession || student.progressionSession || state.settings?.currentSession || '2026/2027');
-      const issuedList: any[] = Array.isArray(state.issuedDocuments) ? state.issuedDocuments : (state.issuedDocuments = []);
-      const prefix = docType === 'TRANSCRIPT' ? 'TRN' : 'CERT';
-      const year = new Date().getUTCFullYear();
-      const docNumber = `${prefix}/EDOCASTI/${year}/${String(issuedList.length + 1).padStart(4, '0')}`;
-      const cgpaVal = Number(student.cgpa || 0);
-      const isPaid = Number(request.balance) <= 0;
-      const doc = {
-        id: request.documentId,
-        documentRequestId: request.requestId,
-        feeObligationId: request.obligationId,
-        studentId: student.id,
-        matricNumber: student.matricNumber,
-        studentName: usr ? usr.fullName || 'Student' : 'Student',
-        programmeName: prog ? prog.name || 'National Diploma Programme' : 'National Diploma Programme',
-        departmentName: dept ? dept.name || '' : '',
-        qualification: prog?.qualification || 'ND',
-        level: student.level,
-        photoUrl: student.photoUrl || (usr ? usr.photoUrl : '') || (app ? app.photoUrl : '') || '',
-        type: docType,
-        documentNumber: docNumber,
-        title: docType === 'TRANSCRIPT' ? 'Official Academic Transcript' : 'Final Diploma / Graduation Certificate',
-        session: docType === 'FINAL_CERTIFICATE' ? (student.graduationSession || currentSession) : currentSession,
-        graduationDate: student.graduationDate || undefined,
-        cgpa: cgpaVal,
-        classification: classification || student.graduationClass || computeHonoursClassFromCgpa(cgpaVal),
-        remarks: remarks || 'Completed all academic & practical requirements in good standing.',
-        feeAmount: Number(request.amount),
-        feeCatalogItemId: request.feeCatalogItemId,
-        feeCodeSnapshot: request.feeCode,
-        feeNameSnapshot: request.feeName,
-        invoiceId: null,
-        paymentStatus: isPaid ? 'PAID' : 'UNPAID',
-        isUnlocked: isPaid,
-        generatedBy: `${actor.fullName} (${actor.role})`,
-        generatedAt: utcNowIso(),
-      };
-      issuedList.unshift(doc);
-      db.saveState();
-      if (isPaid) await markRelationalDocumentRequestIssued(request.documentId, String(actor.id), ip);
-      db.logAudit({
-        userId: actor.id,
-        userEmail: actor.email,
-        action: `${docType}_GENERATED`,
-        resource: 'ISSUED_DOCUMENT',
-        details: {
-          documentNumber: docNumber,
-          studentId: student.id,
-          feeAmount: doc.feeAmount,
-          feeCatalogItemId: request.feeCatalogItemId,
-          feeCode: request.feeCode,
-          documentRequestId: request.requestId,
-          feeObligationId: request.obligationId,
-          paymentStatus: doc.paymentStatus,
-        },
-        ipAddress: ip,
-      });
-      return res.status(201).json({
-        success: true,
-        document: doc,
-        paymentRequest: {
-          id: request.requestId,
-          obligationId: request.obligationId,
-          amount: request.amount,
-          amountPaid: request.amountPaid,
-          balance: request.balance,
-          status: request.status,
-        },
-      });
-    }
-
-    const gate = evaluateDocumentPaymentGate(state, student, docType, catalogResolution);
+const gate = evaluateDocumentPaymentGate(state, student, docType, catalogResolution);
     const existingDoc = (state.issuedDocuments || []).find(
       (d: any) => d.studentId === studentId && d.type === docType
     );
@@ -613,6 +469,148 @@ documentsV2Router.post(
         code: catalogResolution.errorCode,
         feeCode: catalogResolution.feeCode,
         message: catalogResolution.message,
+      });
+    }
+
+        if (db.getDatabaseAdapter() === 'mysql') {
+      const obligations = await getStudentFeesPg(String(student.id)) as any[];
+      const blocking = obligations.filter((item: any) =>
+        String(item.fee_category_snapshot) === 'COMPULSORY' &&
+        String(item.source) !== 'DOCUMENT_REQUEST' &&
+        Number(item.balance) > 0
+      );
+      const acceptance = obligations.find((item: any) => String(item.fee_code || '') === 'ACCEPTANCE_FEE');
+      if (!acceptance || Number(acceptance.balance) > 0) {
+        blocking.push({
+          id: acceptance?.id || 'ACCEPTANCE_FEE',
+          fee_name_snapshot: acceptance?.fee_name_snapshot || 'Admission Acceptance Fee',
+          session: acceptance?.session || student.sessionAdmitted || state.settings?.currentSession || '',
+          balance: Number(acceptance?.balance ?? acceptance?.amount_due ?? 0),
+        });
+      }
+      if (blocking.length > 0) {
+        return res.status(409).json({
+          success: false,
+          code: 'COMPULSORY_FEES_OUTSTANDING',
+          message: 'Document requests require all compulsory student fee obligations, including the acceptance fee, to be fully settled.',
+          blockingItems: blocking.map((item: any) => ({
+            id: item.id,
+            title: item.fee_name_snapshot,
+            session: item.session,
+            balanceRemaining: Number(item.balance),
+          })),
+        });
+      }
+
+      const requests = await getRelationalDocumentRequests(String(student.id), docType);
+      const orphanRequest = requests.find((item: any) =>
+        !(state.issuedDocuments || []).some((doc: any) => String(doc.id) === String(item.document_id))
+      );
+      const request = orphanRequest
+        ? {
+            requestId: String(orphanRequest.request_id),
+            documentId: String(orphanRequest.document_id),
+            obligationId: String(orphanRequest.fee_obligation_id),
+            feeCatalogItemId: String(orphanRequest.fee_catalog_item_id),
+            feeName: String(orphanRequest.fee_name),
+            feeCode: String(orphanRequest.fee_code),
+            amount: Number(orphanRequest.amount_snapshot),
+            amountPaid: Number(orphanRequest.amount_paid),
+            balance: Number(orphanRequest.balance),
+            status: String(orphanRequest.request_status),
+            reused: true,
+          }
+        : await createRelationalDocumentFeeObligation({
+            studentId: String(student.id),
+            programmeId: String(student.programmeId || ''),
+            session: String(student.progressionSession || state.settings?.currentSession || '2026/2027'),
+            level: String(student.level || 'ND I'),
+            documentType: docType,
+            feeCode: catalogResolution.feeCode,
+            createdBy: String(actor.id),
+            ipAddress: ip,
+          });
+
+      if (request.reused && (state.issuedDocuments || []).some((doc: any) => String(doc.id) === request.documentId)) {
+        return res.status(409).json({
+          success: false,
+          code: 'DOCUMENT_REQUEST_ALREADY_EXISTS',
+          message: 'A transcript request is already awaiting payment or release. Complete that request before starting another.',
+          documentId: request.documentId,
+          feeObligationId: request.obligationId,
+          balance: request.balance,
+        });
+      }
+
+      const nowMs = Date.now();
+      const currentSession = String(student.graduationSession || student.progressionSession || state.settings?.currentSession || '2026/2027');
+      const issuedList: any[] = Array.isArray(state.issuedDocuments) ? state.issuedDocuments : (state.issuedDocuments = []);
+      const prefix = docType === 'TRANSCRIPT' ? 'TRN' : 'CERT';
+      const year = new Date().getUTCFullYear();
+      const docNumber = `${prefix}/EDOCASTI/${year}/${String(issuedList.length + 1).padStart(4, '0')}`;
+      const cgpaVal = Number(student.cgpa || 0);
+      const isPaid = Number(request.balance) <= 0;
+      const doc = {
+        id: request.documentId,
+        documentRequestId: request.requestId,
+        feeObligationId: request.obligationId,
+        studentId: student.id,
+        matricNumber: student.matricNumber,
+        studentName: usr ? usr.fullName || 'Student' : 'Student',
+        programmeName: prog ? prog.name || 'National Diploma Programme' : 'National Diploma Programme',
+        departmentName: dept ? dept.name || '' : '',
+        qualification: prog?.qualification || 'ND',
+        level: student.level,
+        photoUrl: student.photoUrl || (usr ? usr.photoUrl : '') || (app ? app.photoUrl : '') || '',
+        type: docType,
+        documentNumber: docNumber,
+        title: docType === 'TRANSCRIPT' ? 'Official Academic Transcript' : 'Final Diploma / Graduation Certificate',
+        session: docType === 'FINAL_CERTIFICATE' ? (student.graduationSession || currentSession) : currentSession,
+        graduationDate: student.graduationDate || undefined,
+        cgpa: cgpaVal,
+        classification: classification || student.graduationClass || computeHonoursClassFromCgpa(cgpaVal),
+        remarks: remarks || 'Completed all academic & practical requirements in good standing.',
+        feeAmount: Number(request.amount),
+        feeCatalogItemId: request.feeCatalogItemId,
+        feeCodeSnapshot: request.feeCode,
+        feeNameSnapshot: request.feeName,
+        invoiceId: null,
+        paymentStatus: isPaid ? 'PAID' : 'UNPAID',
+        isUnlocked: isPaid,
+        generatedBy: `${actor.fullName} (${actor.role})`,
+        generatedAt: utcNowIso(),
+      };
+      issuedList.unshift(doc);
+      db.saveState();
+      if (isPaid) await markRelationalDocumentRequestIssued(request.documentId, String(actor.id), ip);
+      db.logAudit({
+        userId: actor.id,
+        userEmail: actor.email,
+        action: `${docType}_GENERATED`,
+        resource: 'ISSUED_DOCUMENT',
+        details: {
+          documentNumber: docNumber,
+          studentId: student.id,
+          feeAmount: doc.feeAmount,
+          feeCatalogItemId: request.feeCatalogItemId,
+          feeCode: request.feeCode,
+          documentRequestId: request.requestId,
+          feeObligationId: request.obligationId,
+          paymentStatus: doc.paymentStatus,
+        },
+        ipAddress: ip,
+      });
+      return res.status(201).json({
+        success: true,
+        document: doc,
+        paymentRequest: {
+          id: request.requestId,
+          obligationId: request.obligationId,
+          amount: request.amount,
+          amountPaid: request.amountPaid,
+          balance: request.balance,
+          status: request.status,
+        },
       });
     }
 
