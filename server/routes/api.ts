@@ -3884,7 +3884,7 @@ apiRouter.post(
 // ==================== STUDENTS ====================
 // Static /students/me* routes MUST come before /students/:studentId
 
-apiRouter.get('/students/me', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+apiRouter.get('/students/me', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   const state = db.getState();
   const student = (state.students || []).find((s: any) => s.userId === user.id);
@@ -3896,17 +3896,38 @@ apiRouter.get('/students/me', authenticateToken, (req: AuthenticatedRequest, res
     actor: `${user.fullName} (${user.role})`,
     trigger: 'STUDENT_ME_LOAD',
   });
-  const rec = reconcileStudentInvoicesAndPayments(state, student);
-  if (gradSync.changed || rec.changed) {
-    db.saveState();
+  let feeSummary:any;
+  let acceptanceAmount:number;
+  if(db.getDatabaseAdapter()==='mysql'){
+    try{
+      const obligations=await getStudentFeesPg(String(student.id)) as any[];
+      const compulsory=obligations.filter((row:any)=>String(row.fee_category_snapshot)==='COMPULSORY'&&Number(row.balance)>0);
+      if(obligations.some((row:any)=>!Number.isFinite(Number(row.balance))))throw new Error('Invalid relational fee balance.');
+      const acceptance=obligations.find((row:any)=>String(row.fee_code||'')==='ACCEPTANCE_FEE');
+      const acceptanceFeePaid=Boolean(acceptance&&Number(acceptance.balance)<=0);
+      acceptanceAmount=acceptance?Number(acceptance.amount_due):0;
+      const totalOutstandingCompulsory=compulsory.reduce((sum:number,row:any)=>sum+Number(row.balance),0);
+      feeSummary={
+        acceptanceFeePaid,
+        idCardEligible:acceptanceFeePaid&&totalOutstandingCompulsory<=0,
+        totalOutstandingCompulsory,
+        outstandingCompulsoryItems:compulsory.map((row:any)=>({id:String(row.id),title:String(row.fee_name_snapshot),balance:Number(row.balance)})),
+      };
+    }catch(error){
+      console.error('[EDOCASTI] Relational student profile fee gate failed:',error instanceof Error?error.message:'Unknown error');
+      return res.status(503).json({success:false,code:'RELATIONAL_FEE_GATE_UNAVAILABLE',message:'Student financial eligibility cannot be verified right now.'});
+    }
+    if(gradSync.changed)db.saveState();
+  }else{
+    const rec = reconcileStudentInvoicesAndPayments(state, student);
+    if (gradSync.changed || rec.changed) db.saveState();
+    feeSummary=buildStudentFeeSummary(state, student);
+    acceptanceAmount=student.acceptanceFeeAmount||resolveAcceptanceFeeAmount(state,student);
   }
 
   const prog = (state.programmes || []).find((p: any) => p.id === student.programmeId);
   const dept = (state.departments || []).find((d: any) => d.id === student.departmentId);
   const app = (state.applications || []).find((a: any) => a.userId === user.id);
-
-  const feeSummary = buildStudentFeeSummary(state, student);
-  const acceptanceAmount = student.acceptanceFeeAmount || resolveAcceptanceFeeAmount(state, student);
 
   return res.json({
     success: true,
