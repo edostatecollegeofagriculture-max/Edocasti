@@ -44,7 +44,7 @@ The application now rejects production startup when these are missing/invalid. P
 | B1 | Disposable wrong-database identity rejection test | PASS - local PostgreSQL 18 identity mismatch; read-only query; rejected client released |
 | B2 | Staging write, process restart, read-back evidence | PASS - isolated GitHub Actions PostgreSQL 16 integration; synthetic state only |
 | B3 | Production boot without DATABASE_URL must fail before listening or JSON fallback | PASS - local production bundle rejection; Render runtime not exercised |
-| B4 | Two concurrent writers and revision-conflict evidence | PASS WITH FOLLOW-UP - database CAS prevents stale overwrite; losing-process in-memory read consistency remains an open high-severity finding |
+| B4 | Two concurrent writers and revision-conflict evidence | FAIL-CLOSED FIX IMPLEMENTED; isolated concurrency regression CI validation pending |
 | B5 | Rollback evidence | Prior migration-010 disposable test reported by project owner; attach logs |
 | B6 | Repeat-run evidence | Prior migration-010 disposable test reported by project owner; attach logs |
 | B7 | Signed migration-by-migration SQL review | SQL reviewed for scope; DBA approval pending |
@@ -251,3 +251,23 @@ The existing CI test verifies the database winner and a fresh process restart; i
 Machine-readable review: `B4-CONCURRENCY-REVIEW-EVIDENCE/20261215/b4-concurrency-review.json`.
 
 **Review boundary:** This was a read-only source and CI-log review. No application code, database, migration, production/Neon resource, or deployment was modified or accessed.
+
+
+### B4-F1 remediation implementation update - 2026-12-15
+
+The losing-process read-consistency finding has been addressed in source and a regression assertion has been added.
+
+- After a queued PostgreSQL persistence failure, the process now marks the durable store unready.
+- `getState()` refuses to expose state while the PostgreSQL store is unready or has a recorded write failure.
+- `flushPendingWrites()` checks and reports the recorded persistence failure before the generic uninitialized/unavailable state.
+- The concurrent-writer integration test now verifies that the losing process reports the conflict, reports itself unready, refuses state reads, and refuses subsequent writes.
+
+Source commits:
+- `fea5bce685e573dae16f2119a3a8fac16a5dae2c` — fail closed after durable state write failure.
+- `61893ce22d871481c4c00e41475f90d3241124d6` — regression test for blocked state reads/writes after conflict.
+
+Validation:
+- Production-readiness workflow on the updated head: PASS, [run](https://github.com/edostatecollegeofagriculture-max/Edocasti/actions/runs/49486340646).
+- Isolated PostgreSQL concurrency integration workflow: RUNNING at the time of this update; do not mark B4 closed until it passes.
+
+No production, Neon, local B9, or institutional database was accessed. No deployment or merge occurred.
