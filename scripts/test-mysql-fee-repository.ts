@@ -101,7 +101,7 @@ assert.equal(acceptanceAttempt.reused,false);
 const acceptanceSettled=await r.settleMysqlPaystackAttempt({reference:'EDOCASTI-PSK-ACCEPTANCE-0001',studentId:'student-3',providerTransactionId:987654322,verifiedAt:new Date()});assert.equal(acceptanceSettled.alreadyProcessed,false);
 const acceptanceAfter=(await r.getMysqlStudentFees('student-3')).find((o:any)=>o.fee_code==='ACCEPTANCE_FEE');assert.equal(Number(acceptanceAfter.balance),0);assert.equal(acceptanceAfter.status,'PAID');
 
-const transcriptCatalog=await r.createMysqlFeeCatalogItem({actorUserId:'test-bursar',name:'Transcript processing',amount:12500,feeType:'ONE_TIME',category:'COMPULSORY',description:'per-request transcript charge',feeCode:'TRANSCRIPT_PROCESSING_FEE',ipAddress:null});
+const transcriptCatalog=await r.createMysqlFeeCatalogItem({actorUserId:'test-bursar',name:'Transcript processing',amount:12500,feeType:'ONE_TIME',category:'COMPULSORY',description:'per-request transcript charge',feeCode:'TRANSCRIPT_PROCESSING_FEE',ipAddress:null});assert.equal(transcriptCatalog.feeCode,'TRANSCRIPT_PROCESSING_FEE');
 const documentRequest=await r.createMysqlDocumentFeeObligation({studentId:'student-doc',programmeId:'programme-1',session:'2026/2027',level:'ND II',documentType:'TRANSCRIPT',feeCode:'TRANSCRIPT_PROCESSING_FEE',createdBy:'test-registrar',ipAddress:null});
 assert.equal(documentRequest.amount,12500);assert.equal(documentRequest.balance,12500);assert.equal(documentRequest.status,'PENDING_PAYMENT');
 const documentObligation=(await r.getMysqlStudentFees('student-doc')).find((o:any)=>o.id===documentRequest.obligationId);
@@ -114,7 +114,7 @@ const requestsAfterPayment=await r.getMysqlDocumentRequests('student-doc','TRANS
 assert.equal(requestsAfterPayment.length,1);assert.equal(requestsAfterPayment[0].request_status,'ISSUED');assert.equal(Number(requestsAfterPayment[0].balance),0);
 const repeatedTranscript=await r.createMysqlDocumentFeeObligation({studentId:'student-doc',programmeId:'programme-1',session:'2026/2027',level:'ND II',documentType:'TRANSCRIPT',feeCode:'TRANSCRIPT_PROCESSING_FEE',createdBy:'test-registrar',ipAddress:null});
 assert.notEqual(repeatedTranscript.requestId,documentRequest.requestId);
-const certificateCatalog=await r.createMysqlFeeCatalogItem({actorUserId:'test-bursar',name:'Final graduation certificate',amount:18000,feeType:'ONE_TIME',category:'COMPULSORY',description:'certificate charge',feeCode:'FINAL_GRADUATION_CERTIFICATE_FEE',ipAddress:null});
+const certificateCatalog=await r.createMysqlFeeCatalogItem({actorUserId:'test-bursar',name:'Final graduation certificate',amount:18000,feeType:'ONE_TIME',category:'COMPULSORY',description:'certificate charge',feeCode:'FINAL_GRADUATION_CERTIFICATE_FEE',ipAddress:null});assert.equal(certificateCatalog.feeCode,'FINAL_GRADUATION_CERTIFICATE_FEE');
 const certificateRequest=await r.createMysqlDocumentFeeObligation({studentId:'student-cert',programmeId:'programme-1',session:'2026/2027',level:'ND II',documentType:'FINAL_CERTIFICATE',feeCode:'FINAL_GRADUATION_CERTIFICATE_FEE',createdBy:'test-registrar',ipAddress:null});
 assert.equal(certificateRequest.amount,18000);
 await assert.rejects(()=>r.createMysqlDocumentFeeObligation({studentId:'student-cert',programmeId:'programme-1',session:'2026/2027',level:'ND II',documentType:'FINAL_CERTIFICATE',feeCode:'FINAL_GRADUATION_CERTIFICATE_FEE',createdBy:'test-registrar',ipAddress:null}),(e:any)=>e.statusCode===409);
