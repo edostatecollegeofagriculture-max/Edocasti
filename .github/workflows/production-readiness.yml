@@ -36,5 +36,6 @@ jobs:
       - run: npm run test:payment-settlement
       - run: npm run test:payment-provider-mode
       # Includes route-level source guard against applicant-entered acceptance references.
+      # Production MySQL payment settlement remains fail-closed until relational ledger integration is complete.
       - run: npm run lint
       - run: npm run build
