@@ -103,6 +103,7 @@ const now = '2026-12-15T12:00:00Z';
   assert.equal(result.ok, true);
   assert.equal(student.acceptanceFeePaid, true);
   assert.equal(student.acceptancePaymentRef, payment.reference);
+  assert.equal(student.acceptanceFeeAmount, 15000);
 }
 
 {
@@ -134,6 +135,26 @@ const now = '2026-12-15T12:00:00Z';
   assert.equal(invoice.amountPaid, 15000);
   assert.equal(invoice.status, 'PAID');
   assert.equal(student.acceptanceFeePaid, true, 'A partially paid acceptance invoice must unlock only after its final verified balance is settled.');
+}
+
+{
+  const student = { id: 'student-6', userId: 'user-6', acceptanceFeePaid: false };
+  const invoice = { id: 'consolidated-acceptance', studentId: student.id, amount: 60000, amountPaid: 50000, status: 'PARTIAL', title: 'Consolidated Session Fees' };
+  const payment = {
+    id: 'payment-6', reference: 'EDOCASTI-PSK-6-test', provider: 'Paystack',
+    studentId: student.id, invoiceId: invoice.id, feeItemId: 'acceptance-student-6',
+    amount: 10000, amountKobo: 1000000, status: 'PENDING',
+  };
+  const state: Record<string, any> = { students: [student], invoices: [invoice], payments: [payment], applications: [], studentFeeObligations: [] };
+  const feeItem = { id: payment.feeItemId, sourceType: 'ACCEPTANCE', sourceId: student.id, amountDue: 15000, amountPaid: 5000, amountWaived: 0, balanceRemaining: 10000 };
+  const result = applyVerifiedPaymentToLedger({
+    state, payment, student, feeItem, invoice,
+    transaction: { ...verified, reference: payment.reference },
+    verifiedAt: now, verifiedBy: 'Paystack server-to-server verification',
+    consolidatedInvoice: true,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(student.acceptanceFeePaid, false, 'A consolidated invoice payment must not use unrelated invoice credit to unlock the acceptance fee.');
 }
 
 {
