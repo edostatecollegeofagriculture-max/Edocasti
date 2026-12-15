@@ -157,6 +157,7 @@ async function main(): Promise<void> {
       await new Promise((resolve) => process.stdin.once('data', resolve));
     });
     console.log('LOCK_A_DONE');
+    process.exit(0);
   `);
 
   await waitForOutput(lockProcessA, 'LOCK_A_ACQUIRED');
@@ -171,6 +172,7 @@ async function main(): Promise<void> {
       console.log('LOCK_B_ACQUIRED');
     });
     console.log('LOCK_B_DONE');
+    process.exit(0);
   `);
 
   await waitForOutput(lockProcessB, 'LOCK_B_ATTEMPTING');
@@ -234,6 +236,7 @@ async function main(): Promise<void> {
       throw new Error('Restart did not load the previously committed state.');
     }
     console.log('RESTART_PERSISTENCE_OK');
+    process.exit(0);
   `;
   const restart = runChild(restartCode);
   const restartResult = await restart.closed;
@@ -332,6 +335,7 @@ async function main(): Promise<void> {
         throw error;
       }
       console.log('EMPTY_STATE_REFUSED');
+      process.exit(0);
     }
   `;
   const empty = runChild(emptyCode);
