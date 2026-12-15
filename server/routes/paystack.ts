@@ -5,6 +5,7 @@ import {
 } from '../auth';
 import { db, utcNowIso } from '../db';
 import {
+  createPaystackReference,
   getPaystackConfig,
   initializePaystackTransaction,
   toPaystackKobo,
@@ -182,7 +183,7 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
     }
 
     const amountKobo = toPaystackKobo(outstanding);
-    const reference = `EDOCASTI-PSK-${Date.now()}-${cryptoRandomSuffix()}`;
+    const reference = createPaystackReference();
     const checkout = await initializePaystackTransaction({
       email: String(user.email),
       amountKobo,
@@ -192,7 +193,7 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
     }, config);
 
     const payment = {
-      id: `pay-psk-${Date.now()}-${cryptoRandomSuffix()}`,
+      id: createPaystackReference(),
       reference,
       invoiceId: invoice.id,
       studentId: student.id,
@@ -340,8 +341,5 @@ paystackRouter.post('/webhook', async (req: any, res: Response) => {
   }
 });
 
-function cryptoRandomSuffix(): string {
-  return Math.random().toString(36).slice(2, 12);
-}
 
 export default paystackRouter;
