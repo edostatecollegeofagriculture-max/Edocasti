@@ -79,6 +79,10 @@ export function validateProductionEnvironment(
     }
   }
 
+  if (env.NODE_ENV === 'production' && env.EDOCASTI_PAYMENT_SIMULATION === 'true') {
+    errors.push('EDOCASTI_PAYMENT_SIMULATION must not be enabled in production.');
+  }
+
   const paystackEnabled = env.PAYSTACK_ENABLED === 'true';
   if (paystackEnabled) {
     const paystackSecret = (env.PAYSTACK_SECRET_KEY || '').trim();
