@@ -19,5 +19,5 @@ export function isPaymentProviderAdapterSupported(
   if (isSimulationPaymentEnabled(env)) {
     return normalizedAdapter === 'sqlite' || normalizedAdapter === 'json';
   }
-  return ['mysql', 'sqlite', 'json'].includes(normalizedAdapter);
+  return normalizedAdapter.length > 0;
 }
