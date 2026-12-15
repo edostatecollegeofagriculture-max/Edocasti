@@ -73,6 +73,12 @@ assert.throws(
   () => validateProductionEnvironment({ ...valid, EDOCASTI_ALLOW_STARTUP_MIGRATIONS: 'true' }),
   /EDOCASTI_ALLOW_STARTUP_MIGRATIONS must be false/
 );
+
+assert.throws(
+  () => validateProductionEnvironment({ ...valid, EDOCASTI_PAYMENT_SIMULATION: 'true' }),
+  /EDOCASTI_PAYMENT_SIMULATION must not be enabled in production/
+);
+
 assert.throws(
   () => validateProductionEnvironment({ ...valid, EDOCASTI_READ_ONLY_DATA: 'true' }),
   /inspection-only mode/
@@ -91,7 +97,10 @@ const paystackLive = {
   PAYSTACK_CALLBACK_URL: 'https://portal.example.edu/student/payments/paystack/callback',
   PAYSTACK_LIVE_PAYMENTS_APPROVED: 'true',
 } as NodeJS.ProcessEnv;
-assert.ok(validateProductionEnvironment(paystackLive));
+assert.throws(
+  () => validateProductionEnvironment(paystackLive),
+  /Production Paystack settlement remains disabled until the MySQL relational payment and allocation ledger is integrated/
+);
 assert.throws(
   () => validateProductionEnvironment({ ...paystackLive, PAYSTACK_LIVE_PAYMENTS_APPROVED: 'false' }),
   /PAYSTACK_LIVE_PAYMENTS_APPROVED/
