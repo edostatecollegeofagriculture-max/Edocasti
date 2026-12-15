@@ -271,14 +271,14 @@ export async function createMysqlDocumentFeeObligation(p:{
  });
 }
 
-export async function getMysqlDocumentRequests(studentId:string,documentType?:'TRANSCRIPT'|'FINAL_CERTIFICATE'){
+export async function getMysqlDocumentRequests(studentId:string,documentType?:'TRANSCRIPT'|'FINAL_CERTIFICATE'):Promise<Row[]>{
  const c=await getConnection();try{
   const [rows]=await c.execute("SELECT r.id AS request_id,r.document_id,r.student_id,r.document_type,r.fee_catalog_item_id,r.fee_obligation_id,r.amount_snapshot,r.status AS request_status,r.created_by,r.created_at,r.issued_at,o.amount_due,o.amount_paid,o.balance,o.status AS obligation_status,c.name AS fee_name,c.fee_code FROM student_document_requests r INNER JOIN student_fee_obligations o ON o.id=r.fee_obligation_id INNER JOIN fee_catalog c ON c.id=r.fee_catalog_item_id WHERE r.student_id=? AND (? IS NULL OR r.document_type=?) ORDER BY r.created_at DESC",[studentId,documentType??null,documentType??null]);
   return (rows as Row[]).map(row=>({...row,amount_snapshot:moneyValue(row.amount_snapshot),amount_due:moneyValue(row.amount_due),amount_paid:moneyValue(row.amount_paid),balance:moneyValue(row.balance)}));
  }finally{c.release();}
 }
 
-export async function getMysqlDocumentRequestByDocumentId(documentId:string){
+export async function getMysqlDocumentRequestByDocumentId(documentId:string):Promise<Row|null>{
  const c=await getConnection();try{
   const [rows]=await c.execute("SELECT r.id AS request_id,r.document_id,r.student_id,r.document_type,r.fee_catalog_item_id,r.fee_obligation_id,r.amount_snapshot,r.status AS request_status,r.created_by,r.created_at,r.issued_at,o.amount_due,o.amount_paid,o.balance,o.status AS obligation_status,c.name AS fee_name,c.fee_code FROM student_document_requests r INNER JOIN student_fee_obligations o ON o.id=r.fee_obligation_id INNER JOIN fee_catalog c ON c.id=r.fee_catalog_item_id WHERE r.document_id=?",[documentId]);
   const row=(rows as Row[])[0];return row?{...row,amount_snapshot:moneyValue(row.amount_snapshot),amount_due:moneyValue(row.amount_due),amount_paid:moneyValue(row.amount_paid),balance:moneyValue(row.balance)}:null;
