@@ -21,6 +21,7 @@ export interface PaystackInitializeInput {
 export interface PaystackTransaction {
   id?: string | number;
   status?: string;
+  domain?: string;
   reference?: string;
   amount?: number;
   currency?: string;
@@ -141,10 +142,13 @@ export function verifyPaystackWebhookSignature(
 
 export function validatePaystackTransaction(
   transaction: PaystackTransaction,
-  expected: { reference: string; amountKobo: number; currency: string; email: string }
+  expected: { reference: string; amountKobo: number; currency: string; email: string; mode?: 'test' | 'live' }
 ): { ok: true } | { ok: false; reason: string } {
   if (String(transaction.status || '').toLowerCase() !== 'success') {
     return { ok: false, reason: 'Paystack has not confirmed a successful transaction.' };
+  }
+  if (expected.mode && String(transaction.domain || '').toLowerCase() !== expected.mode) {
+    return { ok: false, reason: 'The verified Paystack transaction belongs to a different environment.' };
   }
   if (transaction.reference !== expected.reference) {
     return { ok: false, reason: 'The verified Paystack reference does not match the payment attempt.' };
