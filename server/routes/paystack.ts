@@ -5,6 +5,7 @@ import {
 } from '../auth';
 import { db, utcNowIso } from '../db';
 import { buildStudentFeeSummary, isConsolidatedGroupingInvoice } from '../services/studentFinance';
+import { applyVerifiedPaymentToLedger } from '../services/paymentSettlement';
 import {
   createPaystackReference,
   getPaystackConfig,
@@ -118,43 +119,23 @@ async function settleVerifiedPayment(
     const feeItem = payment.feeItemId
       ? summary.items.find((item) => item.id === payment.feeItemId)
       : null;
-    if (!invoice && !feeItem) {
-      return { ok: false, message: 'The fee item could not be reconciled against the current student ledger.' };
-    }
-    const outstanding = feeItem
-      ? Number(feeItem.balanceRemaining || 0)
-      : invoice
-        ? getInvoiceOutstanding(state, invoice)
-        : 0;
-    const paymentAmount = Math.round(Number(payment.amount) * 100) / 100;
-    if (paymentAmount <= 0 || paymentAmount > outstanding + 0.001) {
-      return { ok: false, message: 'The fee balance changed after checkout was initialized. Manual reconciliation is required.' };
-    }
-
-    payment.status = 'VERIFIED';
-    payment.providerReference = String(transaction.reference);
-    payment.providerTransactionId = transaction.id === undefined ? null : String(transaction.id);
-    payment.channel = 'Paystack';
-    payment.currency = 'NGN';
-    payment.gatewayResponse = String(transaction.gateway_response || 'Successful');
-    payment.receiptNumber = transaction.receipt_number || null;
-    payment.paidAt = transaction.paid_at || utcNowIso();
-    payment.verifiedAt = utcNowIso();
-    payment.verifiedBy = 'Paystack server-to-server verification';
-
-    if (invoice && !isConsolidatedGroupingInvoice(invoice)) {
-      const invoiceOutstanding = getInvoiceOutstanding(state, invoice);
-      if (paymentAmount > invoiceOutstanding + 0.001) {
-        return { ok: false, message: 'The linked invoice balance does not match the fee item. Manual reconciliation is required.' };
-      }
-      const paidBefore = Number(invoice.amountPaid) || 0;
-      invoice.amountPaid = Math.min(Number(invoice.amount), Math.round((Math.max(paidBefore, Number(invoice.amount) - invoiceOutstanding) + paymentAmount) * 100) / 100);
-      invoice.status = invoice.amountPaid + 0.001 >= Number(invoice.amount) ? 'PAID' : 'PARTIAL';
-      invoice.lastPaymentAt = payment.paidAt;
-      invoice.lastPaymentReference = reference;
+    const settlement = applyVerifiedPaymentToLedger({
+      state,
+      payment,
+      student,
+      feeItem,
+      invoice,
+      transaction,
+      verifiedAt: utcNowIso(),
+      verifiedBy: 'Paystack server-to-server verification',
+      consolidatedInvoice: Boolean(invoice && isConsolidatedGroupingInvoice(invoice)),
+    });
+    if (!settlement.ok) {
+      return { ok: false, message: settlement.message };
     }
 
-    db.saveState();
+    // logAudit persists the complete state once; do not mark the payment before
+    // invoice/obligation consistency checks have completed.
     db.logAudit({
       action: 'PAYSTACK_PAYMENT_VERIFIED',
       resource: 'FINANCE',
@@ -162,10 +143,10 @@ async function settleVerifiedPayment(
       userEmail: studentUser.email,
       details: {
         reference,
-        invoiceId: invoice?.id || null,
-        feeItemId: payment.feeItemId || null,
+        invoiceId: settlement.invoiceId,
+        feeItemId: settlement.feeItemId,
         studentId: student.id,
-        amount: paymentAmount,
+        amount: settlement.amount,
         currency: 'NGN',
         providerTransactionId: payment.providerTransactionId,
       },
