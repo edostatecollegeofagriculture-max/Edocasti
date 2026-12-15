@@ -121,8 +121,11 @@ export function applyVerifiedPaymentToLedger(
 
   const acceptanceItem = feeItem?.sourceType === 'ACCEPTANCE' ||
     Boolean(invoice && /acceptance/i.test(String(invoice.title || '')));
+  const acceptancePaidBefore = Math.max(money(feeItem?.amountPaid), money(invoice?.amountPaid));
+  const acceptanceWaivedBefore = money(feeItem?.amountWaived);
+  const acceptanceDue = money(feeItem?.amountDue ?? invoice?.amount);
   const acceptanceWillBePaid = acceptanceItem &&
-    amount + money(feeItem?.amountPaid) + money(feeItem?.amountWaived) + 0.001 >= money(feeItem?.amountDue ?? invoice?.amount);
+    acceptancePaidBefore + acceptanceWaivedBefore + amount + 0.001 >= acceptanceDue;
 
   // Mutations begin only after all checks above have passed.
   if (obligation) {
