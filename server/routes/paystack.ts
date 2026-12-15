@@ -22,6 +22,18 @@ const paystackRouter = Router();
 const settlementLocks = new Set<string>();
 const initializationLocks = new Set<string>();
 
+function cloneApplicationState(state: Record<string, any>): Record<string, any> {
+  return JSON.parse(JSON.stringify(state));
+}
+
+function restoreApplicationState(
+  state: Record<string, any>,
+  snapshot: Record<string, any>
+): void {
+  for (const key of Object.keys(state)) delete state[key];
+  Object.assign(state, snapshot);
+}
+
 function unavailable(res: Response, message = 'Paystack test payments are not enabled for this environment.') {
   return res.status(503).json({
     success: false,
@@ -84,8 +96,12 @@ async function settleVerifiedPayment(
   }
 
   settlementLocks.add(reference);
+  let stateRef: Record<string, any> | null = null;
+  let stateBefore: Record<string, any> | null = null;
   try {
     const state = db.getState();
+    stateRef = state;
+    stateBefore = cloneApplicationState(state);
     const payment = (state.payments || []).find((item: any) =>
       item.reference === reference && item.provider === 'Paystack'
     );
@@ -139,6 +155,8 @@ async function settleVerifiedPayment(
       channel: 'Paystack',
     });
     if (!settlement.ok) {
+      restoreApplicationState(state, stateBefore);
+      stateBefore = null;
       return { ok: false, message: settlement.message };
     }
 
@@ -160,7 +178,11 @@ async function settleVerifiedPayment(
       },
     });
     await db.flushPendingWrites();
+    stateBefore = null;
     return { ok: true, message: 'Paystack payment verified and recorded.' };
+  } catch (error) {
+    if (stateRef && stateBefore) restoreApplicationState(stateRef, stateBefore);
+    throw error;
   } finally {
     settlementLocks.delete(reference);
   }
@@ -357,6 +379,8 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
 });
 
 paystackRouter.post('/simulate/complete/:reference', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  let stateRef: Record<string, any> | null = null;
+  let stateBefore: Record<string, any> | null = null;
   try {
     if (!isSimulationPaymentEnabled() || !isPaymentProviderAdapterSupported(process.env, db.getDatabaseAdapter())) {
       return unavailable(res, 'The local payment simulation provider is disabled or the current database adapter is not supported.');
@@ -367,6 +391,8 @@ paystackRouter.post('/simulate/complete/:reference', authenticateToken, async (r
 
     const reference = String(req.params.reference || '').trim();
     const state = db.getState();
+    stateRef = state;
+    stateBefore = cloneApplicationState(state);
     const student = getStudentForUser(state, req.user.id);
     const payment = (state.payments || []).find((item: any) =>
       item.reference === reference &&
@@ -417,6 +443,8 @@ paystackRouter.post('/simulate/complete/:reference', authenticateToken, async (r
       channel: 'SIMULATION',
     });
     if (!settlement.ok) {
+      restoreApplicationState(state, stateBefore);
+      stateBefore = null;
       return res.status(409).json({ success: false, code: 'PAYMENT_RECONCILIATION_REQUIRED', message: settlement.message, paymentRecorded: false });
     }
 
@@ -436,6 +464,7 @@ paystackRouter.post('/simulate/complete/:reference', authenticateToken, async (r
       },
     });
     await db.flushPendingWrites();
+    stateBefore = null;
     return res.json({
       success: true,
       status: 'SIMULATED',
@@ -445,6 +474,7 @@ paystackRouter.post('/simulate/complete/:reference', authenticateToken, async (r
       message: 'SIMULATED PAYMENT ONLY: the local EDOCASTI ledger was updated; no external funds were received.',
     });
   } catch (error) {
+    if (stateRef && stateBefore) restoreApplicationState(stateRef, stateBefore);
     console.error('[EDOCASTI] Simulated payment completion failed:', error instanceof Error ? error.message : 'Unknown error');
     return res.status(503).json({
       success: false,
