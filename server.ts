@@ -203,9 +203,46 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, HOST, () => {
+  const server = app.listen(PORT, HOST, () => {
     console.log(`[EDOCASTI] Server listening on http://${HOST}:${PORT} (${IS_PRODUCTION ? 'production' : 'development'})`);
   });
+
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[EDOCASTI] ${signal} received; stopping new requests and flushing durable writes.`);
+
+    server.close(async (serverError) => {
+      let shutdownFailed = Boolean(serverError);
+      if (serverError) {
+        console.error('[EDOCASTI] HTTP server shutdown error:', serverError.message);
+      }
+      try {
+        await db.flushPendingWrites();
+      } catch (error) {
+        shutdownFailed = true;
+        console.error(
+          '[EDOCASTI] Pending writes could not be confirmed during shutdown:',
+          error instanceof Error ? error.message : 'Unknown persistence error'
+        );
+      }
+      try {
+        await db.closePersistentStore();
+      } catch (error) {
+        shutdownFailed = true;
+        console.error(
+          '[EDOCASTI] Persistent store close failed:',
+          error instanceof Error ? error.message : 'Unknown close error'
+        );
+      }
+      process.exitCode = shutdownFailed ? 1 : 0;
+      console.log('[EDOCASTI] Graceful shutdown completed.');
+    });
+  };
+
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer().catch((err) => {
