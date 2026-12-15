@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { getPgClient } from '../neon';
 import { db } from '../db';
-import { listMysqlFeeCatalogItems, createMysqlFeeCatalogItem, updateMysqlFeeCatalogItem, designateMysqlFeeCatalogItem, resolveMysqlDesignatedDocumentFee, deleteMysqlFeeCatalogItem, listMysqlProgramFeeSchedules, getMysqlProgramFeeSchedule, createMysqlProgramFeeSchedule, addMysqlFeeScheduleItem, updateMysqlFeeScheduleItem, removeMysqlFeeScheduleItem, cloneMysqlProgramFeeSchedule, publishMysqlProgramFeeSchedule, unpublishMysqlProgramFeeSchedule, setMysqlFeeScheduleActive, getMysqlStudentFees, getMysqlStudentPaymentHistory, recordMysqlFeePayment, generateMysqlStudentFeeObligations, activateMysqlAdmissionFeeObligations, listMysqlRetryableAdmissionFeeActivations, createMysqlPaystackAttempt, getMysqlPaystackAttempt, settleMysqlPaystackAttempt, updateMysqlPaystackAttemptCheckout, closeMysqlPaystackAttempt } from './mysqlFeeRepository';
+import { listMysqlFeeCatalogItems, createMysqlFeeCatalogItem, updateMysqlFeeCatalogItem, designateMysqlFeeCatalogItem, resolveMysqlDesignatedDocumentFee, deleteMysqlFeeCatalogItem, listMysqlProgramFeeSchedules, getMysqlProgramFeeSchedule, createMysqlProgramFeeSchedule, addMysqlFeeScheduleItem, updateMysqlFeeScheduleItem, removeMysqlFeeScheduleItem, cloneMysqlProgramFeeSchedule, publishMysqlProgramFeeSchedule, unpublishMysqlProgramFeeSchedule, setMysqlFeeScheduleActive, getMysqlStudentFees, getMysqlStudentPaymentHistory, recordMysqlFeePayment, generateMysqlStudentFeeObligations, activateMysqlAdmissionFeeObligations, listMysqlRetryableAdmissionFeeActivations, createMysqlPaystackAttempt, getMysqlPaystackAttempt, settleMysqlPaystackAttempt, updateMysqlPaystackAttemptCheckout, closeMysqlPaystackAttempt, createMysqlDocumentFeeObligation, getMysqlDocumentRequests, getMysqlDocumentRequestByDocumentId, markMysqlDocumentRequestIssued } from './mysqlFeeRepository';
 
 function reqText(value: unknown, field: string, maxLen = 150): string {
   if (typeof value !== 'string') {
@@ -2027,4 +2027,22 @@ export async function updateRelationalPaystackCheckout(reference:string,url:stri
 export async function closeRelationalPaystackAttempt(reference:string,status:'FAILED'|'ABANDONED') {
  if (db.getDatabaseAdapter() !== 'mysql') throw new Error('Relational Paystack attempts require the MySQL adapter.');
  return closeMysqlPaystackAttempt(reference,status);
+}
+
+
+export async function createRelationalDocumentFeeObligation(params:Parameters<typeof createMysqlDocumentFeeObligation>[0]){
+ if(db.getDatabaseAdapter()!=='mysql')throw new Error('Relational document fee requests require the MySQL adapter.');
+ return createMysqlDocumentFeeObligation(params);
+}
+export async function getRelationalDocumentRequests(studentId:string,documentType?:'TRANSCRIPT'|'FINAL_CERTIFICATE'){
+ if(db.getDatabaseAdapter()!=='mysql')throw new Error('Relational document requests require the MySQL adapter.');
+ return getMysqlDocumentRequests(studentId,documentType);
+}
+export async function getRelationalDocumentRequestByDocumentId(documentId:string){
+ if(db.getDatabaseAdapter()!=='mysql')throw new Error('Relational document requests require the MySQL adapter.');
+ return getMysqlDocumentRequestByDocumentId(documentId);
+}
+export async function markRelationalDocumentRequestIssued(documentId:string,actor:string,ipAddress:string|null){
+ if(db.getDatabaseAdapter()!=='mysql')throw new Error('Relational document requests require the MySQL adapter.');
+ return markMysqlDocumentRequestIssued(documentId,actor,ipAddress);
 }
