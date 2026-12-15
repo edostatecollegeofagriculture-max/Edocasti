@@ -120,3 +120,28 @@ export async function generateMysqlStudentFeeObligations(studentId:string,progra
   return{studentId,scheduleId:schedule.id,session,source,generatedCount,skippedCount,totalAmount:total,obligationIds};
  });
 }
+
+
+export async function activateMysqlAdmissionFeeObligations(p:{applicationId:string;studentId:string;programmeId:string;session:string;level:string;activatedBy:string;ipAddress:string|null}){
+ const lockConn=await getConnection(),lockName='edocasti-admission-'+crypto.createHash('sha256').update(p.applicationId).digest('hex').slice(0,40);let locked=false;
+ try{
+  const [lockRows]=await lockConn.execute('SELECT GET_LOCK(?,15) AS acquired',[lockName]);if(Number((lockRows as Row[])[0]?.acquired)!==1)throw new Error('Admission fee activation is already being processed. Retry shortly.');locked=true;
+  const already=await tx(async conn=>{
+   await conn.execute("INSERT INTO admission_fee_activation_ledger (application_id,student_id,programme_id,academic_session,level,status,activated_by) VALUES (?,?,?,?,?,'PENDING',?) ON DUPLICATE KEY UPDATE application_id=application_id",[p.applicationId,p.studentId,p.programmeId,p.session,p.level,p.activatedBy]);
+   const [rows]=await conn.execute('SELECT application_id,student_id,programme_id,academic_session,level,status FROM admission_fee_activation_ledger WHERE application_id=? FOR UPDATE',[p.applicationId]);const row=(rows as Row[])[0];if(!row)throw new Error('Admission activation ledger record could not be loaded.');
+   if(row.student_id!==p.studentId||row.programme_id!==p.programmeId||row.academic_session!==p.session||row.level!==p.level)throw new Error('Admission activation details do not match the existing ledger record.');
+   if(row.status==='COMPLETED')return true;
+   await conn.execute("UPDATE admission_fee_activation_ledger SET status='PENDING',attempts=attempts+1,last_error=NULL,completed_at=NULL,updated_at=CURRENT_TIMESTAMP(3) WHERE application_id=?",[p.applicationId]);
+   await audit(conn,p.activatedBy,'ADMISSION_FEE_ACTIVATION_STARTED',p.applicationId,{studentId:p.studentId,programmeId:p.programmeId,session:p.session,level:p.level},p.ipAddress,'ADMISSION_FEE_ACTIVATION');return false;
+  });
+  if(already)return{applicationId:p.applicationId,studentId:p.studentId,status:'COMPLETED',alreadyCompleted:true,obligations:null};
+  let obligations:any;
+  try{obligations=await generateMysqlStudentFeeObligations(p.studentId,p.programmeId,p.session,p.level,'ADMISSION',p.activatedBy,p.ipAddress);}
+  catch(error){await tx(async conn=>{await conn.execute("UPDATE admission_fee_activation_ledger SET status='FAILED',last_error='FEE_OBLIGATION_GENERATION_FAILED',completed_at=NULL,updated_at=CURRENT_TIMESTAMP(3) WHERE application_id=?",[p.applicationId]);await audit(conn,p.activatedBy,'ADMISSION_FEE_ACTIVATION_FAILED',p.applicationId,{studentId:p.studentId,errorCode:'FEE_OBLIGATION_GENERATION_FAILED'},p.ipAddress,'ADMISSION_FEE_ACTIVATION');});throw new Error('Fee obligation generation failed. The admission activation is recorded for retry.');}
+  await tx(async conn=>{const [result]=await conn.execute("UPDATE admission_fee_activation_ledger SET status='COMPLETED',last_error=NULL,completed_at=CURRENT_TIMESTAMP(3),updated_at=CURRENT_TIMESTAMP(3) WHERE application_id=? AND status='PENDING'",[p.applicationId]);if(Number((result as any).affectedRows)!==1)throw new Error('Admission activation could not be marked as completed.');await audit(conn,p.activatedBy,'ADMISSION_FEE_ACTIVATION_COMPLETED',p.applicationId,{studentId:p.studentId,programmeId:p.programmeId,session:p.session,level:p.level,generatedCount:obligations.generatedCount,skippedCount:obligations.skippedCount,totalAmount:obligations.totalAmount},p.ipAddress,'ADMISSION_FEE_ACTIVATION');});
+  return{applicationId:p.applicationId,studentId:p.studentId,status:'COMPLETED',alreadyCompleted:false,obligations};
+ }finally{if(locked)await lockConn.execute('SELECT RELEASE_LOCK(?)',[lockName]).catch(()=>{});lockConn.release();}
+}
+export async function listMysqlRetryableAdmissionFeeActivations(limit=50){
+ const safe=Math.min(Math.max(Number.isFinite(limit)?Math.trunc(limit):50,1),200),conn=await getConnection();try{const [rows]=await conn.execute("SELECT application_id AS applicationId,student_id AS studentId,programme_id AS programmeId,academic_session AS academicSession,level,status,attempts,last_error AS lastError,activated_at AS activatedAt FROM admission_fee_activation_ledger WHERE status IN ('PENDING','FAILED') ORDER BY created_at ASC LIMIT ?",[safe]);return(rows as Row[]).map(r=>({...r,attempts:Number(r.attempts),activatedAt:r.activated_at instanceof Date?r.activated_at.toISOString():String(r.activatedAt??'')}));}finally{conn.release();}
+}
