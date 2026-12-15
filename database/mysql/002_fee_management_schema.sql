@@ -139,7 +139,7 @@ CREATE TABLE student_payment_allocations (
   CONSTRAINT fk_payment_allocation_payment FOREIGN KEY (payment_id) REFERENCES student_payments(id) ON DELETE RESTRICT,
   CONSTRAINT fk_payment_allocation_catalog FOREIGN KEY (fee_catalog_item_id) REFERENCES fee_catalog(id) ON DELETE RESTRICT,
   CONSTRAINT fk_payment_allocation_obligation_fee FOREIGN KEY (obligation_id, fee_catalog_item_id) REFERENCES student_fee_obligations(id, fee_catalog_item_id) ON DELETE RESTRICT,
-  CONSTRAINT chk_payment_allocation_category CHECK (fee_category_snapshot IN ('COMPULSORY', 'OPTIONAL')),
+  CONSTRAINT chk_payment_allocations_fee_category CHECK (fee_category_snapshot IN ('COMPULSORY', 'OPTIONAL')),
   CONSTRAINT chk_payment_allocation_amount CHECK (amount_allocated > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
