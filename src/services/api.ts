@@ -1465,7 +1465,7 @@ class ApiService {
     });
   }
 
-  initializePaystackPayment(target: { invoiceId?: string; feeItemId?: string }) {
+  initializePaystackPayment(target: { invoiceId?: string; feeItemId?: string; obligationId?: string }) {
     const idempotencyKey = globalThis.crypto?.randomUUID?.() ||
       `edocasti-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     return this.request<{
