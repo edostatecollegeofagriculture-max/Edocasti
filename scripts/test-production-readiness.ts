@@ -82,6 +82,34 @@ assert.throws(
   /DATABASE_URL is required/
 );
 
+const paystackLive = {
+  ...valid,
+  PAYSTACK_ENABLED: 'true',
+  PAYSTACK_MODE: 'live',
+  PAYSTACK_SECRET_KEY: 'sk_live_edocasti123456',
+  PAYSTACK_WEBHOOK_SECRET: 'whsec_edocasti_webhook_secret',
+  PAYSTACK_CALLBACK_URL: 'https://portal.example.edu/student/payments/paystack/callback',
+  PAYSTACK_LIVE_PAYMENTS_APPROVED: 'true',
+} as NodeJS.ProcessEnv;
+assert.ok(validateProductionEnvironment(paystackLive));
+assert.throws(
+  () => validateProductionEnvironment({ ...paystackLive, PAYSTACK_LIVE_PAYMENTS_APPROVED: 'false' }),
+  /PAYSTACK_LIVE_PAYMENTS_APPROVED/
+);
+assert.throws(
+  () => validateProductionEnvironment({ ...paystackLive, PAYSTACK_SECRET_KEY: 'sk_test_edocasti123456' }),
+  /live secret key/
+);
+assert.throws(
+  () => validateProductionEnvironment({ ...paystackLive, PAYSTACK_WEBHOOK_SECRET: '' }),
+  /PAYSTACK_WEBHOOK_SECRET/
+);
+assert.throws(
+  () => validateProductionEnvironment({ ...paystackLive, PAYSTACK_CALLBACK_URL: 'http://portal.example.edu/callback' }),
+  /must use HTTPS/
+);
+
+
 
 // Importing the database module with invalid production persistence settings
 // must fail before it creates the configured local JSON data directory.
