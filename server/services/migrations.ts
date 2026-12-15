@@ -394,9 +394,9 @@ async function backfillExistingSchema(
  */
 function stripOuterTransactionWrapper(sql: string): string {
   const leading = sql.match(
-    /^((?:(?:\\s+)|(?:--[^\\r\\n]*(?:\\r?\\n|$))|(?:\\/[\\*][\\s\\S]*?\\*\\/))*)BEGIN\\s*;/i
+    /^((?:(?:\s+)|(?:--[^\r\n]*(?:\r?\n|$))|(?:\/\*[\s\S]*?\*\/))*)BEGIN\s*;/i
   );
-  const trailing = /COMMIT\\s*;\\s*(?:(?:\\s+)|(?:--[^\\r\\n]*(?:\\r?\\n|$))|(?:\\/[\\*][\\s\\S]*?\\*\\/))*$/i.exec(sql);
+  const trailing = /COMMIT\s*;\s*(?:(?:\s+)|(?:--[^\r\n]*(?:\r?\n|$))|(?:\/\*[\s\S]*?\*\/))*$/i.exec(sql);
 
   if (!leading && !trailing) return sql;
   if (!leading || !trailing || trailing.index < leading[0].length) {
