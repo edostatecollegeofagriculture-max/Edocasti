@@ -212,3 +212,28 @@ export async function settleMysqlPaystackAttempt(p:{reference:string;studentId:s
   return {alreadyProcessed:false,payment:paymentResponse(payment,[{obligation_id:obligation.id,fee_catalog_item_id:obligation.fee_catalog_item_id,fee_name_snapshot:obligation.fee_name_snapshot,fee_category_snapshot:obligation.fee_category_snapshot,amount_allocated:amount}])};
  });
 }
+
+
+export async function updateMysqlPaystackAttemptCheckout(reference:string,authorizationUrl:string,accessCode:string|null){
+ if(!authorizationUrl||!/^https:\/\//i.test(authorizationUrl))throw new Error('A valid HTTPS Paystack authorization URL is required.');
+ return tx(async c=>{
+  const [rows]=await c.execute("SELECT id,status,authorization_url FROM payment_provider_attempts WHERE provider='PAYSTACK' AND provider_reference=? FOR UPDATE",[reference]);
+  const row=(rows as Row[])[0];if(!row)throw new Error('Paystack attempt was not found.');
+  if(row.status!=='PENDING')throw new Error('Only pending Paystack attempts can receive checkout details.');
+  if(row.authorization_url&&row.authorization_url!==authorizationUrl)throw new Error('Paystack checkout details cannot be replaced.');
+  await c.execute('UPDATE payment_provider_attempts SET authorization_url=?,access_code=? WHERE id=?',[authorizationUrl,accessCode,row.id]);
+  return true;
+ });
+}
+
+export async function closeMysqlPaystackAttempt(reference:string,status:'FAILED'|'ABANDONED'){
+ return tx(async c=>{
+  const [rows]=await c.execute("SELECT id,status FROM payment_provider_attempts WHERE provider='PAYSTACK' AND provider_reference=? FOR UPDATE",[reference]);
+  const row=(rows as Row[])[0];if(!row)return false;
+  if(row.status==='VERIFIED')return false;
+  if(row.status!=='PENDING')return true;
+  await c.execute('UPDATE payment_provider_attempts SET status=? WHERE id=?',[status,row.id]);
+  await audit(c,'system:paystack','PAYSTACK_ATTEMPT_'+status,row.id,{reference},null,'PAYMENT_PROVIDER_ATTEMPT');
+  return true;
+ });
+}
