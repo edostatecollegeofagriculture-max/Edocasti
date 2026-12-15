@@ -211,24 +211,24 @@ documentsV2Router.get(
   }
 );
 
-documentsV2Router.get('/my-documents', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+documentsV2Router.get('/my-documents', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   const state = db.getState();
   const user = req.user!;
   const student = (state.students || []).find((s: any) => s.userId === user.id);
   if (!student) {
     return res.status(404).json({ success: false, message: 'Student profile not found.' });
   }
-  if (db.getDatabaseAdapter() === 'mysql') {
-    return res.status(503).json({
-      success: false,
-      code: 'RELATIONAL_DOCUMENT_PAYMENT_GATE_REQUIRED',
-      message: 'Issued-document access is temporarily restricted on MySQL until document-fee payment records are reconciled with the relational ledger.',
-    });
-  }
-
-  const rec = reconcileStudentInvoicesAndPayments(state, student);
-  if (rec.changed) {
-    db.saveState();
+  const isMysql = db.getDatabaseAdapter() === 'mysql';
+  let mysqlRequests: any[] = [];
+  let mysqlObligations: any[] = [];
+  if (isMysql) {
+    [mysqlRequests, mysqlObligations] = await Promise.all([
+      getRelationalDocumentRequests(String(student.id)),
+      getStudentFeesPg(String(student.id)) as Promise<any[]>,
+    ]);
+  } else {
+    const rec = reconcileStudentInvoicesAndPayments(state, student);
+    if (rec.changed) db.saveState();
   }
 
   const usr = (state.users || []).find((u: any) => u.id === student.userId);
@@ -263,15 +263,22 @@ documentsV2Router.get('/my-documents', authenticateToken, (req: AuthenticatedReq
     });
   }
 
-  const acceptancePaid = hasStudentPaidAcceptanceFee(state, student);
-  const acceptanceFeeAmount =
-    student.acceptanceFeeAmount || resolveAcceptanceFeeAmount(state, student);
+  const relationalAcceptance = isMysql ? mysqlObligations.find((item: any) => String(item.fee_code || '') === 'ACCEPTANCE_FEE') : null;
+  const acceptancePaid = isMysql
+    ? Boolean(relationalAcceptance && Number(relationalAcceptance.balance) <= 0)
+    : hasStudentPaidAcceptanceFee(state, student);
+  const acceptanceFeeAmount = isMysql
+    ? Number(relationalAcceptance?.amount_due || 0)
+    : student.acceptanceFeeAmount || resolveAcceptanceFeeAmount(state, student);
 
   const issuedDocs: any[] = [];
   for (const doc of state.issuedDocuments || []) {
     if (doc.studentId !== student.id) continue;
     const inv = (state.invoices || []).find((i: any) => i.id === doc.invoiceId);
-    const paymentStatus = inv ? inv.status || 'UNPAID' : 'UNPAID';
+    const relationalRequest = isMysql ? mysqlRequests.find((item: any) => String(item.document_id) === String(doc.id)) : null;
+    const paymentStatus = isMysql
+      ? relationalRequest && Number(relationalRequest.balance) <= 0 ? 'PAID' : 'UNPAID'
+      : inv ? inv.status || 'UNPAID' : 'UNPAID';
     const requiresAcceptance = doc.type === 'FINAL_CERTIFICATE';
     const isUnlocked = paymentStatus === 'PAID' && (!requiresAcceptance || acceptancePaid);
 
