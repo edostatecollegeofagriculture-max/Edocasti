@@ -45,7 +45,7 @@ This integration covers individual MySQL fee obligations represented in `student
 - The Bursary must create a compulsory, one-time catalog item with fee code `ACCEPTANCE_FEE` and include it in every applicable published admission schedule. Admission obligation generation rejects schedules that omit it.
 - Student profile and ID-card eligibility now use relational acceptance-fee and compulsory-obligation balances.
 - Transcript/final-certificate document fee obligations are not yet integrated. MySQL document eligibility, issued-document access, and document generation therefore fail closed rather than trusting legacy invoice status.
-- Fee-management administration remains subject to the existing `FEE_MANAGEMENT_ENABLED` production control.
+- Fee-management administration remains subject to the existing production readiness control, which currently requires `FEE_MANAGEMENT_ENABLED=false`; catalog and schedule setup must therefore be explicitly approved and completed through the controlled deployment process before enabling payments.
 - No production database migration, live Paystack transaction, or deployment is performed by these code changes.
 
 Do not remove the production approval gate until those remaining workflows are integrated and verified.
