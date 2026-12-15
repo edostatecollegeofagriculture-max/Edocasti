@@ -6,6 +6,7 @@ import {
 import { db, utcNowIso } from '../db';
 import { buildStudentFeeSummary, isConsolidatedGroupingInvoice } from '../services/studentFinance';
 import { applyVerifiedPaymentToLedger } from '../services/paymentSettlement';
+import { isSimulationPaymentEnabled } from '../services/paymentProviderMode';
 import {
   createPaystackReference,
   getPaystackConfig,
@@ -46,7 +47,7 @@ function publicPaymentReceipt(payment: Record<string, any>) {
     title: payment.title || 'Student Fee Payment',
     amount: payment.amount,
     currency: payment.currency || 'NGN',
-    channel: 'Paystack',
+    channel: String(payment.channel || payment.provider || 'Gateway'),
     providerReference: payment.providerReference || payment.reference,
     providerTransactionId: payment.providerTransactionId || null,
     receiptNumber: payment.receiptNumber || null,
@@ -129,6 +130,8 @@ async function settleVerifiedPayment(
       verifiedAt: utcNowIso(),
       verifiedBy: 'Paystack server-to-server verification',
       consolidatedInvoice: Boolean(invoice && isConsolidatedGroupingInvoice(invoice)),
+      provider: 'Paystack',
+      channel: 'Paystack',
     });
     if (!settlement.ok) {
       return { ok: false, message: settlement.message };
@@ -160,10 +163,16 @@ async function settleVerifiedPayment(
 
 paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const config = getPaystackConfig();
-    if (!config.enabled) return unavailable(res);
+    const simulationEnabled = isSimulationPaymentEnabled();
+    const config = simulationEnabled ? null : getPaystackConfig();
+    if (!simulationEnabled && !config?.enabled) return unavailable(res);
     if (req.user?.role !== 'STUDENT') {
-      return res.status(403).json({ success: false, message: 'Only the student account holder may initiate payment for their invoice.' });
+      return res.status(403).json({ success: false, message: 'Only the student account holder may initiate payment for their fee.' });
+    }
+
+    const idempotencyKey = String(req.headers['idempotency-key'] || '').trim();
+    if (idempotencyKey && !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
+      return res.status(400).json({ success: false, message: 'Idempotency-Key must contain 8 to 128 safe characters.' });
     }
 
     const invoiceId = String(req.body?.invoiceId || '').trim();
@@ -207,34 +216,71 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
       return res.status(409).json({ success: false, message: 'This fee item has no outstanding balance.' });
     }
 
+    const amountKobo = toPaystackKobo(outstanding);
+    const provider = simulationEnabled ? 'EDOCASTI_SIMULATION' : 'Paystack';
+    if (idempotencyKey) {
+      const idempotentAttempt = (state.payments || []).find((payment: any) =>
+        payment.provider === provider &&
+        payment.studentId === student.id &&
+        payment.idempotencyKey === idempotencyKey
+      );
+      if (idempotentAttempt) {
+        const sameTarget =
+          idempotentAttempt.invoiceId === (resolvedInvoice?.id || null) &&
+          idempotentAttempt.feeItemId === (resolvedFeeItemId || null);
+        if (!sameTarget) {
+          return res.status(409).json({ success: false, message: 'This Idempotency-Key was already used for a different fee item.' });
+        }
+        if (idempotentAttempt.status === 'PENDING') {
+          return res.json({
+            success: true,
+            simulation: simulationEnabled,
+            authorizationUrl: idempotentAttempt.authorizationUrl || undefined,
+            reference: idempotentAttempt.reference,
+            amount: idempotentAttempt.amount,
+            currency: 'NGN',
+            mode: simulationEnabled ? 'simulation' : config!.mode,
+            reusedPendingAttempt: true,
+          });
+        }
+        return res.status(409).json({ success: false, message: 'This idempotent payment request has already been settled or closed.' });
+      }
+    }
+
     const recentPending = (state.payments || []).find((payment: any) =>
-      payment.provider === 'Paystack' &&
+      payment.provider === provider &&
       (payment.invoiceId === resolvedInvoice?.id || payment.feeItemId === resolvedFeeItemId) &&
       payment.studentId === student.id &&
-      payment.status === 'PENDING' &&
-      payment.authorizationUrl
+      payment.status === 'PENDING'
     );
     if (recentPending) {
+      if (Number(recentPending.amountKobo) !== amountKobo) {
+        return res.status(409).json({ success: false, message: 'A pending checkout exists for a different balance. Verify or reconcile the existing attempt before starting another.' });
+      }
       return res.json({
         success: true,
-        authorizationUrl: recentPending.authorizationUrl,
+        simulation: simulationEnabled,
+        authorizationUrl: recentPending.authorizationUrl || undefined,
         reference: recentPending.reference,
         amount: recentPending.amount,
         currency: 'NGN',
-        mode: config.mode,
+        mode: simulationEnabled ? 'simulation' : config!.mode,
         reusedPendingAttempt: true,
       });
     }
 
-    const amountKobo = toPaystackKobo(outstanding);
-    const reference = createPaystackReference();
-    const checkout = await initializePaystackTransaction({
-      email: String(user.email),
-      amountKobo,
-      reference,
-      invoiceId: resolvedInvoice?.id ? String(resolvedInvoice.id) : undefined,
-      studentId: String(student.id),
-    }, config);
+    const reference = simulationEnabled
+      ? createPaystackReference().replace('EDOCASTI-PSK-', 'EDOCASTI-SIM-')
+      : createPaystackReference();
+    const checkout = simulationEnabled
+      ? null
+      : await initializePaystackTransaction({
+          email: String(user.email),
+          amountKobo,
+          reference,
+          invoiceId: resolvedInvoice?.id ? String(resolvedInvoice.id) : undefined,
+          studentId: String(student.id),
+        }, config!);
 
     const payment = {
       id: createPaystackReference(),
@@ -247,39 +293,144 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
       amountKobo,
       currency: 'NGN',
       email: String(user.email),
-      channel: 'Paystack',
-      provider: 'Paystack',
+      channel: simulationEnabled ? 'SIMULATION' : 'Paystack',
+      provider,
       status: 'PENDING',
-      authorizationUrl: checkout.authorizationUrl,
-      accessCode: checkout.accessCode,
+      authorizationUrl: checkout?.authorizationUrl || null,
+      accessCode: checkout?.accessCode || null,
+      idempotencyKey: idempotencyKey || null,
+      paymentMode: simulationEnabled ? 'simulation' : config!.mode,
       createdAt: utcNowIso(),
     };
     if (!Array.isArray(state.payments)) state.payments = [];
     state.payments.unshift(payment);
     db.saveState();
     db.logAudit({
-      action: 'PAYSTACK_PAYMENT_INITIALIZED',
+      action: simulationEnabled ? 'SIMULATED_PAYMENT_INITIALIZED' : 'PAYSTACK_PAYMENT_INITIALIZED',
       resource: 'FINANCE',
       userId: req.user.id,
       userEmail: req.user.email,
-      details: { reference, invoiceId: resolvedInvoice?.id || null, feeItemId: resolvedFeeItemId || null, studentId: student.id, amount: outstanding, currency: 'NGN' },
+      details: { reference, invoiceId: resolvedInvoice?.id || null, feeItemId: resolvedFeeItemId || null, studentId: student.id, amount: outstanding, currency: 'NGN', simulation: simulationEnabled },
     });
     await db.flushPendingWrites();
 
     return res.status(201).json({
       success: true,
-      authorizationUrl: checkout.authorizationUrl,
+      simulation: simulationEnabled,
+      authorizationUrl: checkout?.authorizationUrl || undefined,
       reference,
       amount: outstanding,
       currency: 'NGN',
-      mode: config.mode,
+      mode: simulationEnabled ? 'simulation' : config!.mode,
+      message: simulationEnabled
+        ? 'A local simulated payment attempt was created. Completion is handled by the EDOCASTI backend and is not a Paystack transaction.'
+        : undefined,
     });
   } catch (error) {
-    console.error('[EDOCASTI] Paystack initialization failed:', error instanceof Error ? error.message : 'Unknown error');
+    console.error('[EDOCASTI] Payment initialization failed:', error instanceof Error ? error.message : 'Unknown error');
     return res.status(503).json({
       success: false,
-      code: 'PAYSTACK_INITIALIZATION_FAILED',
-      message: 'Paystack checkout could not be initialized. No payment has been recorded as successful.',
+      code: 'PAYMENT_INITIALIZATION_FAILED',
+      message: 'Payment checkout could not be initialized. No payment has been recorded as successful.',
+      paymentRecorded: false,
+    });
+  }
+});
+
+paystackRouter.post('/simulate/complete/:reference', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!isSimulationPaymentEnabled()) {
+      return unavailable(res, 'The local payment simulation provider is disabled for this environment.');
+    }
+    if (req.user?.role !== 'STUDENT') {
+      return res.status(403).json({ success: false, message: 'Only the student account holder may complete a simulated payment.' });
+    }
+
+    const reference = String(req.params.reference || '').trim();
+    const state = db.getState();
+    const student = getStudentForUser(state, req.user.id);
+    const payment = (state.payments || []).find((item: any) =>
+      item.reference === reference &&
+      item.provider === 'EDOCASTI_SIMULATION' &&
+      student &&
+      item.studentId === student.id
+    );
+    if (!payment) return res.status(404).json({ success: false, message: 'Simulated payment attempt not found.' });
+    if (payment.status === 'VERIFIED') {
+      return res.json({ success: true, status: 'SIMULATED', paymentRecorded: true, reference, payment: publicPaymentReceipt(payment) });
+    }
+    if (payment.status !== 'PENDING') {
+      return res.status(409).json({ success: false, message: 'This simulated payment attempt is no longer eligible for completion.', paymentRecorded: false });
+    }
+    if (!student) return res.status(404).json({ success: false, message: 'Student profile not found.' });
+
+    const studentUser = getUserForStudent(state, student);
+    const summary = buildStudentFeeSummary(state, student);
+    const feeItem = payment.feeItemId
+      ? summary.items.find((item) => item.id === payment.feeItemId)
+      : null;
+    const invoice = payment.invoiceId
+      ? (state.invoices || []).find((item: any) => item.id === payment.invoiceId && item.studentId === student.id)
+      : null;
+    const transaction = {
+      id: `SIM-${reference}`,
+      status: 'success',
+      domain: 'test',
+      reference,
+      amount: Number(payment.amountKobo),
+      currency: 'NGN',
+      customer: { email: String(payment.email || studentUser?.email || '') },
+      gateway_response: 'EDOCASTI local simulation approved',
+      paid_at: utcNowIso(),
+      receipt_number: `SIM-RCP-${reference.replace(/[^A-Za-z0-9-]/g, '').slice(-32)}`,
+    };
+    const settlement = applyVerifiedPaymentToLedger({
+      state,
+      payment,
+      student,
+      feeItem,
+      invoice,
+      transaction,
+      verifiedAt: utcNowIso(),
+      verifiedBy: 'EDOCASTI backend simulation provider',
+      consolidatedInvoice: Boolean(invoice && isConsolidatedGroupingInvoice(invoice)),
+      provider: 'EDOCASTI_SIMULATION',
+      channel: 'SIMULATION',
+    });
+    if (!settlement.ok) {
+      return res.status(409).json({ success: false, code: 'PAYMENT_RECONCILIATION_REQUIRED', message: settlement.message, paymentRecorded: false });
+    }
+
+    db.logAudit({
+      action: 'SIMULATED_PAYMENT_VERIFIED',
+      resource: 'FINANCE',
+      userId: student.userId,
+      userEmail: studentUser?.email || req.user.email,
+      details: {
+        reference,
+        invoiceId: settlement.invoiceId,
+        feeItemId: settlement.feeItemId,
+        studentId: student.id,
+        amount: settlement.amount,
+        currency: 'NGN',
+        simulation: true,
+      },
+    });
+    await db.flushPendingWrites();
+    return res.json({
+      success: true,
+      status: 'SIMULATED',
+      paymentRecorded: true,
+      reference,
+      payment: publicPaymentReceipt(payment),
+      message: 'SIMULATED PAYMENT ONLY: the local EDOCASTI ledger was updated; no external funds were received.',
+    });
+  } catch (error) {
+    console.error('[EDOCASTI] Simulated payment completion failed:', error instanceof Error ? error.message : 'Unknown error');
+    return res.status(503).json({
+      success: false,
+      code: 'SIMULATED_PAYMENT_FAILED',
+      message: 'The simulated payment could not be confirmed. The fee ledger has not been confirmed as updated.',
       paymentRecorded: false,
     });
   }
