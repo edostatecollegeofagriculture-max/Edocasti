@@ -120,67 +120,84 @@ export function evaluateFinanceMutationGuard(
 
 export function financeMutationGuard(req: Request, res: Response, next: NextFunction): void {
   const verb = req.method.toUpperCase();
-  const pathname = req.path.replace(/\/+$/, '').toLowerCase();
-  if (!/^\/api\/v1\/finance\//.test(pathname)) {
+  const pathname = req.path.replace(/\\/+$/, '').toLowerCase();
+  const invoiceCollection = pathname === '/api/v1/finance/invoices';
+  const invoiceItem = /^\\/api\\/v1\\/finance\\/invoices\\/([^/]+)$/.test(pathname);
+  const paymentItem = /^\\/api\\/v1\\/finance\\/payments\\/([^/]+)$/.test(pathname);
+  const targetMutation =
+    (verb === 'POST' && invoiceCollection) ||
+    (verb === 'PUT' && invoiceItem) ||
+    (verb === 'DELETE' && (invoiceItem || paymentItem));
+
+  if (!targetMutation) {
     next();
     return;
   }
 
-  // Apply checks that do not need persisted state before loading the database.
-  const quickDecision = evaluateFinanceMutationGuard(
-    verb,
-    pathname,
-    req.body,
-    { invoices: [], payments: [] }
-  );
-  if (quickDecision) {
-    res.status(quickDecision.status).json({
-      success: false,
-      code: quickDecision.code,
-      message: quickDecision.message,
-    });
-    return;
-  }
+  // Authenticate before returning policy details or inspecting payment history.
+  void import('./auth').then(({ authenticateToken }) => {
+    authenticateToken(req as import('./auth').AuthenticatedRequest, res, () => {
+      const quickDecision = evaluateFinanceMutationGuard(
+        verb,
+        pathname,
+        req.body,
+        { invoices: [], payments: [] }
+      );
+      if (quickDecision) {
+        res.status(quickDecision.status).json({
+          success: false,
+          code: quickDecision.code,
+          message: quickDecision.message,
+        });
+        return;
+      }
 
-  const invoiceItem = /^\/api\/v1\/finance\/invoices\/([^/]+)$/.test(pathname);
-  const payload = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
-    ? req.body as Record<string, unknown>
-    : {};
-  const needsState =
-    (verb === 'DELETE' && invoiceItem) ||
-    (verb === 'PUT' && invoiceItem &&
-      ['amount', 'studentId', 'session'].some((field) =>
-        Object.prototype.hasOwnProperty.call(payload, field)
-      ));
+      const payload = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+        ? req.body as Record<string, unknown>
+        : {};
+      const needsState =
+        (verb === 'DELETE' && invoiceItem) ||
+        (verb === 'PUT' && invoiceItem &&
+          ['amount', 'studentId', 'session'].some((field) =>
+            Object.prototype.hasOwnProperty.call(payload, field)
+          ));
 
-  if (!needsState) {
-    next();
-    return;
-  }
+      if (!needsState) {
+        next();
+        return;
+      }
 
-  // Only state-dependent invoice history checks require loading the database.
-  void import('./db').then(({ db }) => {
-    const decision = evaluateFinanceMutationGuard(
-      verb,
-      pathname,
-      req.body,
-      db.getState()
-    );
-    if (decision) {
-      res.status(decision.status).json({
-        success: false,
-        code: decision.code,
-        message: decision.message,
+      void import('./db').then(({ db }) => {
+        const decision = evaluateFinanceMutationGuard(
+          verb,
+          pathname,
+          req.body,
+          db.getState()
+        );
+        if (decision) {
+          res.status(decision.status).json({
+            success: false,
+            code: decision.code,
+            message: decision.message,
+          });
+          return;
+        }
+        next();
+      }).catch((error: unknown) => {
+        console.error('[EDOCASTI] Finance mutation guard failed closed:', error instanceof Error ? error.message : 'Unknown error');
+        res.status(503).json({
+          success: false,
+          code: 'FINANCE_GUARD_UNAVAILABLE',
+          message: 'Finance operation is temporarily unavailable because its integrity checks could not be completed.',
+        });
       });
-      return;
-    }
-    next();
+    });
   }).catch((error: unknown) => {
-    console.error('[EDOCASTI] Finance mutation guard failed closed:', error instanceof Error ? error.message : 'Unknown error');
+    console.error('[EDOCASTI] Finance authorization guard failed closed:', error instanceof Error ? error.message : 'Unknown error');
     res.status(503).json({
       success: false,
       code: 'FINANCE_GUARD_UNAVAILABLE',
-      message: 'Finance operation is temporarily unavailable because its integrity checks could not be completed.',
+      message: 'Finance operation is temporarily unavailable because its authorization checks could not be completed.',
     });
   });
 }
