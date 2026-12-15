@@ -81,7 +81,7 @@ export async function recordMysqlFeePayment(p:{studentId:string;amount:number;me
    const [existingRows]=await conn.execute('SELECT id,receipt_number,student_id,amount,method,recorded_by,recorded_at,notes,session,allocation_category,fee_catalog_item_id FROM student_payments WHERE idempotency_key=? FOR UPDATE',[p.idempotencyKey]);
    const existing=(existingRows as Row[])[0];
    if(existing){const same=existing.student_id===p.studentId&&moneyValue(existing.amount)===p.amount&&existing.method===p.method&&existing.recorded_by===p.recordedBy&&(existing.notes||null)===p.notes&&(existing.session||null)===p.session&&(existing.allocation_category||null)===p.allocationCategory&&(existing.fee_catalog_item_id||null)===p.feeCatalogItemId;if(!same)throw new Error('This idempotency key has already been used for a different payment request.');const [alloc]=await conn.execute('SELECT obligation_id,fee_catalog_item_id,fee_name_snapshot,fee_category_snapshot,amount_allocated FROM student_payment_allocations WHERE payment_id=? ORDER BY id',[existing.id]);return paymentResponse(existing,alloc as Row[]);}
-   let sql='SELECT id,fee_catalog_item_id,fee_name_snapshot,fee_category_snapshot,allocation_priority_snapshot,amount_due,amount_paid,balance,due_date,generated_at FROM student_fee_obligations WHERE student_id=? AND balance>0';
+   let sql='SELECT id,fee_catalog_item_id,fee_name_snapshot,fee_category_snapshot,allocation_priority_snapshot,amount_due,amount_paid,balance,due_date,generated_at,source FROM student_fee_obligations WHERE student_id=? AND balance>0';
    const args:any[]=[p.studentId];
    if(p.allocationCategory){sql+=' AND fee_category_snapshot=?';args.push(p.allocationCategory);}
    if(p.feeCatalogItemId){sql+=' AND fee_catalog_item_id=?';args.push(p.feeCatalogItemId);}
@@ -95,6 +95,7 @@ export async function recordMysqlFeePayment(p:{studentId:string;amount:number;me
    let remaining=p.amount;const allocations:Row[]=[];
    for(const ob of obligations){if(remaining<=0)break;const balance=moneyValue(ob.balance),allocated=Math.round(Math.min(balance,remaining)*100)/100;if(allocated<=0)continue;const paid=Math.round((moneyValue(ob.amount_paid)+allocated)*100)/100,newBalance=Math.round((balance-allocated)*100)/100,status=newBalance===0?'PAID':paid>0?'PARTIALLY_PAID':'UNPAID';
     await conn.execute('UPDATE student_fee_obligations SET amount_paid=?,balance=?,status=? WHERE id=?',[paid,newBalance,status,ob.id]);
+    if(String(ob.source)==='DOCUMENT_REQUEST'&&newBalance===0)await conn.execute("UPDATE student_document_requests SET status='ISSUED',issued_at=CURRENT_TIMESTAMP(3) WHERE fee_obligation_id=? AND status IN ('PENDING_PAYMENT','PAID')",[ob.id]);
     const allocationId=crypto.randomUUID();await conn.execute('INSERT INTO student_payment_allocations (id,payment_id,obligation_id,fee_catalog_item_id,fee_name_snapshot,fee_category_snapshot,amount_allocated) VALUES (?,?,?,?,?,?,?)',[allocationId,id,ob.id,ob.fee_catalog_item_id,ob.fee_name_snapshot,ob.fee_category_snapshot,allocated]);
     allocations.push({obligation_id:ob.id,fee_catalog_item_id:ob.fee_catalog_item_id,fee_name_snapshot:ob.fee_name_snapshot,fee_category_snapshot:ob.fee_category_snapshot,amount_allocated:allocated});remaining=Math.round((remaining-allocated)*100)/100;
    }
