@@ -23,10 +23,14 @@ CREATE TABLE student_document_requests (
   certificate_guard TINYINT GENERATED ALWAYS AS (
     CASE WHEN document_type = 'FINAL_CERTIFICATE' THEN 1 ELSE NULL END
   ) STORED,
+  pending_transcript_guard TINYINT GENERATED ALWAYS AS (
+    CASE WHEN document_type = 'TRANSCRIPT' AND status IN ('PENDING_PAYMENT', 'PAID') THEN 1 ELSE NULL END
+  ) STORED,
   PRIMARY KEY (id),
   UNIQUE KEY uq_document_request_document (document_id),
   UNIQUE KEY uq_document_request_obligation (fee_obligation_id),
   UNIQUE KEY uq_student_final_certificate_request (student_id, certificate_guard),
+  UNIQUE KEY uq_student_pending_transcript_request (student_id, pending_transcript_guard),
   KEY idx_student_document_requests_student (student_id, document_type, created_at),
   KEY idx_student_document_requests_status (status, created_at),
   CONSTRAINT fk_document_request_fee_catalog
