@@ -11,7 +11,7 @@ const POLICIES: Policy[] = [
   { method: 'POST', path: '/api/v1/admissions/apply', limit: 10, windowMs: 60 * 60 * 1000, label: 'admission applications' },
   { method: 'POST', path: '/api/v1/admissions/upload-guest-document', limit: 20, windowMs: 60 * 60 * 1000, label: 'guest document uploads' },
   { method: 'POST', path: '/api/v1/paystack/initialize', limit: 5, windowMs: 10 * 60 * 1000, label: 'Paystack checkout initializations' },
-  { method: 'GET', path: '/api/v1/paystack/verify', limit: 20, windowMs: 15 * 60 * 1000, label: 'Paystack transaction verifications' },
+  { method: 'GET', path: '/api/v1/paystack/verify/', limit: 20, windowMs: 15 * 60 * 1000, label: 'Paystack transaction verifications' },
 ];
 
 /** Deterministic fixed-window counter, exported for database-free regression tests. */
@@ -47,9 +47,12 @@ export function consumeRateLimit(
 
 export function resolvePublicRateLimitPolicy(method: string, requestPath: string): Policy | null {
   const normalizedPath = requestPath.split('?')[0].replace(/\/+$/, '').toLowerCase();
-  return POLICIES.find(
-    (item) => item.method === method.toUpperCase() && item.path === normalizedPath
-  ) || null;
+  return POLICIES.find((item) => {
+    if (item.method !== method.toUpperCase()) return false;
+    return item.path.endsWith('/')
+      ? normalizedPath.startsWith(item.path)
+      : item.path === normalizedPath;
+  }) || null;
 }
 
 const buckets = new Map<string, Bucket>();
