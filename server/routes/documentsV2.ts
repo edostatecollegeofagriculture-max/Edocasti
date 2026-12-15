@@ -72,6 +72,13 @@ documentsV2Router.get(
     if (!student) {
       return res.status(404).json({ success: false, message: 'Student not found.' });
     }
+    if (db.getDatabaseAdapter() === 'mysql') {
+      return res.status(503).json({
+        success: false,
+        code: 'RELATIONAL_DOCUMENT_PAYMENT_GATE_REQUIRED',
+        message: 'Document eligibility is temporarily unavailable on MySQL until transcript and certificate fees are represented and settled in the relational fee ledger. No document has been issued.',
+      });
+    }
 
     const actor = req.user!;
     const gradSync = reassessAndSyncNdGraduation(state, studentId, {
@@ -140,6 +147,13 @@ documentsV2Router.get('/my-documents', authenticateToken, (req: AuthenticatedReq
   const student = (state.students || []).find((s: any) => s.userId === user.id);
   if (!student) {
     return res.status(404).json({ success: false, message: 'Student profile not found.' });
+  }
+  if (db.getDatabaseAdapter() === 'mysql') {
+    return res.status(503).json({
+      success: false,
+      code: 'RELATIONAL_DOCUMENT_PAYMENT_GATE_REQUIRED',
+      message: 'Issued-document access is temporarily restricted on MySQL until document-fee payment records are reconciled with the relational ledger.',
+    });
   }
 
   const rec = reconcileStudentInvoicesAndPayments(state, student);
@@ -285,6 +299,13 @@ documentsV2Router.post(
     const student = (state.students || []).find((s: any) => s.id === studentId);
     if (!student) {
       return res.status(404).json({ success: false, message: 'Student not found.' });
+    }
+    if (db.getDatabaseAdapter() === 'mysql') {
+      return res.status(503).json({
+        success: false,
+        code: 'RELATIONAL_DOCUMENT_PAYMENT_GATE_REQUIRED',
+        message: 'Transcript and certificate issuance remains disabled on MySQL until document fees and acceptance-fee eligibility are integrated with the relational payment ledger.',
+      });
     }
 
     const usr = (state.users || []).find((u: any) => u.id === student.userId);
