@@ -228,8 +228,8 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
           setFeeSummary(null);
         }
 
-        setAcceptanceFeePaid(Boolean(std.acceptanceFeePaid || docRes.acceptanceFeePaid));
-        setAcceptanceFeeAmount(Number(std.acceptanceFeeAmount || docRes.acceptanceFeeAmount || 0));
+        setAcceptanceFeePaid(Boolean(feeSumRes.success && feeSumRes.summary ? feeSumRes.summary.acceptanceFeePaid : std.acceptanceFeePaid || docRes.acceptanceFeePaid));
+        setAcceptanceFeeAmount(Number(feeSumRes.success && feeSumRes.summary ? feeSumRes.summary.acceptanceFeeAmount || 0 : std.acceptanceFeeAmount || docRes.acceptanceFeeAmount || 0));
       } else if (user?.role === 'SUPER_ADMIN') {
         setStudent(null);
         const allStds = await api.getStudents().catch(() => ({ success: false, students: [] }));
@@ -559,7 +559,11 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
     }
     setLoading(true);
     try {
-      const res = await api.initializePaystackPayment({ feeItemId: `acceptance-${student.id}` });
+      const relationalAcceptance = feeSummary?.items.find((item) => item.feeCode === 'ACCEPTANCE_FEE');
+      if (feeSummary && !relationalAcceptance && feeSummary.items.some((item) => item.sourceType === 'OBLIGATION')) {
+        throw new Error('The Bursary has not yet assigned an ACCEPTANCE_FEE obligation to your student ledger. Please contact the Bursary.');
+      }
+      const res = await api.initializePaystackPayment(relationalAcceptance ? { obligationId: relationalAcceptance.id } : { feeItemId: `acceptance-${student.id}` });
       if (!res.success) throw new Error('Acceptance-fee checkout could not be initialized.');
       if (res.simulation) {
         setStatusMessage('Completing local simulated acceptance-fee payment...');
