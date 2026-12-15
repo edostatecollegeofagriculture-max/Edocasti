@@ -23,8 +23,9 @@ try {
   try {
     const ddl = fs.readFileSync(path.resolve('database/mysql/002_fee_management_schema.sql'), 'utf8');
     await db.query(ddl);
+    await db.query(fs.readFileSync(path.resolve('database/mysql/003_paystack_provider_attempts.sql'), 'utf8'));
     const [tables] = await db.query("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'");
-    assert.equal((tables as any[]).length, 8, 'All eight fee tables must be created');
+    assert.equal((tables as any[]).length, 9, 'All nine fee and provider-ledger tables must be created');
     const [triggers] = await db.query("SELECT TRIGGER_NAME FROM INFORMATION_SCHEMA.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE()");
     assert.equal((triggers as any[]).length, 2, 'Both immutable-audit triggers must be created');
     await db.execute("INSERT INTO fee_catalog (id,name,amount,fee_type,category,is_active,description,fee_code,created_at,updated_at) VALUES ('f1','Transcript',100,'ONE_TIME','COMPULSORY',TRUE,'','TRANSCRIPT_PROCESSING_FEE',NOW(3),NOW(3))");
