@@ -81,6 +81,10 @@ assert.match(source, /pg_advisory_lock\(hashtextextended/);
 assert.match(source, /pg_advisory_unlock\(hashtextextended/);
 assert.match(source, /complete structural equivalence has not been proven/);
 assert.match(source, /Do not delete or alter the ledger row/);
+const footprintPreflight = source.indexOf('await assertNoUnverifiedBackfillFootprint(migration.name)');
+const ledgerBootstrap = source.indexOf('if (!DRY_RUN) await ensureLedgerTable()');
+assert.ok(footprintPreflight >= 0 && ledgerBootstrap > footprintPreflight,
+  'Legacy schema footprint checks must run before schema_migrations is created.');
 assert.doesNotMatch(
   source,
   /remove the schema_migrations row manually/i,
