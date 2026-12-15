@@ -214,8 +214,7 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
       (payment.invoiceId === resolvedInvoice?.id || payment.feeItemId === resolvedFeeItemId) &&
       payment.studentId === student.id &&
       payment.status === 'PENDING' &&
-      payment.authorizationUrl &&
-      Date.now() - new Date(payment.createdAt || 0).getTime() < 15 * 60 * 1000
+      payment.authorizationUrl
     );
     if (recentPending) {
       return res.json({
