@@ -1,0 +1,136 @@
+import { createPool, type Pool } from 'mysql2/promise';
+
+export interface MysqlStateSnapshot {
+  state: Record<string, any>;
+  revision: number;
+}
+
+export class MysqlStateStore {
+  private readonly pool: Pool;
+  private readonly expectedDatabaseName: string;
+
+  constructor(databaseUrl: string, expectedDatabaseName: string, requireTls = true) {
+    const expected = expectedDatabaseName.trim();
+    if (!expected) {
+      throw new Error('[EDOCASTI] MySQL access refused: expected database name is required.');
+    }
+
+    let parsed: URL;
+    try {
+      parsed = new URL(databaseUrl);
+    } catch {
+      throw new Error('[EDOCASTI] MySQL database URL is invalid.');
+    }
+    if (!['mysql:', 'mysql2:'].includes(parsed.protocol)) {
+      throw new Error('[EDOCASTI] MySQL adapter requires a mysql:// database URL.');
+    }
+
+    const databaseName = decodeURIComponent(parsed.pathname.replace(/^\/+/, ''));
+    if (!parsed.hostname || !databaseName || databaseName !== expected) {
+      throw new Error('[EDOCASTI] MySQL database URL does not identify the explicitly approved database.');
+    }
+
+    this.expectedDatabaseName = expected;
+    this.pool = createPool({
+      host: parsed.hostname,
+      port: parsed.port ? Number(parsed.port) : 3306,
+      user: decodeURIComponent(parsed.username),
+      password: decodeURIComponent(parsed.password),
+      database: databaseName,
+      waitForConnections: true,
+      connectionLimit: 5,
+      queueLimit: 0,
+      connectTimeout: 15000,
+      enableKeepAlive: true,
+      charset: 'utf8mb4',
+      timezone: 'Z',
+      ...(requireTls ? { ssl: { rejectUnauthorized: true } } : {}),
+    });
+  }
+
+  private async withVerifiedConnection<T>(operation: (connection: any) => Promise<T>): Promise<T> {
+    const connection = await this.pool.getConnection();
+    try {
+      const [rows] = await connection.query('SELECT DATABASE() AS database_name');
+      const actual = String((rows as any[])?.[0]?.database_name || '').trim();
+      if (actual !== this.expectedDatabaseName) {
+        throw new Error(
+          `[EDOCASTI] MySQL database identity mismatch: expected "${this.expectedDatabaseName}", received "${actual || 'unknown'}". Connection refused.`
+        );
+      }
+      return await operation(connection);
+    } finally {
+      connection.release();
+    }
+  }
+
+  async initialize(): Promise<MysqlStateSnapshot> {
+    return this.withVerifiedConnection(async (connection) => {
+      const [rows] = await connection.query(
+        'SELECT state, revision FROM ecasti_application_state WHERE singleton_id = 1'
+      );
+      const row = (rows as any[])[0];
+      if (!row) {
+        throw new Error('[EDOCASTI] MySQL application state is empty. Refusing to initialize production from generated seed data.');
+      }
+      const revision = Number(row.revision);
+      if (!Number.isSafeInteger(revision) || revision < 1) {
+        throw new Error('[EDOCASTI] MySQL state store contains an invalid revision.');
+      }
+      let state: Record<string, any>;
+      try {
+        state = typeof row.state === 'string' ? JSON.parse(row.state) : row.state;
+      } catch {
+        throw new Error('[EDOCASTI] MySQL state store contains invalid JSON.');
+      }
+      if (!state || typeof state !== 'object' || Array.isArray(state)) {
+        throw new Error('[EDOCASTI] MySQL state store does not contain a valid application-state object.');
+      }
+      return { state, revision };
+    });
+  }
+
+  async read(): Promise<MysqlStateSnapshot> {
+    return this.initialize();
+  }
+
+  async save(state: Record<string, any>, expectedRevision: number): Promise<number> {
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) {
+      throw new Error('[EDOCASTI] MySQL state save requires a valid expected revision.');
+    }
+    const snapshot = JSON.stringify(state);
+    return this.withVerifiedConnection(async (connection) => {
+      await connection.beginTransaction();
+      try {
+        const [result] = await connection.execute(
+          `UPDATE ecasti_application_state
+              SET state = ?,
+                  revision = revision + 1,
+                  updated_at = CURRENT_TIMESTAMP(3)
+            WHERE singleton_id = 1
+              AND revision = ?`,
+          [snapshot, expectedRevision]
+        );
+        if (Number((result as any).affectedRows) !== 1) {
+          throw new Error('[EDOCASTI] MySQL state revision conflict or missing singleton row. Write refused.');
+        }
+        await connection.commit();
+        return expectedRevision + 1;
+      } catch (error) {
+        await connection.rollback().catch(() => {});
+        throw error;
+      }
+    });
+  }
+
+  async testConnection(): Promise<boolean> {
+    return this.withVerifiedConnection(async (connection) => {
+      const [rows] = await connection.query('SELECT 1 AS connected');
+      return Number((rows as any[])?.[0]?.connected) === 1;
+    });
+  }
+
+  async close(): Promise<void> {
+    await this.pool.end();
+  }
+}
