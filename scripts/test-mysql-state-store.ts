@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { createPool } from 'mysql2/promise';
 import { MysqlStateStore } from '../server/persistence/mysqlStateStore';
+import { SqliteStateStore } from '../server/persistence/sqliteStateStore';
 
 const databaseUrl = process.env.MYSQL_TEST_URL || '';
 const expectedDatabase = process.env.MYSQL_TEST_DATABASE || 'edocasti_test';
@@ -9,7 +14,7 @@ if (!databaseUrl) {
 }
 
 const adminPool = createPool(databaseUrl);
-let importer: MysqlStateStore | undefined;
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'edocasti-mysql-import-'));
 let restarted: MysqlStateStore | undefined;
 let db: typeof import('../server/db').db | undefined;
 
@@ -30,6 +35,13 @@ try {
       CONSTRAINT chk_test_json CHECK (JSON_VALID(state))
     ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
+  await adminPool.query('DELETE FROM ecasti_application_state');
+
+  assert.throws(
+    () => new MysqlStateStore(databaseUrl, 'deliberately_wrong_database', false),
+    /does not identify the explicitly approved database/
+  );
+
   process.env.NODE_ENV = 'test';
   process.env.EDOCASTI_DATABASE_ADAPTER = 'mysql';
   process.env.DATABASE_URL = databaseUrl;
@@ -39,8 +51,8 @@ try {
   db = databaseModule.db;
 
   const syntheticState = db.generateSeedData();
-  // Production startup must refuse to reconcile durable records. Normalize only
-  // this synthetic CI fixture before inserting it into the disposable database.
+  // Normalize only synthetic CI data. Production startup itself never performs
+  // reconciliation or imports generated seed data.
   const normalizeSyntheticState = (db as any).reconcileLoadedState.bind(db);
   let normalized = false;
   for (let pass = 0; pass < 10; pass += 1) {
@@ -49,22 +61,58 @@ try {
       break;
     }
   }
-  assert.equal(normalized, true, 'Synthetic MySQL fixture must be stable before startup.');
+  assert.equal(normalized, true, 'Synthetic state must be stable before export.');
   syntheticState.integrationMarker = 'mysql-ci-synthetic-state';
 
-  importer = new MysqlStateStore(databaseUrl, expectedDatabase, false);
-  await importer.importInitialState(syntheticState);
-  await assert.rejects(
-    () => importer!.importInitialState(syntheticState),
-    /already exists/
-  );
-  await importer.close();
-  importer = undefined;
+  const sqlitePath = path.join(tempDir, 'source.sqlite');
+  const exportPath = path.join(tempDir, 'approved-state-export.json');
+  const sourceStore = new SqliteStateStore(sqlitePath);
+  sourceStore.initialize(syntheticState);
+  sourceStore.close();
 
-  assert.throws(
-    () => new MysqlStateStore(databaseUrl, 'deliberately_wrong_database', false),
-    /does not identify the explicitly approved database/
+  const exportResult = spawnSync(
+    process.execPath,
+    ['--import', 'tsx', 'scripts/export-sqlite-state.ts'],
+    {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        EDOCASTI_ALLOW_STATE_EXPORT: 'true',
+        EDOCASTI_SOURCE_SQLITE_FILE: sqlitePath,
+        EDOCASTI_STATE_EXPORT_FILE: exportPath,
+      },
+    }
   );
+  assert.equal(exportResult.status, 0, exportResult.stderr + exportResult.stdout);
+  const hashMatch = /Export SHA-256: ([a-f0-9]{64})/.exec(exportResult.stdout);
+  assert.ok(hashMatch, 'Export tool must print a SHA-256 checksum.');
+
+  const importEnv = {
+    ...process.env,
+    EDOCASTI_ALLOW_INITIAL_STATE_IMPORT: 'true',
+    EDOCASTI_MYSQL_BACKUP_VERIFIED: 'true',
+    EDOCASTI_STATE_IMPORT_FILE: exportPath,
+    EDOCASTI_STATE_IMPORT_SHA256: hashMatch[1],
+    DATABASE_URL: databaseUrl,
+    EDOCASTI_EXPECTED_DATABASE_NAME: expectedDatabase,
+    MYSQL_SSL: 'false',
+  };
+  const importResult = spawnSync(
+    process.execPath,
+    ['--import', 'tsx', 'scripts/import-mysql-state.ts'],
+    { cwd: process.cwd(), encoding: 'utf8', env: importEnv }
+  );
+  assert.equal(importResult.status, 0, importResult.stderr + importResult.stdout);
+  assert.match(importResult.stdout, /read-back verified/);
+
+  const duplicateImport = spawnSync(
+    process.execPath,
+    ['--import', 'tsx', 'scripts/import-mysql-state.ts'],
+    { cwd: process.cwd(), encoding: 'utf8', env: importEnv }
+  );
+  assert.notEqual(duplicateImport.status, 0, 'A second import must never overwrite the existing state row.');
+  assert.match(duplicateImport.stderr + duplicateImport.stdout, /already exists/);
 
   await db.initializePersistentStore();
   assert.equal(db.getDatabaseAdapter(), 'mysql');
@@ -86,10 +134,10 @@ try {
   );
 } finally {
   await db?.closePersistentStore();
-  await importer?.close();
   await restarted?.close();
   await adminPool.query('DROP TABLE IF EXISTS ecasti_application_state');
   await adminPool.end();
+  fs.rmSync(tempDir, { recursive: true, force: true });
 }
 
-process.stdout.write('MySQL state-store identity, durable write, revision conflict and restart tests passed.\n');
+process.stdout.write('SQLite export, checksum-guarded MySQL import, database-engine persistence and restart tests passed.\n');
