@@ -94,6 +94,40 @@ export class MysqlStateStore {
     return this.initialize();
   }
 
+  /**
+   * One-time, insert-only import for an explicitly approved state snapshot.
+   * It never overwrites an existing production state row.
+   */
+  async importInitialState(state: Record<string, any>): Promise<number> {
+    if (!state || typeof state !== 'object' || Array.isArray(state)) {
+      throw new Error('[EDOCASTI] Initial MySQL state import requires an application-state object.');
+    }
+    const snapshot = JSON.stringify(state);
+    return this.withVerifiedConnection(async (connection) => {
+      await connection.beginTransaction();
+      try {
+        const [rows] = await connection.query(
+          'SELECT singleton_id FROM ecasti_application_state WHERE singleton_id = 1 FOR UPDATE'
+        );
+        if ((rows as any[]).length > 0) {
+          throw new Error('[EDOCASTI] MySQL application state already exists. Initial import is insert-only and will not overwrite it.');
+        }
+        const [result] = await connection.execute(
+          'INSERT INTO ecasti_application_state (singleton_id, state, revision, updated_at) VALUES (1, ?, 1, CURRENT_TIMESTAMP(3))',
+          [snapshot]
+        );
+        if (Number((result as any).affectedRows) !== 1) {
+          throw new Error('[EDOCASTI] Initial MySQL state import did not insert exactly one row.');
+        }
+        await connection.commit();
+        return 1;
+      } catch (error) {
+        await connection.rollback().catch(() => {});
+        throw error;
+      }
+    });
+  }
+
   async save(state: Record<string, any>, expectedRevision: number): Promise<number> {
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) {
       throw new Error('[EDOCASTI] MySQL state save requires a valid expected revision.');
