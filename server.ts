@@ -12,6 +12,7 @@ import { runPendingMigrations } from './server/services/migrations'; /* SERVER_M
 import { validateProductionEnvironment } from './server/productionReadiness';
 import { financeMutationGuard } from './server/financeMutationGuard';
 import { publicSettingsGuard } from './server/publicApiGuard';
+import { publicRequestRateLimit } from './server/requestRateLimit';
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1';
@@ -88,6 +89,7 @@ async function startServer() {
   app.use(express.urlencoded({ extended: true, limit: '16mb' }));
 
   // Enforce server-controlled invoice settlement fields and immutable payment history.
+  app.use(publicRequestRateLimit);
   app.use(publicSettingsGuard);
   app.use(financeMutationGuard);
 
