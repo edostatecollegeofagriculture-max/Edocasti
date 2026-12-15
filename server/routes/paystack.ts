@@ -4,7 +4,7 @@ import {
   type AuthenticatedRequest,
 } from '../auth';
 import { db, utcNowIso } from '../db';
-import { buildStudentFeeSummary } from '../services/studentFinance';
+import { buildStudentFeeSummary, isConsolidatedGroupingInvoice } from '../services/studentFinance';
 import {
   createPaystackReference,
   getPaystackConfig,
@@ -142,9 +142,13 @@ async function settleVerifiedPayment(
     payment.verifiedAt = utcNowIso();
     payment.verifiedBy = 'Paystack server-to-server verification';
 
-    if (invoice) {
+    if (invoice && !isConsolidatedGroupingInvoice(invoice)) {
+      const invoiceOutstanding = getInvoiceOutstanding(state, invoice);
+      if (paymentAmount > invoiceOutstanding + 0.001) {
+        return { ok: false, message: 'The linked invoice balance does not match the fee item. Manual reconciliation is required.' };
+      }
       const paidBefore = Number(invoice.amountPaid) || 0;
-      invoice.amountPaid = Math.min(Number(invoice.amount), Math.round((Math.max(paidBefore, Number(invoice.amount) - outstanding) + paymentAmount) * 100) / 100);
+      invoice.amountPaid = Math.min(Number(invoice.amount), Math.round((Math.max(paidBefore, Number(invoice.amount) - invoiceOutstanding) + paymentAmount) * 100) / 100);
       invoice.status = invoice.amountPaid + 0.001 >= Number(invoice.amount) ? 'PAID' : 'PARTIAL';
       invoice.lastPaymentAt = payment.paidAt;
       invoice.lastPaymentReference = reference;
@@ -201,9 +205,17 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
     const summary = buildStudentFeeSummary(state, student);
     const feeItem = feeItemId ? summary.items.find((item) => item.id === feeItemId) : null;
     if (feeItemId && !feeItem) return res.status(404).json({ success: false, message: 'Fee item not found on this student ledger.' });
-    const resolvedInvoice = invoice || ((feeItem?.sourceType === 'INVOICE' || feeItem?.sourceType === 'ACCEPTANCE') && feeItem.invoiceId
+    const feeItemInvoice = feeItem?.invoiceId
       ? (state.invoices || []).find((item: any) => item.id === feeItem.invoiceId && item.studentId === student.id)
-      : null);
+      : null;
+    const standaloneAcceptanceInvoice = feeItem?.sourceType === 'ACCEPTANCE' &&
+      feeItemInvoice &&
+      /acceptance/i.test(String(feeItemInvoice.title || '')) &&
+      Math.abs(Number(feeItemInvoice.amount) - Number(feeItem.amountDue)) < 0.01
+      ? feeItemInvoice
+      : null;
+    const resolvedInvoice = invoice ||
+      (feeItem?.sourceType === 'INVOICE' ? feeItemInvoice : standaloneAcceptanceInvoice);
     const outstanding = feeItem
       ? Number(feeItem.balanceRemaining || 0)
       : resolvedInvoice
