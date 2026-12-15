@@ -11,6 +11,7 @@ const valid = {
   DATABASE_URL: 'mysql://user:password@localhost:3306/edocasti_prod',
   EDOCASTI_DATABASE_ADAPTER: 'mysql',
   EDOCASTI_EXPECTED_DATABASE_NAME: 'edocasti_prod',
+  EDOCASTI_EXPECTED_DATABASE_HOST: 'localhost',
   MYSQL_SSL: 'false',
   JWT_SECRET: 'a'.repeat(48),
   CORS_ORIGIN: 'https://portal.example.edu,https://admin.example.edu',
@@ -28,6 +29,7 @@ for (const key of [
   'DATABASE_URL',
   'EDOCASTI_DATABASE_ADAPTER',
   'EDOCASTI_EXPECTED_DATABASE_NAME',
+  'EDOCASTI_EXPECTED_DATABASE_HOST',
   'JWT_SECRET',
   'CORS_ORIGIN',
   'FEE_MANAGEMENT_ENABLED',
@@ -62,6 +64,10 @@ assert.throws(
 assert.throws(
   () => validateProductionEnvironment({ ...valid, DATABASE_URL: 'mysql://user:password@db.example.com/edocasti_prod', MYSQL_SSL: 'false' }),
   /must enable MYSQL_SSL=true/
+);
+assert.throws(
+  () => validateProductionEnvironment({ ...valid, DATABASE_URL: 'mysql://user:password@db.example.com/edocasti_prod', EDOCASTI_EXPECTED_DATABASE_HOST: 'localhost', MYSQL_SSL: 'true' }),
+  /DATABASE_URL host must match EDOCASTI_EXPECTED_DATABASE_HOST/
 );
 assert.throws(
   () => validateProductionEnvironment({ ...valid, EDOCASTI_ALLOW_STARTUP_MIGRATIONS: 'true' }),

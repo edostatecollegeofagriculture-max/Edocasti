@@ -11,12 +11,13 @@ if (process.env.EDOCASTI_MYSQL_BACKUP_VERIFIED !== 'true') {
 
 const databaseUrl = (process.env.DATABASE_URL || '').trim();
 const expectedDatabaseName = (process.env.EDOCASTI_EXPECTED_DATABASE_NAME || '').trim();
+const expectedDatabaseHost = (process.env.EDOCASTI_EXPECTED_DATABASE_HOST || '').trim();
 const importFile = (process.env.EDOCASTI_STATE_IMPORT_FILE || '').trim();
 const expectedHash = (process.env.EDOCASTI_STATE_IMPORT_SHA256 || '').trim().toLowerCase();
 const mysqlSsl = process.env.MYSQL_SSL === 'true';
 
-if (!databaseUrl || !expectedDatabaseName || !importFile) {
-  throw new Error('DATABASE_URL, EDOCASTI_EXPECTED_DATABASE_NAME and EDOCASTI_STATE_IMPORT_FILE are required.');
+if (!databaseUrl || !expectedDatabaseName || !expectedDatabaseHost || !importFile) {
+  throw new Error('DATABASE_URL, EDOCASTI_EXPECTED_DATABASE_NAME, EDOCASTI_EXPECTED_DATABASE_HOST and EDOCASTI_STATE_IMPORT_FILE are required.');
 }
 if (!/^[a-f0-9]{64}$/.test(expectedHash)) {
   throw new Error('EDOCASTI_STATE_IMPORT_SHA256 must contain the 64-character SHA-256 printed by the export tool.');
@@ -63,7 +64,7 @@ if (
   throw new Error('State import does not satisfy the minimum EDOCASTI application-state structure.');
 }
 
-const store = new MysqlStateStore(databaseUrl, expectedDatabaseName, mysqlSsl);
+const store = new MysqlStateStore(databaseUrl, expectedDatabaseName, expectedDatabaseHost, mysqlSsl);
 try {
   const revision = await store.importInitialState(state);
   const verified = await store.initialize();

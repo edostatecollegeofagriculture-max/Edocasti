@@ -38,7 +38,7 @@ try {
   await adminPool.query('DELETE FROM ecasti_application_state');
 
   assert.throws(
-    () => new MysqlStateStore(databaseUrl, 'deliberately_wrong_database', false),
+    () => new MysqlStateStore(databaseUrl, 'deliberately_wrong_database', new URL(databaseUrl).hostname, false),
     /does not identify the explicitly approved database/
   );
 
@@ -46,6 +46,7 @@ try {
   process.env.EDOCASTI_DATABASE_ADAPTER = 'mysql';
   process.env.DATABASE_URL = databaseUrl;
   process.env.EDOCASTI_EXPECTED_DATABASE_NAME = expectedDatabase;
+  process.env.EDOCASTI_EXPECTED_DATABASE_HOST = new URL(databaseUrl).hostname;
   process.env.MYSQL_SSL = 'false';
   const databaseModule = await import('../server/db');
   db = databaseModule.db;
@@ -96,6 +97,7 @@ try {
     EDOCASTI_STATE_IMPORT_SHA256: hashMatch[1],
     DATABASE_URL: databaseUrl,
     EDOCASTI_EXPECTED_DATABASE_NAME: expectedDatabase,
+    EDOCASTI_EXPECTED_DATABASE_HOST: new URL(databaseUrl).hostname,
     MYSQL_SSL: 'false',
   };
   const importResult = spawnSync(
@@ -123,7 +125,7 @@ try {
   await db.closePersistentStore();
   db = undefined;
 
-  restarted = new MysqlStateStore(databaseUrl, expectedDatabase, false);
+  restarted = new MysqlStateStore(databaseUrl, expectedDatabase, new URL(databaseUrl).hostname, false);
   const recovered = await restarted.read();
   assert.equal(recovered.revision, 2);
   assert.equal(recovered.state.integrationMarker, 'mysql-database-engine-write-confirmed');
