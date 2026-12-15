@@ -559,8 +559,9 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
     }
     setLoading(true);
     try {
-      const relationalAcceptance = feeSummary?.items.find((item) => item.feeCode === 'ACCEPTANCE_FEE');
-      if (feeSummary && !relationalAcceptance && feeSummary.items.some((item) => item.sourceType === 'OBLIGATION')) {
+      if (!feeSummary) throw new Error('Your fee ledger is unavailable. Acceptance-fee checkout is disabled until the Bursary ledger can be verified.');
+      const relationalAcceptance = feeSummary.items.find((item) => item.feeCode === 'ACCEPTANCE_FEE');
+      if (feeSummary.items.some((item) => item.sourceType === 'OBLIGATION') && !relationalAcceptance) {
         throw new Error('The Bursary has not yet assigned an ACCEPTANCE_FEE obligation to your student ledger. Please contact the Bursary.');
       }
       const res = await api.initializePaystackPayment(relationalAcceptance ? { obligationId: relationalAcceptance.id } : { feeItemId: `acceptance-${student.id}` });
