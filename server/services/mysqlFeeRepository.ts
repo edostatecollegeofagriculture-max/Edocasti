@@ -12,8 +12,8 @@ function getPool(): Pool {
  const identity=u.hostname.toLowerCase()+':'+(u.port||'3306')+'/'+name;
  if(!['mysql:','mysql2:'].includes(u.protocol)||u.hostname.toLowerCase()!==host||name!==expected)throw new Error('MySQL fee repository refused an unapproved database host or name.');
  if(remote&&process.env.MYSQL_SSL!=='true')throw new Error('TLS is required for remote MySQL fee repositories.');
- if(!pool){pool=createPool({host:u.hostname,port:u.port?Number(u.port):3306,user:decodeURIComponent(u.username),password:decodeURIComponent(u.password),database:name,waitForConnections:true,connectionLimit:5,queueLimit:0,connectTimeout:15000,enableKeepAlive:true,charset:'utf8mb4',timezone:'Z',...(remote||process.env.MYSQL_SSL==='true'?{ssl:{rejectUnauthorized:true}}:{})});expectedDatabase=expected;}
- else if(expectedDatabase!==expected)throw new Error('MySQL fee repository identity changed while pool was active.');
+ if(!pool){pool=createPool({host:u.hostname,port:u.port?Number(u.port):3306,user:decodeURIComponent(u.username),password:decodeURIComponent(u.password),database:name,waitForConnections:true,connectionLimit:5,queueLimit:0,connectTimeout:15000,enableKeepAlive:true,charset:'utf8mb4',timezone:'Z',...(remote||process.env.MYSQL_SSL==='true'?{ssl:{rejectUnauthorized:true}}:{})});expectedDatabase=expected;poolIdentity=identity;}
+ else if(expectedDatabase!==expected||poolIdentity!==identity)throw new Error('MySQL fee repository identity changed while pool was active.');
  return pool;
 }
 async function getConnection():Promise<PoolConnection>{
