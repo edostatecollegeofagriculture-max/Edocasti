@@ -105,6 +105,14 @@ assert.equal(result.reference, verified.reference);
 assert.equal(verifyUrl, 'https://api.paystack.co/transaction/verify/EDOCASTI-PSK-1-abcd');
 
 assert.throws(() => getPaystackConfig({
+  NODE_ENV: 'development',
+  PAYSTACK_ENABLED: 'true',
+  PAYSTACK_MODE: 'live',
+  PAYSTACK_SECRET_KEY: 'sk_live_edocasti123456',
+  PAYSTACK_WEBHOOK_SECRET: secret,
+} as NodeJS.ProcessEnv), /test secret key/);
+
+assert.throws(() => getPaystackConfig({
   NODE_ENV: 'production',
   PAYSTACK_ENABLED: 'true',
   PAYSTACK_MODE: 'test',
