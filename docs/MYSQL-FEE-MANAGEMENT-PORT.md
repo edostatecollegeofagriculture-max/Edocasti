@@ -12,6 +12,17 @@ The fee subsystem is being ported incrementally. The MySQL-native repository now
 - It must be reviewed against the exact MySQL version and hosting privileges before a disposable-database rehearsal.
 - Do not apply it to TelaHosting or an institutional database without a verified backup and explicit approval.
 
+## Current schema fingerprints
+
+The read-only `npm run db:fingerprint:mysql-schemas` command was executed in GitHub Actions against the reviewed schema files at commit `04faac909fbda3ae609966daa0f668d4df7194c2`. It did not connect to a database or execute DDL.
+
+| Schema file | Bytes | SHA-256 |
+|---|---:|---|
+| `database/mysql/001_application_state.sql` | 781 | `a140e1eb3c0d2639145f975e860192a662e7d9df2666f15cc95cc6415c86a533` |
+| `database/mysql/002_fee_management_schema.sql` | 10,429 | `a51915d7d985ca590052014480dbf09cbde3900ef4ab93c91647456e524683fd` |
+
+Re-run the command against the exact approved commit immediately before any DDL rehearsal or deployment change. Any mismatch requires review and re-approval. These hashes identify the current files; they are not evidence that a production migration has occurred.
+
 ## Translation decisions
 
 - All tables use InnoDB and internal foreign keys use restrictive deletes.
