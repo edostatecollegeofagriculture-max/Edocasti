@@ -118,9 +118,11 @@ async function settleVerifiedPayment(
     if (!invoice && !feeItem) {
       return { ok: false, message: 'The fee item could not be reconciled against the current student ledger.' };
     }
-    const outstanding = invoice
-      ? getInvoiceOutstanding(state, invoice)
-      : Number(feeItem?.balanceRemaining || 0);
+    const outstanding = feeItem
+      ? Number(feeItem.balanceRemaining || 0)
+      : invoice
+        ? getInvoiceOutstanding(state, invoice)
+        : 0;
     const paymentAmount = Math.round(Number(payment.amount) * 100) / 100;
     if (paymentAmount <= 0 || paymentAmount > outstanding + 0.001) {
       return { ok: false, message: 'The fee balance changed after checkout was initialized. Manual reconciliation is required.' };
@@ -196,7 +198,7 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
     const summary = buildStudentFeeSummary(state, student);
     const feeItem = feeItemId ? summary.items.find((item) => item.id === feeItemId) : null;
     if (feeItemId && !feeItem) return res.status(404).json({ success: false, message: 'Fee item not found on this student ledger.' });
-    const resolvedInvoice = invoice || (feeItem?.invoiceId
+    const resolvedInvoice = invoice || (feeItem?.sourceType === 'INVOICE' && feeItem.invoiceId
       ? (state.invoices || []).find((item: any) => item.id === feeItem.invoiceId && item.studentId === student.id)
       : null);
     const outstanding = resolvedInvoice
