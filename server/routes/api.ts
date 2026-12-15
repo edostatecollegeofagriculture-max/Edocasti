@@ -7124,7 +7124,17 @@ apiRouter.get(
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
   (_req: AuthenticatedRequest, res: Response) => {
-    return res.json({ success: true, payments: db.getState().payments || [] });
+    const payments = (db.getState().payments || []).map((payment: any) => {
+      if (payment.provider !== 'Paystack') return payment;
+      const {
+        authorizationUrl: _authorizationUrl,
+        accessCode: _accessCode,
+        email: _email,
+        ...safePayment
+      } = payment;
+      return safePayment;
+    });
+    return res.json({ success: true, payments });
   }
 );
 
