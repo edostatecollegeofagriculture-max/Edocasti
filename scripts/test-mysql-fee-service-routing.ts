@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 const source = fs.readFileSync('server/services/fees.ts', 'utf8');
+const routes = fs.readFileSync('server/routes/fees.ts', 'utf8');
 
 function functionBody(name: string): string {
   const start = source.indexOf(`export async function ${name}`);
@@ -51,4 +52,8 @@ assert.ok(
   'MySQL admission activation must not require PostgreSQL advisory locks'
 );
 
-console.log('MySQL fee service routing checks passed.');
+assert.match(routes, /authenticateToken\(req, res, \(\) => \{/);
+assert.match(routes, /FEE_MANAGEMENT_ENABLED !== 'true'/);
+assert.match(routes, /FEE_MANAGEMENT_DISABLED/);
+
+console.log('MySQL fee service routing and disabled-feature guard checks passed.');
