@@ -238,7 +238,7 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
       email: String(user.email),
       amountKobo,
       reference,
-      invoiceId: String(resolvedInvoice?.id || ''),
+      invoiceId: resolvedInvoice?.id ? String(resolvedInvoice.id) : undefined,
       studentId: String(student.id),
     }, config);
 
