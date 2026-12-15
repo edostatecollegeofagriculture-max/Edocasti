@@ -6952,7 +6952,7 @@ apiRouter.get('/finance/my-fee-summary', authenticateToken, async (req: Authenti
         if (![amountDue,amountPaid,balanceRemaining].every(Number.isFinite)) throw new Error('MySQL returned an invalid fee obligation amount.');
         return {
           id:String(row.id),sourceType:'OBLIGATION' as const,sourceId:String(row.id),
-          title:String(row.fee_name_snapshot),category:String(row.fee_category_snapshot),
+          title:String(row.fee_name_snapshot),category:String(row.fee_category_snapshot),feeCode:row.fee_code?String(row.fee_code):undefined,
           session:String(row.session),level:String(row.level),dueDate:row.due_date||undefined,
           isCompulsory:String(row.fee_category_snapshot)==='COMPULSORY',
           amountDue,amountPaid,amountWaived:0,balanceRemaining,
@@ -6980,13 +6980,15 @@ apiRouter.get('/finance/my-fee-summary', authenticateToken, async (req: Authenti
         verifiedBy:String(payment.recorded_by||''),
         allocations:allocations.filter((a:any)=>String(a.payment_id)===String(payment.id)).map((a:any)=>({obligationId:String(a.obligation_id),feeTitle:String(a.fee_name_snapshot),amount:Number(a.amount_allocated)})),
       }));
-      const acceptanceFeePaid=hasStudentPaidAcceptanceFee(state, student);
+      const acceptanceObligation=obligationItems.find(item=>item.feeCode==='ACCEPTANCE_FEE');
+      const acceptanceFeePaid=Boolean(acceptanceObligation&&acceptanceObligation.balanceRemaining<=0);
+      const acceptanceFeeAmount=acceptanceObligation?.amountDue||0;
       const summary={
         studentId:String(student.id),session:String(student.progressionSession||state.settings?.currentSession||''),
         level:String(student.level||''),items,paidItems,outstandingItems,outstandingCompulsoryItems,
         totalApplicableAll,totalPaidAll,totalWaivedAll:0,totalOutstandingAll,
         totalApplicableCompulsory,totalPaidCompulsory,totalWaivedCompulsory:0,totalOutstandingCompulsory,
-        acceptanceFeePaid,idCardEligible:acceptanceFeePaid&&totalOutstandingCompulsory<=0,
+        acceptanceFeePaid,acceptanceFeeAmount,idCardEligible:acceptanceFeePaid&&totalOutstandingCompulsory<=0,
         payments,pendingPayments:[],totalPendingVerification:0,waivers:[],reconciliationNotes:[],
       };
       return res.json({success:true,summary});
