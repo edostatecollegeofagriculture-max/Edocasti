@@ -65,7 +65,7 @@ export function evaluateFinanceMutationGuard(
       return {
         status: 409,
         code: 'INVOICE_WITH_PAYMENT_HISTORY_LOCKED',
-        message: 'Invoice amount, student and session cannot be changed after a verified payment exists.',
+        message: 'Invoice amount, student and session cannot be changed after a payment record or attempt exists.',
       };
     }
   }
