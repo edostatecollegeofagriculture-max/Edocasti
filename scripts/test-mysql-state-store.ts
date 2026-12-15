@@ -9,6 +9,7 @@ if (!databaseUrl) {
 }
 
 const adminPool = createPool(databaseUrl);
+let importer: MysqlStateStore | undefined;
 let restarted: MysqlStateStore | undefined;
 let db: typeof import('../server/db').db | undefined;
 
@@ -51,11 +52,14 @@ try {
   assert.equal(normalized, true, 'Synthetic MySQL fixture must be stable before startup.');
   syntheticState.integrationMarker = 'mysql-ci-synthetic-state';
 
-  await adminPool.query('DELETE FROM ecasti_application_state');
-  await adminPool.query(
-    'INSERT INTO ecasti_application_state (singleton_id, state, revision) VALUES (1, ?, 1)',
-    [JSON.stringify(syntheticState)]
+  importer = new MysqlStateStore(databaseUrl, expectedDatabase, false);
+  await importer.importInitialState(syntheticState);
+  await assert.rejects(
+    () => importer!.importInitialState(syntheticState),
+    /already exists/
   );
+  await importer.close();
+  importer = undefined;
 
   assert.throws(
     () => new MysqlStateStore(databaseUrl, 'deliberately_wrong_database', false),
@@ -82,6 +86,7 @@ try {
   );
 } finally {
   await db?.closePersistentStore();
+  await importer?.close();
   await restarted?.close();
   await adminPool.query('DROP TABLE IF EXISTS ecasti_application_state');
   await adminPool.end();

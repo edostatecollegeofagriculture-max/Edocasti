@@ -32,7 +32,9 @@
     "test:public-api-guard": "tsx scripts/test-public-api-guard.ts",
     "test:public-request-rate-limit": "tsx scripts/test-public-request-rate-limit.ts",
     "test:sqlite-state-store": "tsx scripts/test-sqlite-state-store.ts",
-    "test:mysql-state-store": "tsx scripts/test-mysql-state-store.ts"
+    "test:mysql-state-store": "tsx scripts/test-mysql-state-store.ts",
+    "db:export:sqlite-state": "tsx scripts/export-sqlite-state.ts",
+    "db:import:mysql-state": "tsx scripts/import-mysql-state.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
