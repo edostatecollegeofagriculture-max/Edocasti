@@ -454,21 +454,20 @@ async function runPendingMigrationsWithLock(): Promise<void> {
     `[EDOCASTI] Migrations: starting${DRY_RUN ? ' (DRY RUN - nothing will be written)' : ''}`
   );
 
-  // A dry run must not create the ledger table.
+  // Inspect schema and migration files before creating a ledger. If an
+  // untracked legacy schema is present, fail closed without even bootstrapping
+  // schema_migrations as a side effect.
   const ledgerExists = await tableExists('schema_migrations');
-
-  if (!ledgerExists && !DRY_RUN) {
-    await ensureLedgerTable();
-  }
-
-  // When the ledger is absent during dry-run, treat it as empty in memory.
-  const applied = ledgerExists
-    ? await readApplied()
-    : new Map<string, AppliedRow>();
+  const migrationFiles: MigrationFile[] =
+    ALLOWED_MIGRATIONS.map(loadMigrationFile);
 
   // A ledger entry is not proof that the live table still has the right schema.
   const applicationStateSchemaValid =
     await applicationStateSchemaIsValid();
+
+  const applied = ledgerExists
+    ? await readApplied()
+    : new Map<string, AppliedRow>();
 
   if (
     applied.has('011_staging_durable_application_state') &&
@@ -478,9 +477,6 @@ async function runPendingMigrationsWithLock(): Promise<void> {
       '[EDOCASTI] Migrations: migration 011 is recorded as applied, but its application-state table is missing or invalid.'
     );
   }
-
-  const migrationFiles: MigrationFile[] =
-    ALLOWED_MIGRATIONS.map(loadMigrationFile);
 
   // Check for checksum drift on already-applied migrations.
   for (const mig of migrationFiles) {
@@ -501,6 +497,17 @@ async function runPendingMigrationsWithLock(): Promise<void> {
   const pendingBeforeBackfill = migrationFiles.filter(
     (migration) => !applied.has(migration.name)
   );
+
+  if (!ledgerExists) {
+    for (const migration of pendingBeforeBackfill) {
+      if (migration.name !== '011_staging_durable_application_state') {
+        await assertNoUnverifiedBackfillFootprint(migration.name);
+      }
+    }
+
+    // Only bootstrap after the empty-ledger schema preflight has passed.
+    if (!DRY_RUN) await ensureLedgerTable();
+  }
 
   const pending = await backfillExistingSchema(
     pendingBeforeBackfill,
