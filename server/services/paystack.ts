@@ -13,7 +13,7 @@ export interface PaystackInitializeInput {
   email: string;
   amountKobo: number;
   reference: string;
-  invoiceId: string;
+  invoiceId?: string;
   studentId: string;
   callbackUrl?: string;
 }
@@ -223,7 +223,7 @@ export async function initializePaystackTransaction(
     callback_url: input.callbackUrl || config.callbackUrl || undefined,
     metadata: {
       application: 'EDOCASTI',
-      invoice_id: input.invoiceId,
+      ...(input.invoiceId ? { invoice_id: input.invoiceId } : {}),
       student_id: input.studentId,
     },
   }, fetchImpl);
