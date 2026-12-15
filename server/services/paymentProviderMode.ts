@@ -8,9 +8,8 @@ export function hasForbiddenProductionSimulation(env: NodeJS.ProcessEnv = proces
 }
 
 /**
- * The current provider settlement implementation writes to the application-state
- * ledger. MySQL fee obligations/payments use a separate relational repository,
- * so payment settlement on MySQL remains disabled until both ledgers are unified.
+ * Live Paystack settlement on MySQL uses the transactional relational fee ledger.
+ * Local simulation remains restricted to SQLite/JSON development state stores.
  */
 export function isPaymentProviderAdapterSupported(
   env: NodeJS.ProcessEnv,
@@ -20,5 +19,5 @@ export function isPaymentProviderAdapterSupported(
   if (isSimulationPaymentEnabled(env)) {
     return normalizedAdapter === 'sqlite' || normalizedAdapter === 'json';
   }
-  return normalizedAdapter !== 'mysql';
+  return ['mysql', 'sqlite', 'json'].includes(normalizedAdapter);
 }
