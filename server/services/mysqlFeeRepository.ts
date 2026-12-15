@@ -238,3 +238,59 @@ export async function closeMysqlPaystackAttempt(reference:string,status:'FAILED'
   return true;
  });
 }
+
+
+export async function createMysqlDocumentFeeObligation(p:{
+ studentId:string;programmeId:string;session:string;level:string;documentType:'TRANSCRIPT'|'FINAL_CERTIFICATE';
+ feeCode:string;createdBy:string;ipAddress:string|null;
+}){
+ if(!p.studentId||!p.programmeId||!p.session||!p.level||!p.createdBy)throw new Error('Student, programme, session, level and requesting actor are required for a document fee request.');
+ if(p.documentType!=='TRANSCRIPT'&&p.documentType!=='FINAL_CERTIFICATE')throw new Error('Invalid document request type.');
+ return tx(async c=>{
+  if(p.documentType==='FINAL_CERTIFICATE'){
+   const [priorRows]=await c.execute("SELECT id,document_id,status FROM student_document_requests WHERE student_id=? AND document_type='FINAL_CERTIFICATE' LIMIT 1 FOR UPDATE",[p.studentId]);
+   if((priorRows as Row[]).length)throw Object.assign(new Error('A final-certificate request already exists for this student.'),{statusCode:409});
+  }else{
+   const [pendingRows]=await c.execute("SELECT r.id,r.document_id,r.student_id,r.document_type,r.fee_catalog_item_id,r.fee_obligation_id,r.amount_snapshot,r.status,r.created_by,r.created_at,o.amount_paid,o.balance,o.status AS obligation_status,c.name AS fee_name,c.fee_code FROM student_document_requests r INNER JOIN student_fee_obligations o ON o.id=r.fee_obligation_id INNER JOIN fee_catalog c ON c.id=r.fee_catalog_item_id WHERE r.student_id=? AND r.document_type='TRANSCRIPT' AND r.status IN ('PENDING_PAYMENT','PAID') ORDER BY r.created_at DESC LIMIT 1 FOR UPDATE",[p.studentId]);
+   const pending=(pendingRows as Row[])[0];
+   if(pending)return {requestId:String(pending.id),documentId:String(pending.document_id),obligationId:String(pending.fee_obligation_id),feeCatalogItemId:String(pending.fee_catalog_item_id),feeName:String(pending.fee_name),feeCode:String(pending.fee_code),amount:moneyValue(pending.amount_snapshot),amountPaid:moneyValue(pending.amount_paid),balance:moneyValue(pending.balance),status:String(pending.status),reused:true};
+  }
+  const [catalogRows]=await c.execute('SELECT id,name,amount,category,is_active,fee_code FROM fee_catalog WHERE fee_code=? FOR SHARE',[p.feeCode]);
+  const catalog=(catalogRows as Row[])[0];
+  if(!catalog||!catalog.is_active)throw Object.assign(new Error('The designated document fee is missing or inactive in the Bursary Fee Catalog.'),{statusCode:409});
+  if(String(catalog.category)!=='COMPULSORY')throw Object.assign(new Error('Document processing fees must be configured as compulsory in the Bursary Fee Catalog.'),{statusCode:409});
+  const amount=moneyValue(catalog.amount);
+  if(amount<=0)throw new Error('The designated document fee amount is invalid.');
+  const requestId=crypto.randomUUID(),documentId='doc-'+requestId,obligationId=crypto.randomUUID(),syntheticSession='DOC-'+requestId;
+  await c.execute("INSERT INTO student_fee_obligations (id,student_id,programme_id,session,level,fee_catalog_item_id,fee_name_snapshot,fee_category_snapshot,fee_type_snapshot,allocation_priority_snapshot,amount_due,amount_paid,balance,status,due_date,source,generated_at) VALUES (?,?,?,?,?,?,?,?, 'PER_SESSION',0,?,0,?,'UNPAID',NULL,'DOCUMENT_REQUEST',CURRENT_TIMESTAMP(3))",[obligationId,p.studentId,p.programmeId,syntheticSession,p.level,catalog.id,catalog.name,'COMPULSORY',amount,amount]);
+  await c.execute("INSERT INTO student_document_requests (id,document_id,student_id,document_type,fee_catalog_item_id,fee_obligation_id,amount_snapshot,status,created_by,created_at) VALUES (?,?,?,?,?,?,?,'PENDING_PAYMENT',?,CURRENT_TIMESTAMP(3))",[requestId,documentId,p.studentId,p.documentType,catalog.id,obligationId,amount,p.createdBy]);
+  await audit(c,p.createdBy,'DOCUMENT_FEE_REQUEST_CREATED',requestId,{documentId,studentId:p.studentId,documentType:p.documentType,feeCode:p.feeCode,feeCatalogItemId:catalog.id,feeObligationId:obligationId,amount},p.ipAddress,'STUDENT_DOCUMENT_REQUEST');
+  return {requestId,documentId,obligationId,feeCatalogItemId:String(catalog.id),feeName:String(catalog.name),feeCode:String(catalog.fee_code),amount,amountPaid:0,balance:amount,status:'PENDING_PAYMENT',reused:false};
+ });
+}
+
+export async function getMysqlDocumentRequests(studentId:string,documentType?:'TRANSCRIPT'|'FINAL_CERTIFICATE'){
+ const c=await getConnection();try{
+  const [rows]=await c.execute("SELECT r.id AS request_id,r.document_id,r.student_id,r.document_type,r.fee_catalog_item_id,r.fee_obligation_id,r.amount_snapshot,r.status AS request_status,r.created_by,r.created_at,r.issued_at,o.amount_due,o.amount_paid,o.balance,o.status AS obligation_status,c.name AS fee_name,c.fee_code FROM student_document_requests r INNER JOIN student_fee_obligations o ON o.id=r.fee_obligation_id INNER JOIN fee_catalog c ON c.id=r.fee_catalog_item_id WHERE r.student_id=? AND (? IS NULL OR r.document_type=?) ORDER BY r.created_at DESC",[studentId,documentType??null,documentType??null]);
+  return (rows as Row[]).map(row=>({...row,amount_snapshot:moneyValue(row.amount_snapshot),amount_due:moneyValue(row.amount_due),amount_paid:moneyValue(row.amount_paid),balance:moneyValue(row.balance)}));
+ }finally{c.release();}
+}
+
+export async function getMysqlDocumentRequestByDocumentId(documentId:string){
+ const c=await getConnection();try{
+  const [rows]=await c.execute("SELECT r.id AS request_id,r.document_id,r.student_id,r.document_type,r.fee_catalog_item_id,r.fee_obligation_id,r.amount_snapshot,r.status AS request_status,r.created_by,r.created_at,r.issued_at,o.amount_due,o.amount_paid,o.balance,o.status AS obligation_status,c.name AS fee_name,c.fee_code FROM student_document_requests r INNER JOIN student_fee_obligations o ON o.id=r.fee_obligation_id INNER JOIN fee_catalog c ON c.id=r.fee_catalog_item_id WHERE r.document_id=?",[documentId]);
+  const row=(rows as Row[])[0];return row?{...row,amount_snapshot:moneyValue(row.amount_snapshot),amount_due:moneyValue(row.amount_due),amount_paid:moneyValue(row.amount_paid),balance:moneyValue(row.balance)}:null;
+ }finally{c.release();}
+}
+
+export async function markMysqlDocumentRequestIssued(documentId:string,actor:string,ipAddress:string|null){
+ return tx(async c=>{
+  const [rows]=await c.execute("SELECT r.id,r.status,o.balance,o.amount_due,o.amount_paid FROM student_document_requests r INNER JOIN student_fee_obligations o ON o.id=r.fee_obligation_id WHERE r.document_id=? FOR UPDATE",[documentId]);
+  const row=(rows as Row[])[0];if(!row)throw Object.assign(new Error('Document fee request was not found.'),{statusCode:404});
+  if(row.status==='ISSUED')return {issued:true,alreadyIssued:true};
+  if(moneyValue(row.balance)>0||moneyValue(row.amount_paid)+0.001<moneyValue(row.amount_due))throw Object.assign(new Error('The document fee has not been fully settled.'),{statusCode:409});
+  await c.execute("UPDATE student_document_requests SET status='ISSUED',issued_at=CURRENT_TIMESTAMP(3) WHERE id=?",[row.id]);
+  await audit(c,actor,'DOCUMENT_REQUEST_ISSUED',String(row.id),{documentId},ipAddress,'STUDENT_DOCUMENT_REQUEST');
+  return {issued:true,alreadyIssued:false};
+ });
+}
