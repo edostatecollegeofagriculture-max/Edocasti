@@ -34,5 +34,6 @@ jobs:
       - run: npm run test:payment-provider-fail-closed
       - run: npm run test:paystack
       - run: npm run test:payment-settlement
+      - run: npm run test:payment-provider-mode
       - run: npm run lint
       - run: npm run build
