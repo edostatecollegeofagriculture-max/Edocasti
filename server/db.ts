@@ -547,6 +547,13 @@ await client.query(
   }
 
   public getState(): Record<string, any> {
+    if (this.usePostgresState && (!this.postgresStateReady || this.postgresWriteError)) {
+      throw new Error(
+        '[EDOCASTI] Durable application state is unavailable because PostgreSQL persistence is not healthy. This process must be restarted after the persistence failure is investigated.',
+        this.postgresWriteError ? { cause: this.postgresWriteError } : undefined
+      );
+    }
+
     return this.state;
   }
 
@@ -583,6 +590,9 @@ await client.query(
       this.postgresWriteQueue = task.catch((err: unknown) => {
         this.postgresWriteError =
           err instanceof Error ? err : new Error(String(err));
+        // A failed durable write makes this process unsafe for further reads.
+        // Fail closed so handlers cannot serve the uncommitted in-memory snapshot.
+        this.postgresStateReady = false;
       });
 
       return;
@@ -598,10 +608,6 @@ await client.query(
   public async flushPendingWrites(): Promise<void> {
     if (!this.usePostgresState) return;
 
-    if (!this.postgresStateReady) {
-      throw new Error('[EDOCASTI] Cannot flush: PostgreSQL state is not initialized.');
-    }
-
     await this.postgresWriteQueue;
 
     if (this.postgresWriteError) {
@@ -609,6 +615,10 @@ await client.query(
         '[EDOCASTI] PostgreSQL persistence failed. Pending writes cannot be confirmed.',
         { cause: this.postgresWriteError }
       );
+    }
+
+    if (!this.postgresStateReady) {
+      throw new Error('[EDOCASTI] Cannot flush: PostgreSQL state is not initialized or is unavailable.');
     }
   }
 
