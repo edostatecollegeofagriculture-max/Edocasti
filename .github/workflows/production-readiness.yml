@@ -31,5 +31,6 @@ jobs:
       - run: npm run test:finance-mutation-guard
       - run: npm run test:public-api-guard
       - run: npm run test:public-request-rate-limit
+      - run: npm run test:payment-provider-fail-closed
       - run: npm run lint
       - run: npm run build
