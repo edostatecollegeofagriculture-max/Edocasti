@@ -1817,7 +1817,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                   </h3>
                   <p className="text-xs text-slate-600 dark:text-slate-300">
                     {feeSummary.totalOutstandingAll > 0
-                      ? `Settle ${feeSummary.outstandingItems.length} outstanding fee item(s) in one transaction via ${paymentChannel}. Formula: Applicable (₦${feeSummary.totalApplicableAll.toLocaleString('en-NG')}) − Paid (₦${feeSummary.totalPaidAll.toLocaleString('en-NG')}) − Waivers (₦${feeSummary.totalWaivedAll.toLocaleString('en-NG')}).`
+                      ? `Settle ${feeSummary.outstandingItems.length} outstanding fee item(s) individually through Paystack. Formula: Applicable (₦${feeSummary.totalApplicableAll.toLocaleString('en-NG')}) − Paid (₦${feeSummary.totalPaidAll.toLocaleString('en-NG')}) − Waivers (₦${feeSummary.totalWaivedAll.toLocaleString('en-NG')}).`
                       : 'Your compulsory and itemized fees are completely settled. Student ID Card and cleared receipts are active.'}
                   </p>
                 </div>
