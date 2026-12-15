@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { getPgClient } from '../neon';
 import { db } from '../db';
-import { listMysqlFeeCatalogItems, createMysqlFeeCatalogItem, updateMysqlFeeCatalogItem, designateMysqlFeeCatalogItem, resolveMysqlDesignatedDocumentFee, deleteMysqlFeeCatalogItem, listMysqlProgramFeeSchedules, getMysqlProgramFeeSchedule, createMysqlProgramFeeSchedule, addMysqlFeeScheduleItem, updateMysqlFeeScheduleItem, removeMysqlFeeScheduleItem, cloneMysqlProgramFeeSchedule, publishMysqlProgramFeeSchedule, unpublishMysqlProgramFeeSchedule, setMysqlFeeScheduleActive, getMysqlStudentFees, getMysqlStudentPaymentHistory, recordMysqlFeePayment, generateMysqlStudentFeeObligations } from './mysqlFeeRepository';
+import { listMysqlFeeCatalogItems, createMysqlFeeCatalogItem, updateMysqlFeeCatalogItem, designateMysqlFeeCatalogItem, resolveMysqlDesignatedDocumentFee, deleteMysqlFeeCatalogItem, listMysqlProgramFeeSchedules, getMysqlProgramFeeSchedule, createMysqlProgramFeeSchedule, addMysqlFeeScheduleItem, updateMysqlFeeScheduleItem, removeMysqlFeeScheduleItem, cloneMysqlProgramFeeSchedule, publishMysqlProgramFeeSchedule, unpublishMysqlProgramFeeSchedule, setMysqlFeeScheduleActive, getMysqlStudentFees, getMysqlStudentPaymentHistory, recordMysqlFeePayment, generateMysqlStudentFeeObligations, activateMysqlAdmissionFeeObligations, listMysqlRetryableAdmissionFeeActivations } from './mysqlFeeRepository';
 
 function reqText(value: unknown, field: string, maxLen = 150): string {
   if (typeof value !== 'string') {
@@ -1759,7 +1759,9 @@ export async function activateAdmissionFeeObligations(params: {
     lockAcquired = true;
 
     let alreadyCompleted = false;
-    const client = await getPgClient();
+    if (db.getDatabaseAdapter() === 'mysql') return activateMysqlAdmissionFeeObligations({ applicationId: appId, studentId: sid, programmeId: pid, session: sess, level: lvl, activatedBy: actor, ipAddress: ipAddr });
+
+  const client = await getPgClient();
     if (!client) throw new Error('PostgreSQL is not configured.');
     try {
       await client.query('BEGIN');
@@ -1937,6 +1939,8 @@ export async function activateAdmissionFeeObligations(params: {
 
 export async function listRetryableAdmissionFeeActivations(limit = 50) {
   const safeLimit = Math.min(Math.max(Number.isFinite(limit) ? Math.trunc(limit) : 50, 1), 200);
+  if (db.getDatabaseAdapter() === 'mysql') return listMysqlRetryableAdmissionFeeActivations(limit);
+
   const client = await getPgClient();
   if (!client) throw new Error('PostgreSQL is not configured.');
   try {
