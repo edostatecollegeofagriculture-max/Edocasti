@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import { applyVerifiedPaymentToLedger } from '../server/services/paymentSettlement';
+
+function fixture(amount = 100, paymentAmount = 100) {
+  const student = { id: 'student-1', userId: 'user-1', acceptanceFeePaid: false };
+  const invoice = { id: 'invoice-1', studentId: student.id, amount, amountPaid: 0, status: 'UNPAID' };
+  const payment = {
+    id: 'payment-1',
+    reference: 'EDOCASTI-PSK-1-test',
+    provider: 'Paystack',
+    providerTransactionId: null,
+    studentId: student.id,
+    invoiceId: invoice.id,
+    feeItemId: 'invoice-invoice-1',
+    amount: paymentAmount,
+    amountKobo: Math.round(paymentAmount * 100),
+    status: 'PENDING',
+  };
+  const state = { students: [student], invoices: [invoice], payments: [payment], applications: [] as any[], studentFeeObligations: [] as any[] };
+  const feeItem = { id: payment.feeItemId, sourceType: 'INVOICE', sourceId: invoice.id, balanceRemaining: amount };
+  return { state, student, invoice, payment, feeItem };
+}
+
+const verified = { id: 123456, reference: 'EDOCASTI-PSK-1-test', gateway_response: 'Successful' };
+const now = '2026-12-15T12:00:00Z';
+
+{
+  const f = fixture(100, 100);
+  const result = applyVerifiedPaymentToLedger({
+    ...f, transaction: verified, verifiedAt: now, verifiedBy: 'Paystack server-to-server verification',
+  });
+  assert.equal(result.ok, true);
+  assert.equal(f.payment.status, 'VERIFIED');
+  assert.equal(f.invoice.amountPaid, 100);
+  assert.equal(f.invoice.status, 'PAID');
+  assert.ok(f.payment.receiptNumber.startsWith('EDOCASTI-RCP-'));
+}
+
+{
+  const f = fixture(100, 30);
+  f.feeItem.balanceRemaining = 100;
+  const result = applyVerifiedPaymentToLedger({
+    ...f, transaction: verified, verifiedAt: now, verifiedBy: 'Paystack server-to-server verification',
+  });
+  assert.equal(result.ok, true);
+  assert.equal(f.invoice.amountPaid, 30);
+  assert.equal(f.invoice.status, 'PARTIAL');
+}
+
+{
+  const f = fixture(100, 30);
+  f.state.payments.push({
+    id: 'payment-other', provider: 'Paystack', providerTransactionId: '123456',
+    status: 'VERIFIED', amount: 30, studentId: 'student-2',
+  });
+  const before = JSON.stringify(f.state);
+  const result = applyVerifiedPaymentToLedger({
+    ...f, transaction: verified, verifiedAt: now, verifiedBy: 'Paystack server-to-server verification',
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.message, /already been credited/i);
+  assert.equal(JSON.stringify(f.state), before, 'Rejected duplicate transactions must not mutate financial state.');
+}
+
+{
+  const student = { id: 'student-2', userId: 'user-2' };
+  const obligation = {
+    id: 'obligation-1', studentId: student.id, amountDue: 100, amountPaid: 20,
+    balance: 80, status: 'PARTIALLY_PAID',
+  };
+  const payment = {
+    id: 'payment-2', reference: 'EDOCASTI-PSK-2-test', provider: 'Paystack',
+    studentId: student.id, feeItemId: 'obligation-obligation-1', amount: 30,
+    amountKobo: 3000, status: 'PENDING',
+  };
+  const state = { students: [student], invoices: [], payments: [payment], applications: [], studentFeeObligations: [obligation] };
+  const feeItem = { id: payment.feeItemId, sourceType: 'OBLIGATION', sourceId: obligation.id, amountPaid: 20, amountDue: 100, balanceRemaining: 80 };
+  const result = applyVerifiedPaymentToLedger({
+    state, payment, student, feeItem, invoice: null,
+    transaction: { ...verified, reference: payment.reference },
+    verifiedAt: now, verifiedBy: 'Paystack server-to-server verification',
+  });
+  assert.equal(result.ok, true);
+  assert.equal(obligation.amountPaid, 50);
+  assert.equal(obligation.balance, 50);
+  assert.equal(obligation.status, 'PARTIALLY_PAID');
+}
+
+{
+  const student = { id: 'student-3', userId: 'user-3', acceptanceFeePaid: false };
+  const payment = {
+    id: 'payment-3', reference: 'EDOCASTI-PSK-3-test', provider: 'Paystack',
+    studentId: student.id, feeItemId: 'acceptance-student-3', amount: 15000,
+    amountKobo: 1500000, status: 'PENDING', channel: 'Paystack',
+  };
+  const state = { students: [student], invoices: [], payments: [payment], applications: [], studentFeeObligations: [] as any[] };
+  const feeItem = { id: payment.feeItemId, sourceType: 'ACCEPTANCE', sourceId: student.id, amountDue: 15000, amountPaid: 0, amountWaived: 0, balanceRemaining: 15000 };
+  const result = applyVerifiedPaymentToLedger({
+    state, payment, student, feeItem, invoice: null,
+    transaction: { ...verified, reference: payment.reference },
+    verifiedAt: now, verifiedBy: 'Paystack server-to-server verification',
+  });
+  assert.equal(result.ok, true);
+  assert.equal(student.acceptanceFeePaid, true);
+  assert.equal(student.acceptancePaymentRef, payment.reference);
+}
+
+{
+  const f = fixture(100, 101);
+  const before = JSON.stringify(f.state);
+  const result = applyVerifiedPaymentToLedger({
+    ...f, transaction: verified, verifiedAt: now, verifiedBy: 'Paystack server-to-server verification',
+  });
+  assert.equal(result.ok, false);
+  assert.equal(JSON.stringify(f.state), before, 'Overpayments must be rejected without mutation.');
+}
+
+process.stdout.write('Payment settlement tests passed: full/partial invoice settlement, duplicate transaction rejection, obligation allocation, acceptance-fee unlock and overpayment protection.\n');
