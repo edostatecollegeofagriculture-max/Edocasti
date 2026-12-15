@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import { getPgClient } from './neon';
+import { validateProductionEnvironment } from './productionReadiness';
 
 const DB_FILE = path.resolve(
   process.cwd(),
@@ -116,6 +117,10 @@ class DatabaseEngine {
   private state: Record<string, any>;
 
   constructor() {
+    // Validate production persistence before loadDatabase() can touch local JSON.
+    // This guard runs during module initialization, before any DB filesystem work.
+    validateProductionEnvironment();
+
     if (
       process.env.EDOCASTI_READ_ONLY_DATA !== 'true' &&
       !this.usePostgresState
@@ -255,27 +260,9 @@ await client.query(
         const reconciled = this.reconcileLoadedState(this.state);
 
         if (reconciled) {
-          const updated = await client.query(
-            `UPDATE ecasti_application_state
-                SET state = $1::jsonb,
-                    revision = revision + 1,
-                    updated_at = NOW()
-              WHERE singleton_id = 1
-                AND revision = $2
-              RETURNING revision`,
-            [JSON.stringify(this.state), this.postgresRevision]
+          throw new Error(
+            '[EDOCASTI] Persistent state requires reconciliation. Startup will not modify durable records. Review and apply a separately approved maintenance operation before restarting.'
           );
-
-          if (updated.rowCount !== 1 || updated.rows.length !== 1) {
-            throw new Error('[EDOCASTI] Persistent state revision changed during initialization.');
-          }
-
-          const nextRevision = Number(updated.rows[0].revision);
-          if (!Number.isSafeInteger(nextRevision) || nextRevision !== revision + 1) {
-            throw new Error('[EDOCASTI] Persistent state revision verification failed.');
-          }
-
-          this.postgresRevision = nextRevision;
         }
 
         console.log('[EDOCASTI] Loaded durable application state from PostgreSQL.');
@@ -555,7 +542,18 @@ await client.query(
     return seed;
   }
 
+  public isPersistentStoreReady(): boolean {
+    return !this.usePostgresState || this.postgresStateReady;
+  }
+
   public getState(): Record<string, any> {
+    if (this.usePostgresState && (!this.postgresStateReady || this.postgresWriteError)) {
+      throw new Error(
+        '[EDOCASTI] Durable application state is unavailable because PostgreSQL persistence is not healthy. This process must be restarted after the persistence failure is investigated.',
+        this.postgresWriteError ? { cause: this.postgresWriteError } : undefined
+      );
+    }
+
     return this.state;
   }
 
@@ -592,6 +590,9 @@ await client.query(
       this.postgresWriteQueue = task.catch((err: unknown) => {
         this.postgresWriteError =
           err instanceof Error ? err : new Error(String(err));
+        // A failed durable write makes this process unsafe for further reads.
+        // Fail closed so handlers cannot serve the uncommitted in-memory snapshot.
+        this.postgresStateReady = false;
       });
 
       return;
@@ -607,10 +608,6 @@ await client.query(
   public async flushPendingWrites(): Promise<void> {
     if (!this.usePostgresState) return;
 
-    if (!this.postgresStateReady) {
-      throw new Error('[EDOCASTI] Cannot flush: PostgreSQL state is not initialized.');
-    }
-
     await this.postgresWriteQueue;
 
     if (this.postgresWriteError) {
@@ -618,6 +615,10 @@ await client.query(
         '[EDOCASTI] PostgreSQL persistence failed. Pending writes cannot be confirmed.',
         { cause: this.postgresWriteError }
       );
+    }
+
+    if (!this.postgresStateReady) {
+      throw new Error('[EDOCASTI] Cannot flush: PostgreSQL state is not initialized or is unavailable.');
     }
   }
 

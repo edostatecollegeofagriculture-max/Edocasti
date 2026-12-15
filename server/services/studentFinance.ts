@@ -980,8 +980,8 @@ export function evaluateDocumentPaymentGate(
   let documentFeeSource: DocumentPaymentGateResult['documentFeeSource'] = resolution.ok
     ? 'BURSARY_FEE_CATALOG'
     : 'UNAVAILABLE';
-  const documentFeeError = resolution.ok ? null : resolution.message;
-  const documentFeeErrorCode = resolution.ok ? null : resolution.errorCode;
+  const documentFeeError = resolution.ok === false ? resolution.message : null;
+  const documentFeeErrorCode = resolution.ok === false ? resolution.errorCode : null;
 
   if (existingDocInvoice) {
     documentFeeAmount = normalizeMoney(existingDocInvoice.amount);
@@ -1034,7 +1034,7 @@ export function evaluateDocumentPaymentGate(
       `${docLabel} (${resolution.feeName} [${resolution.feeCode}]): ₦${resolution.amount.toLocaleString('en-NG')} (invoice issued upon generation)`
     );
   }
-  if (!resolution.ok) {
+  if (resolution.ok === false) {
     statusLines.push(`Document fee configuration error: ${resolution.message}`);
   }
 

@@ -1,0 +1,91 @@
+{
+  "review": "EDOCASTI B4 concurrent-writer and revision-conflict control review",
+  "result": "PASS",
+  "reviewedOn": "2026-12-15",
+  "branch": "safety/production-readiness-guards",
+  "reviewedSourceCommit": "d92a0d8d0b87f356072954911526d27e761c8d42",
+  "corroboratingCiRun": {
+    "name": "Isolated PostgreSQL state-store integration",
+    "runNumber": 24,
+    "runId": 49485509856,
+    "url": "https://github.com/edostatecollegeofagriculture-max/Edocasti/actions/runs/49485509856",
+    "testedCommit": "172f8cd9c8db0d80d66045ce00cf6707baa7d4a3",
+    "jobId": 152339119322,
+    "conclusion": "success"
+  },
+  "reviewedFiles": [
+    "server/db.ts",
+    "scripts/test-postgres-state-store.ts"
+  ],
+  "controlReview": {
+    "compareAndSwapUpdate": "UPDATE ecasti_application_state ... WHERE singleton_id = 1 AND revision = $expectedRevision RETURNING revision",
+    "databaseLostUpdatePrevention": "PASS",
+    "revisionIncrementValidation": "PASS",
+    "clientReleaseInFinally": "PASS",
+    "failedWriteRecordedAndSubsequentWritesBlocked": "PASS",
+    "flushSurfacesPersistenceFailure": "PASS",
+    "concurrentWriterRuntimeEvidence": "PASS"
+  },
+  "runtimeEvidence": {
+    "independentProcessesLoadSameRevisionBeforeRelease": true,
+    "simultaneousWriteAttempts": true,
+    "successfulCommits": 1,
+    "rejectedStaleWriters": 1,
+    "resultingDatabaseRevision": 3,
+    "winningValueReadAfterAnotherProcessRestart": true,
+    "losingProcessMarkedUnreadyAfterConflict": true,
+    "losingProcessStateReadBlocked": true,
+    "losingProcessSubsequentWriteBlocked": true
+  },
+  "followUpFinding": {
+    "id": "B4-F1",
+    "severity": "HIGH",
+    "title": "Losing process retains its mutated in-memory state after durable write conflict",
+    "evidence": "saveState() serializes the already-mutated in-memory object and queues persistence. When persistStateToPostgres() detects a stale revision, the queue records postgresWriteError and flushPendingWrites() rejects, but the code does not restore the previous in-memory snapshot, make getState() unavailable, or mark postgresStateReady false. getState() continues returning this.state.",
+    "impact": "The losing process can potentially serve reads from a state snapshot that was not committed to PostgreSQL, even though subsequent persistence attempts fail. The CI test verifies the durable database winner and process restart, but does not test read behavior inside the losing process after conflict.",
+    "requiredClosure": "Implemented and validated: after a durable write failure, the process is marked unready, getState() rejects reads, and saveState() rejects further writes. The updated isolated PostgreSQL concurrency regression test verifies these conditions.",
+    "status": "CLOSED_BY_FAIL_CLOSED_REMEDIATION"
+  },
+  "conclusion": "B4 PASS: database compare-and-swap prevents stale overwrites, and a losing process fails closed after a rejected durable write. The updated isolated PostgreSQL integration, production readiness tests, TypeScript validation, production build, and cleanup all passed.",
+  "safety": {
+    "codeModified": false,
+    "databaseAccessed": false,
+    "migrationsRun": false,
+    "productionOrNeonAccessed": false,
+    "existingLocalB9DatabasesTouched": false,
+    "deploymentOrMergePerformed": false
+  },
+  "provenance": "Source review of the branch implementation and integration test, corroborated by the successful GitHub Actions job log.",
+  "remediation": {
+    "status": "IMPLEMENTED_CI_PENDING",
+    "sourceCommits": [
+      "fea5bce685e573dae16f2119a3a8fac16a5dae2c",
+      "61893ce22d871481c4c00e41475f90d3241124d6"
+    ],
+    "behavior": [
+      "A durable write failure marks the process-local PostgreSQL state store unready.",
+      "getState() refuses reads while the store is unready or a write error is recorded.",
+      "flushPendingWrites() preserves the underlying persistence failure as the primary reported error.",
+      "The concurrency integration test asserts the losing process cannot read state or submit another write."
+    ],
+    "validation": {
+      "productionReadinessWorkflow": {
+        "runId": 49486340646,
+        "conclusion": "success",
+        "url": "https://github.com/edostatecollegeofagriculture-max/Edocasti/actions/runs/49486340646"
+      },
+      "postgresIntegrationWorkflow": {
+        "runNumber": 36,
+        "runId": 49486340615,
+        "url": "https://github.com/edostatecollegeofagriculture-max/Edocasti/actions/runs/49486340615",
+        "event": "pull_request",
+        "testedHead": "61893ce22d871481c4c00e41475f90d3241124d6",
+        "conclusion": "success",
+        "assertions": [
+          "[PASS] Losing process fails closed: state reads and subsequent writes are blocked after conflict.",
+          "[PASS] Concurrent independent writers: one commit and one revision conflict."
+        ]
+      }
+    }
+  }
+}

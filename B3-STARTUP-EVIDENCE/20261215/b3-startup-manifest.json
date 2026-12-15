@@ -1,0 +1,81 @@
+{
+  "test": "EDOCASTI B3 local production bundle startup rejection",
+  "result": "PASS",
+  "executionDate": "2026-12-15",
+  "branch": "safety/production-readiness-guards",
+  "testedCommit": "43df9cf250df63d883e60ae296da7cc058f652b7",
+  "executionEnvironment": {
+    "platform": "Windows",
+    "node": "v24.18.0",
+    "npm": "11.16.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.0"
+  },
+  "worktree": {
+    "mode": "temporary detached Git worktree",
+    "path": "edocasti-b3-isolated-test",
+    "created": true,
+    "removed": true,
+    "originalWorkingTreeModified": false
+  },
+  "checks": [
+    {
+      "command": "npm ci (NODE_ENV=development)",
+      "result": "PASS"
+    },
+    {
+      "command": "npm ls typescript --depth=0",
+      "result": "PASS - typescript@7.0.2"
+    },
+    {
+      "command": "npx --no-install tsc --version",
+      "result": "PASS - Version 7.0.2"
+    },
+    {
+      "command": "npm run test:production-readiness",
+      "result": "PASS"
+    },
+    {
+      "command": "npm run lint",
+      "result": "PASS - tsc --noEmit"
+    },
+    {
+      "command": "npm run build",
+      "result": "PASS - Vite client build and server.js bundle produced"
+    },
+    {
+      "test": "Built server negative startup",
+      "result": "PASS",
+      "environment": {
+        "NODE_ENV": "production",
+        "DATABASE_URL": "",
+        "EDOCASTI_USE_POSTGRES_STATE": "false",
+        "EDOCASTI_EXPECTED_DATABASE_NAME": "",
+        "JWT_SECRET": "",
+        "CORS_ORIGIN": "",
+        "FEE_MANAGEMENT_ENABLED": "false",
+        "EDOCASTI_ALLOW_STARTUP_MIGRATIONS": "false"
+      },
+      "assertions": [
+        "Process exited unsuccessfully",
+        "Expected Production configuration rejected message observed",
+        "No Server listening message emitted",
+        "Forbidden local JSON data directory not created"
+      ]
+    }
+  ],
+  "safety": {
+    "databaseCredentialsSupplied": false,
+    "databaseConnectionAttempted": false,
+    "migrationsRun": false,
+    "deploymentPerformed": false,
+    "commitOrPushPerformedByTest": false
+  },
+  "buildNote": "Non-fatal Vite warning: some client chunks exceed 500 kB after minification.",
+  "limitations": [
+    "This is a local production-bundle test, not a Render runtime boot test.",
+    "No production database or institutional data was accessed.",
+    "This result does not authorize merge, deployment, or startup migrations."
+  ],
+  "provenance": "Recorded from the operator-provided PowerShell execution output in this conversation."
+}

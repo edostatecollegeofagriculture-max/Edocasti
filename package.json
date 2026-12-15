@@ -24,7 +24,10 @@
     "test:role-access": "tsx scripts/test-role-access.ts",
     "test:result-approval-authorization": "tsx scripts/test-result-approval-authorization.ts",
     "test:demo-data-authorization": "tsx scripts/test-demo-data-authorization.ts",
-    "test:document-fee-catalog": "tsx scripts/test-document-fee-catalog.ts"
+    "test:document-fee-catalog": "tsx scripts/test-document-fee-catalog.ts",
+    "test:production-readiness": "tsx scripts/test-production-readiness.ts",
+    "test:postgres-state-store": "tsx scripts/test-postgres-state-store.ts",
+    "test:migration-runner-safety": "tsx scripts/test-migration-runner-safety.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
