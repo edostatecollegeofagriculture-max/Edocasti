@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { settleStudentAcceptanceFeeMock } from '../server/services/acceptanceFee';
+
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'edocasti-payment-guard-'));
+process.env.NODE_ENV = 'test';
+process.env.EDOCASTI_DATABASE_ADAPTER = 'json';
+process.env.EDOCASTI_DATA_FILE = path.join(tempDir, 'isolated-test-state.json');
+
+try {
+  const finance = await import('../server/services/studentFinance');
+  const state = {
+    invoices: [{ id: 'inv-1', studentId: 'student-1', amount: 100, amountPaid: 0, status: 'UNPAID' }],
+    payments: [],
+    students: [{ id: 'student-1', acceptanceFeePaid: false }],
+  };
+  const student = state.students[0];
+  const before = JSON.stringify(state);
+
+  function assertUnavailable(operation: () => unknown) {
+    let caught: any;
+    try {
+      operation();
+    } catch (error) {
+      caught = error;
+    }
+    assert.ok(caught instanceof Error, 'Payment settlement must throw while no verified provider is configured.');
+    assert.equal(caught.statusCode, 503);
+    assert.equal(caught.code, 'PAYMENT_PROVIDER_NOT_CONFIGURED');
+  }
+
+  assertUnavailable(() => settleStudentAcceptanceFeeMock(state, student));
+  assertUnavailable(() => finance.payIndividualFeeItem(state, student, 'fee-1', 'Remita', 'Test Student'));
+  assertUnavailable(() => finance.payConsolidatedOutstanding(state, student, true, 'Remita', 'Test Student'));
+  assert.equal(JSON.stringify(state), before, 'Unavailable payment services must not mutate invoices, payments or student access flags.');
+} finally {
+  fs.rmSync(tempDir, { recursive: true, force: true });
+}
+
+process.stdout.write('Unconfigured payment-provider services fail closed without changing financial state.\n');
