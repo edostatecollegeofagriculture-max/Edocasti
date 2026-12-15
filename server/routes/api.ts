@@ -3945,10 +3945,10 @@ apiRouter.get('/students/me', authenticateToken, async (req: AuthenticatedReques
       acceptanceFeeAmount: acceptanceAmount,
       idCardEligible: feeSummary.idCardEligible,
       totalOutstandingCompulsory: feeSummary.totalOutstandingCompulsory,
-      outstandingCompulsoryItems: feeSummary.outstandingCompulsoryItems.map((item) => ({
+      outstandingCompulsoryItems: feeSummary.outstandingCompulsoryItems.map((item:any) => ({
         id: item.id,
         title: item.title,
-        balance: item.balanceRemaining,
+        balance: item.balance ?? item.balanceRemaining,
       })),
     },
   });
