@@ -99,3 +99,24 @@ export async function recordMysqlFeePayment(p:{studentId:string;amount:number;me
   throw error;
  }
 }
+
+
+export async function generateMysqlStudentFeeObligations(studentId:string,programmeId:string,session:string,level:string,source:'ADMISSION'|'NEW_SESSION',actor:string,ipAddress:string|null){
+ return tx(async conn=>{
+  const [scheduleRows]=await conn.execute("SELECT id FROM program_fee_schedule WHERE programme_id=? AND session=? AND level=? AND status='PUBLISHED' AND is_active=TRUE FOR SHARE",[programmeId,session,level]);
+  const schedule=(scheduleRows as Row[])[0];if(!schedule)throw new Error('No active published fee schedule exists for this programme, session and level.');
+  const [candidateRows]=await conn.execute("SELECT fee_catalog_item_id,fee_name_snapshot,fee_category_snapshot,fee_type_snapshot,allocation_priority,amount_override,base_amount_snapshot FROM program_fee_schedule_items WHERE schedule_id=? "+(source==='NEW_SESSION'?"AND fee_type_snapshot='PER_SESSION'":'')+" ORDER BY allocation_priority,fee_catalog_item_id",[schedule.id]);
+  const candidates=candidateRows as Row[];if(!candidates.length)throw new Error(source==='ADMISSION'?'The published schedule has no fee items.':'The published schedule has no per-session fee items for this session.');
+  const obligationIds:string[]=[];let total=0;
+  for(const item of candidates){
+   const id=crypto.randomUUID(),amount=moneyValue(item.amount_override??item.base_amount_snapshot);
+   try{
+    await conn.execute("INSERT INTO student_fee_obligations (id,student_id,programme_id,session,level,fee_catalog_item_id,fee_name_snapshot,fee_category_snapshot,fee_type_snapshot,allocation_priority_snapshot,amount_due,amount_paid,balance,status,due_date,source,generated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,'UNPAID',NULL,?,CURRENT_TIMESTAMP(3))",[id,studentId,programmeId,session,level,item.fee_catalog_item_id,item.fee_name_snapshot,item.fee_category_snapshot,item.fee_type_snapshot,item.allocation_priority,amount,amount,source]);
+    obligationIds.push(id);total=Math.round((total+amount)*100)/100;
+   }catch(error:any){if(error?.code==='ER_DUP_ENTRY')continue;throw error;}
+  }
+  const generatedCount=obligationIds.length,skippedCount=candidates.length-generatedCount;
+  if(generatedCount>0)await audit(conn,actor,'STUDENT_FEE_OBLIGATIONS_GENERATED',studentId,{scheduleId:schedule.id,programmeId,session,level,source,generatedCount,skippedCount,totalAmount:total},ipAddress,'STUDENT');
+  return{studentId,scheduleId:schedule.id,session,source,generatedCount,skippedCount,totalAmount:total,obligationIds};
+ });
+}
