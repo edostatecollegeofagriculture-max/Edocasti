@@ -9,6 +9,8 @@ on:
       - 'server/persistence/**'
       - 'scripts/test-sqlite-state-store.ts'
       - 'scripts/test-mysql-state-store.ts'
+      - 'scripts/test-mysql-fee-schema.ts'
+      - 'database/mysql/**'
       - 'package.json'
       - 'package-lock.json'
   pull_request:
@@ -61,5 +63,6 @@ jobs:
       - run: npm ci
       - run: npm run test:sqlite-state-store
       - run: npm run test:mysql-state-store
+      - run: npm run test:mysql-fee-schema
       - run: npm run lint
       - run: npm run build

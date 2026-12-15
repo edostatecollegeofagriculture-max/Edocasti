@@ -35,7 +35,8 @@
     "test:mysql-state-store": "tsx scripts/test-mysql-state-store.ts",
     "db:export:sqlite-state": "tsx scripts/export-sqlite-state.ts",
     "db:import:mysql-state": "tsx scripts/import-mysql-state.ts",
-    "test:payment-provider-fail-closed": "tsx scripts/test-payment-provider-fail-closed.ts"
+    "test:payment-provider-fail-closed": "tsx scripts/test-payment-provider-fail-closed.ts",
+    "test:mysql-fee-schema": "tsx scripts/test-mysql-fee-schema.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
