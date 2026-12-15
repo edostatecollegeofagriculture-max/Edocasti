@@ -43,7 +43,7 @@ const paidState = {
 for (const field of ['amount', 'studentId', 'session']) {
   assert.equal(
     check('PUT', '/api/v1/finance/invoices/inv-1', { [field]: field === 'amount' ? 200 : 'changed' }, paidState)?.code,
-    'INVOICE_WITH_VERIFIED_PAYMENT_LOCKED',
+    'INVOICE_WITH_PAYMENT_HISTORY_LOCKED',
     field
   );
 }
@@ -54,7 +54,7 @@ assert.equal(
     invoices: [{ id: 'inv-pending', studentId: 's1', amount: 100 }],
     payments: [{ id: 'pay-pending', invoiceId: 'inv-pending', status: 'PENDING', amount: 100 }],
   })?.code,
-  'INVOICE_WITH_VERIFIED_PAYMENT_LOCKED'
+  'INVOICE_WITH_PAYMENT_HISTORY_LOCKED'
 );
 
 // Payment history is immutable; invoice deletion is blocked whenever payment history exists.
