@@ -356,7 +356,7 @@ await client.query(
       client.release();
     }
   }
-  }
+
   private loadDatabase(): Record<string, any> {
     // PostgreSQL mode must not import or reconcile local JSON state.
     if (this.usePostgresState || this.useMysqlState || this.useSqliteState) {
