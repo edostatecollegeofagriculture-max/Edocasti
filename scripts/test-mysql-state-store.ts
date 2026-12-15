@@ -38,6 +38,17 @@ try {
   db = databaseModule.db;
 
   const syntheticState = db.generateSeedData();
+  // Production startup must refuse to reconcile durable records. Normalize only
+  // this synthetic CI fixture before inserting it into the disposable database.
+  const normalizeSyntheticState = (db as any).reconcileLoadedState.bind(db);
+  let normalized = false;
+  for (let pass = 0; pass < 10; pass += 1) {
+    if (!normalizeSyntheticState(syntheticState)) {
+      normalized = true;
+      break;
+    }
+  }
+  assert.equal(normalized, true, 'Synthetic MySQL fixture must be stable before startup.');
   syntheticState.integrationMarker = 'mysql-ci-synthetic-state';
 
   await adminPool.query('DELETE FROM ecasti_application_state');
