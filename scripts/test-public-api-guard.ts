@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { selectPublicSettings } from '../server/publicApiGuard';
+import { selectPublicSettings } from '../server/publicSettings';
 
 const selected = selectPublicSettings({
   institutionName: 'EDOCASTI',
