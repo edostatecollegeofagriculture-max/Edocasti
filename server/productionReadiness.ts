@@ -85,7 +85,7 @@ export function validateProductionEnvironment(
 
   const paystackEnabled = env.PAYSTACK_ENABLED === 'true';
   if (paystackEnabled && env.NODE_ENV === 'production' && adapter === 'mysql' && env.PAYSTACK_MYSQL_LEDGER_APPROVED !== 'true') {
-    errors.push('PAYSTACK_MYSQL_LEDGER_APPROVED must be true only after the MySQL provider ledger, acceptance-fee workflow, and downstream payment gates have passed production acceptance testing.');
+    errors.push('PAYSTACK_MYSQL_LEDGER_APPROVED must be true only after the MySQL provider ledger, acceptance-fee workflow, per-request transcript/certificate fee ledger, document release gates, and downstream payment controls have passed production acceptance testing.');
   }
 
   if (paystackEnabled) {
