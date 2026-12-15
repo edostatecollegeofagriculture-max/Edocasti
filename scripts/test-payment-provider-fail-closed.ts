@@ -36,7 +36,7 @@ try {
   assertUnavailable(() => finance.payConsolidatedOutstanding(state, student, true, 'Remita', 'Test Student'));
   assert.equal(JSON.stringify(state), before, 'Unavailable payment services must not mutate invoices, payments or student access flags.');
 
-  const apiSource = fs.readFileSync(new URL('../server/routes/api.ts', import.meta.url), 'utf8');
+  const apiSource = fs.readFileSync(new URL('../server/routes/api.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     const acceptanceRouteStart = apiSource.indexOf("apiRouter.post(\n  '/admissions/:appId/pay-acceptance'");
   const acceptanceRouteEnd = apiSource.indexOf("apiRouter.post('/admissions/:appId/accept-offer'", acceptanceRouteStart);
   assert.ok(acceptanceRouteStart >= 0 && acceptanceRouteEnd > acceptanceRouteStart, 'Acceptance-fee route must remain present and bounded.');
