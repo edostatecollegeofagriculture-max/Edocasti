@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import { selectPublicSettings } from '../server/publicSettings';
+import { isPublicSettingsRequest, selectPublicSettings } from '../server/publicSettings';
+
+assert.equal(isPublicSettingsRequest('GET', '/api/v1/settings'), true);
+assert.equal(isPublicSettingsRequest('GET', '/API/V1/SETTINGS/'), true);
+assert.equal(isPublicSettingsRequest('GET', '/api/v1/settings?x=1'), true);
+assert.equal(isPublicSettingsRequest('POST', '/api/v1/settings'), false);
 
 const selected = selectPublicSettings({
   institutionName: 'EDOCASTI',

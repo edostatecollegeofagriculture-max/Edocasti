@@ -23,7 +23,7 @@ export function evaluateFinanceMutationGuard(
   state: FinanceState
 ): FinanceGuardDecision {
   const verb = method.toUpperCase();
-  const pathname = requestPath.split('?')[0];
+  const pathname = requestPath.split('?')[0].replace(/\/+$/, '').toLowerCase();
   const payload = body && typeof body === 'object' && !Array.isArray(body)
     ? body as Record<string, unknown>
     : {};
@@ -95,7 +95,7 @@ export function evaluateFinanceMutationGuard(
 
 export function financeMutationGuard(req: Request, res: Response, next: NextFunction): void {
   const verb = req.method.toUpperCase();
-  const pathname = req.path;
+  const pathname = req.path.replace(/\/+$/, '').toLowerCase();
   if (!/^\/api\/v1\/finance\//.test(pathname)) {
     next();
     return;

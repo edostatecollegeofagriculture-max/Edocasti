@@ -30,3 +30,9 @@ export function selectPublicSettings(settings: Record<string, unknown>): Record<
   }
   return result;
 }
+
+/** Normalize Express' case-insensitive and non-strict route matching before guarding it. */
+export function isPublicSettingsRequest(method: string, requestPath: string): boolean {
+  const normalizedPath = requestPath.split('?')[0].replace(/\/+$/, '').toLowerCase();
+  return method.toUpperCase() === 'GET' && normalizedPath === '/api/v1/settings';
+}

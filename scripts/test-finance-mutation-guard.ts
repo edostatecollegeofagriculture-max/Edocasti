@@ -12,6 +12,10 @@ function check(
   return evaluateFinanceMutationGuard(method, path, body, state);
 }
 
+// Express routes are case-insensitive and non-strict; guards must normalize paths.
+assert.equal(check('POST', '/API/V1/FINANCE/INVOICES/', { studentId: 's1', title: 'Tuition', amount: 100, status: 'PAID' })?.code, 'INVOICE_SETTLEMENT_FIELDS_SERVER_CONTROLLED');
+assert.equal(check('DELETE', '/API/V1/FINANCE/PAYMENTS/pay-1/')?.code, 'PAYMENT_LEDGER_RECORD_IMMUTABLE');
+
 // A new invoice cannot be created with a client-supplied paid status or balance.
 assert.equal(
   check('POST', '/api/v1/finance/invoices', { studentId: 's1', title: 'Tuition', amount: 100, status: 'PAID' })?.code,
@@ -29,7 +33,7 @@ assert.equal(
 // An invoice update cannot forge settlement or provider confirmation fields.
 for (const field of ['status', 'amountPaid', 'paidAt', 'paymentReference', 'providerReference']) {
   assert.equal(
-    check('PUT', '/api/v1/finance/invoices/inv-1', { [field]: field === 'status' ? 'PAID' : 'forged' })?.code,
+    check('PUT', '/API/V1/FINANCE/INVOICES/inv-1/', { [field]: field === 'status' ? 'PAID' : 'forged' })?.code,
     'INVOICE_SETTLEMENT_FIELDS_SERVER_CONTROLLED',
     field
   );
