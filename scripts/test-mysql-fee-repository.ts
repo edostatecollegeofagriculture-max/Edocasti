@@ -27,6 +27,25 @@ await r.setMysqlFeeScheduleActive(schedule.id,false,'test-bursar',null);
 await r.setMysqlFeeScheduleActive(clone.id,true,'test-bursar',null);
 await r.deleteMysqlFeeCatalogItem(scheduleFee.id,'test-bursar',null).then(result=>assert.equal(result.deactivated,true));
 
-const [a]=await admin.execute('SELECT COUNT(*) AS n FROM edocasti_fee_repo_test.fee_audit_logs');assert.ok(Number((a as any[])[0].n) >= 10);await r.closeMysqlFeeRepository();
+await admin.execute("INSERT INTO edocasti_fee_repo_test.student_fee_obligations (id,student_id,programme_id,session,level,fee_catalog_item_id,fee_name_snapshot,fee_category_snapshot,fee_type_snapshot,allocation_priority_snapshot,amount_due,amount_paid,balance,status,source,generated_at) VALUES ('ob1','student-1','programme-1','2026/2027','ND I',?,'Laboratory materials','OPTIONAL','PER_SESSION',10,1000,0,1000,'UNPAID','NEW_SESSION',NOW(3))",[scheduleFee.id]);
+const payment1=await r.recordMysqlFeePayment({studentId:'student-1',amount:600,method:'MANUAL',recordedBy:'test-bursar',idempotencyKey:'idem-1',notes:'manual receipt 1',session:'2026/2027',allocationCategory:null,feeCatalogItemId:null,ipAddress:null});
+assert.equal(payment1.allocations.reduce((sum:any,a:any)=>sum+a.amountAllocated,0),600);
+const replay=await r.recordMysqlFeePayment({studentId:'student-1',amount:600,method:'MANUAL',recordedBy:'test-bursar',idempotencyKey:'idem-1',notes:'manual receipt 1',session:'2026/2027',allocationCategory:null,feeCatalogItemId:null,ipAddress:null});
+assert.equal(replay.id,payment1.id);
+await assert.rejects(()=>r.recordMysqlFeePayment({studentId:'student-1',amount:601,method:'MANUAL',recordedBy:'test-bursar',idempotencyKey:'idem-1',notes:'manual receipt 1',session:'2026/2027',allocationCategory:null,feeCatalogItemId:null,ipAddress:null}),/different payment request/);
+const payment2=await r.recordMysqlFeePayment({studentId:'student-1',amount:400,method:'MANUAL',recordedBy:'test-bursar',idempotencyKey:'idem-2',notes:'manual receipt 2',session:'2026/2027',allocationCategory:null,feeCatalogItemId:null,ipAddress:null});
+assert.equal(payment2.allocations.reduce((sum:any,a:any)=>sum+a.amountAllocated,0),400);
+const studentFees=await r.getMysqlStudentFees('student-1');assert.equal(studentFees.length,1);assert.equal(Number((studentFees[0] as any).balance),0);assert.equal((studentFees[0] as any).status,'PAID');
+const history=await r.getMysqlStudentPaymentHistory('student-1');assert.equal((history.payments as any[]).length,2);assert.equal((history.allocations as any[]).length,2);
+await admin.execute("INSERT INTO edocasti_fee_repo_test.student_fee_obligations (id,student_id,programme_id,session,level,fee_catalog_item_id,fee_name_snapshot,fee_category_snapshot,fee_type_snapshot,allocation_priority_snapshot,amount_due,amount_paid,balance,status,source,generated_at) VALUES ('ob2','student-2','programme-1','2026/2027','ND I',?,'Laboratory materials','OPTIONAL','PER_SESSION',10,1000,0,1000,'UNPAID','NEW_SESSION',NOW(3))",[scheduleFee.id]);
+const concurrent=await Promise.allSettled([
+ r.recordMysqlFeePayment({studentId:'student-2',amount:700,method:'MANUAL',recordedBy:'test-bursar',idempotencyKey:'idem-concurrent-1',notes:'manual receipt 3',session:'2026/2027',allocationCategory:null,feeCatalogItemId:null,ipAddress:null}),
+ r.recordMysqlFeePayment({studentId:'student-2',amount:700,method:'MANUAL',recordedBy:'test-bursar',idempotencyKey:'idem-concurrent-2',notes:'manual receipt 4',session:'2026/2027',allocationCategory:null,feeCatalogItemId:null,ipAddress:null})
+]);
+assert.equal(concurrent.filter(x=>x.status==='fulfilled').length,1);
+assert.equal(concurrent.filter(x=>x.status==='rejected').length,1);
+const concurrentFees=await r.getMysqlStudentFees('student-2');assert.equal(Number((concurrentFees[0] as any).balance),300);
+
+const [a]=await admin.execute('SELECT COUNT(*) AS n FROM edocasti_fee_repo_test.fee_audit_logs');assert.ok(Number((a as any[])[0].n) >= 15);await r.closeMysqlFeeRepository();
 }finally{if(made)await admin.query('DROP DATABASE edocasti_fee_repo_test');await admin.end();}
 process.stdout.write('MySQL fee catalogue repository transaction and audit tests passed.\\n');
