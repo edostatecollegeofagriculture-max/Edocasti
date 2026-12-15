@@ -84,9 +84,6 @@ export function validateProductionEnvironment(
   }
 
   const paystackEnabled = env.PAYSTACK_ENABLED === 'true';
-  if (paystackEnabled && env.NODE_ENV === 'production' && adapter === 'mysql') {
-    errors.push('Production Paystack settlement remains disabled until the MySQL relational payment and allocation ledger is integrated.');
-  }
 
   if (paystackEnabled) {
     const paystackSecret = (env.PAYSTACK_SECRET_KEY || '').trim();
