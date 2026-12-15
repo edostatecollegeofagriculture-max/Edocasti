@@ -28,6 +28,14 @@ export class SqliteStateStore {
     `);
   }
 
+  hasState(): boolean {
+    const row = this.database.prepare(
+      'SELECT 1 AS present FROM ecasti_application_state WHERE singleton_id = 1'
+    ).get() as { present?: number } | undefined;
+
+    return Boolean(row);
+  }
+
   initialize(initialState?: Record<string, any>): SqliteStateSnapshot {
     const row = this.database.prepare(
       'SELECT state, revision FROM ecasti_application_state WHERE singleton_id = 1'

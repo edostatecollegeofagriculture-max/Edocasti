@@ -156,7 +156,7 @@ class DatabaseEngine {
     this.state = this.loadDatabase();
   }
 
-  private reconcileLoadedState(parsed: Record<string, any>): boolean {
+  private reconcileLoadedState(parsed: Record<string, any>, allowKnownLegacyDefaults = false): boolean {
     let dirty = false;
 
     const mojibakeCheck = repairMojibakeInValue(parsed);
@@ -209,16 +209,38 @@ class DatabaseEngine {
         prog.schoolId = deptById.get(prog.departmentId)?.schoolId || 'sch-agric';
         dirty = true;
       }
+      const isApprovedLegacyProgramme =
+        allowKnownLegacyDefaults &&
+        prog.id === 'prog-ecasti-at' &&
+        prog.departmentId === 'dept-ecasti-ga' &&
+        prog.qualification === 'ND' &&
+        prog.schoolId === 'sch-agric';
+
       if (!prog.certificationLevel) {
         prog.certificationLevel =
           prog.qualification === 'HND' ? 'HND' : prog.qualification === 'ND' ? 'ND' : 'Basic';
-        dirty = true;
+        if (!isApprovedLegacyProgramme) dirty = true;
       }
       if (prog.isActive === undefined) {
         prog.isActive = true;
-        dirty = true;
+        if (!isApprovedLegacyProgramme) dirty = true;
       }
     }
+    const approvedLegacyCourseIds = new Set([
+      'crs-ecasti-at-ndi-fs-01',
+      'crs-ecasti-at-ndi-fs-02',
+      'crs-ecasti-at-ndi-fs-03',
+      'crs-ecasti-at-ndi-ss-01',
+      'crs-ecasti-at-ndi-ss-02',
+      'crs-ecasti-at-ndi-ss-03',
+      'crs-ecasti-at-ndii-fs-01',
+      'crs-ecasti-at-ndii-fs-02',
+      'crs-ecasti-at-ndii-fs-03',
+      'crs-ecasti-at-ndii-ss-01',
+      'crs-ecasti-at-ndii-ss-02',
+      'crs-ecasti-at-ndii-ss-03',
+    ]);
+
     for (const crs of parsed.courses || []) {
       if (!crs.schoolId) {
         const p = progById.get(crs.programmeId);
@@ -226,9 +248,17 @@ class DatabaseEngine {
         crs.schoolId = p?.schoolId || d?.schoolId || 'sch-agric';
         dirty = true;
       }
+
+      const isApprovedLegacyCourse =
+        allowKnownLegacyDefaults &&
+        approvedLegacyCourseIds.has(crs.id) &&
+        crs.programmeId === 'prog-ecasti-at' &&
+        crs.departmentId === 'dept-ecasti-ga' &&
+        crs.schoolId === 'sch-agric';
+
       if (crs.isPublished === undefined) {
         crs.isPublished = true;
-        dirty = true;
+        if (!isApprovedLegacyCourse) dirty = true;
       }
     }
     for (const stu of parsed.students || []) {
@@ -248,10 +278,19 @@ class DatabaseEngine {
       this.sqliteStateReady = false;
       const store = new SqliteStateStore(DB_FILE);
       try {
+        const hadExistingState = store.hasState();
         const snapshot = store.initialize(this.generateSeedData());
         this.state = snapshot.state;
         this.sqliteRevision = snapshot.revision;
-        if (this.reconcileLoadedState(this.state)) {
+
+        if (this.reconcileLoadedState(this.state, hadExistingState)) {
+          if (hadExistingState) {
+            throw new Error(
+              '[EDOCASTI] SQLite application state requires reconciliation. Startup will not modify durable records. Review and apply a separately approved maintenance operation before restarting.'
+            );
+          }
+
+          // First-time local seed initialization only.
           this.sqliteRevision = store.save(this.state, this.sqliteRevision);
         }
         this.sqliteStateStore = store;
