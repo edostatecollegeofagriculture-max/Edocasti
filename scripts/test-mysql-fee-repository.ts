@@ -100,6 +100,26 @@ const acceptanceAttempt=await r.createMysqlPaystackAttempt({reference:'EDOCASTI-
 assert.equal(acceptanceAttempt.reused,false);
 const acceptanceSettled=await r.settleMysqlPaystackAttempt({reference:'EDOCASTI-PSK-ACCEPTANCE-0001',studentId:'student-3',providerTransactionId:987654322,verifiedAt:new Date()});assert.equal(acceptanceSettled.alreadyProcessed,false);
 const acceptanceAfter=(await r.getMysqlStudentFees('student-3')).find((o:any)=>o.fee_code==='ACCEPTANCE_FEE');assert.equal(Number(acceptanceAfter.balance),0);assert.equal(acceptanceAfter.status,'PAID');
+
+const transcriptCatalog=await r.createMysqlFeeCatalogItem({actorUserId:'test-bursar',name:'Transcript processing',amount:12500,feeType:'ONE_TIME',category:'COMPULSORY',description:'per-request transcript charge',feeCode:'TRANSCRIPT_PROCESSING_FEE',ipAddress:null});
+const documentRequest=await r.createMysqlDocumentFeeObligation({studentId:'student-doc',programmeId:'programme-1',session:'2026/2027',level:'ND II',documentType:'TRANSCRIPT',feeCode:'TRANSCRIPT_PROCESSING_FEE',createdBy:'test-registrar',ipAddress:null});
+assert.equal(documentRequest.amount,12500);assert.equal(documentRequest.balance,12500);assert.equal(documentRequest.status,'PENDING_PAYMENT');
+const documentObligation=(await r.getMysqlStudentFees('student-doc')).find((o:any)=>o.id===documentRequest.obligationId);
+assert.equal(documentObligation.source,'DOCUMENT_REQUEST');assert.equal(documentObligation.fee_code,'TRANSCRIPT_PROCESSING_FEE');
+const documentAttempt=await r.createMysqlPaystackAttempt({reference:'EDOCASTI-PSK-DOCUMENT-0001',idempotencyKey:'paystack-document-0001',studentId:'student-doc',obligationId:documentRequest.obligationId,email:'document@example.test',amount:12500,mode:'test',authorizationUrl:'https://checkout.example.test',accessCode:'document-access'});
+assert.equal(documentAttempt.reused,false);
+const documentSettled=await r.settleMysqlPaystackAttempt({reference:'EDOCASTI-PSK-DOCUMENT-0001',studentId:'student-doc',providerTransactionId:987654323,verifiedAt:new Date()});
+assert.equal(documentSettled.alreadyProcessed,false);
+const requestsAfterPayment=await r.getMysqlDocumentRequests('student-doc','TRANSCRIPT');
+assert.equal(requestsAfterPayment.length,1);assert.equal(requestsAfterPayment[0].request_status,'ISSUED');assert.equal(Number(requestsAfterPayment[0].balance),0);
+const repeatedTranscript=await r.createMysqlDocumentFeeObligation({studentId:'student-doc',programmeId:'programme-1',session:'2026/2027',level:'ND II',documentType:'TRANSCRIPT',feeCode:'TRANSCRIPT_PROCESSING_FEE',createdBy:'test-registrar',ipAddress:null});
+assert.notEqual(repeatedTranscript.requestId,documentRequest.requestId);
+const certificateCatalog=await r.createMysqlFeeCatalogItem({actorUserId:'test-bursar',name:'Final graduation certificate',amount:18000,feeType:'ONE_TIME',category:'COMPULSORY',description:'certificate charge',feeCode:'FINAL_GRADUATION_CERTIFICATE_FEE',ipAddress:null});
+const certificateRequest=await r.createMysqlDocumentFeeObligation({studentId:'student-cert',programmeId:'programme-1',session:'2026/2027',level:'ND II',documentType:'FINAL_CERTIFICATE',feeCode:'FINAL_GRADUATION_CERTIFICATE_FEE',createdBy:'test-registrar',ipAddress:null});
+assert.equal(certificateRequest.amount,18000);
+await assert.rejects(()=>r.createMysqlDocumentFeeObligation({studentId:'student-cert',programmeId:'programme-1',session:'2026/2027',level:'ND II',documentType:'FINAL_CERTIFICATE',feeCode:'FINAL_GRADUATION_CERTIFICATE_FEE',createdBy:'test-registrar',ipAddress:null}),(e:any)=>e.statusCode===409);
+await assert.rejects(()=>r.createMysqlDocumentFeeObligation({studentId:'student-no-catalog',programmeId:'programme-1',session:'2026/2027',level:'ND II',documentType:'TRANSCRIPT',feeCode:'MISSING_DOCUMENT_FEE',createdBy:'test-registrar',ipAddress:null}),(e:any)=>e.statusCode===409);
+
 const [a]=await admin.execute('SELECT COUNT(*) AS n FROM edocasti_fee_repo_test.fee_audit_logs');assert.ok(Number((a as any[])[0].n) >= 25);await r.closeMysqlFeeRepository();
 }finally{if(made)await admin.query('DROP DATABASE edocasti_fee_repo_test');await admin.end();}
 process.stdout.write('MySQL fee catalogue repository transaction and audit tests passed.\\n');
