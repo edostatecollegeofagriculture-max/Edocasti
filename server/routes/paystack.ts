@@ -4,6 +4,7 @@ import {
   type AuthenticatedRequest,
 } from '../auth';
 import { db, utcNowIso } from '../db';
+import { buildStudentFeeSummary } from '../services/studentFinance';
 import {
   createPaystackReference,
   getPaystackConfig,
@@ -70,12 +71,14 @@ async function settleVerifiedPayment(
       return { ok: false, message: 'This payment attempt is no longer eligible for settlement.' };
     }
 
-    const invoice = (state.invoices || []).find((item: any) =>
-      item.id === payment.invoiceId && item.studentId === payment.studentId
-    );
+    const invoice = payment.invoiceId
+      ? (state.invoices || []).find((item: any) =>
+          item.id === payment.invoiceId && item.studentId === payment.studentId
+        )
+      : null;
     const student = (state.students || []).find((item: any) => item.id === payment.studentId);
     const studentUser = student ? getUserForStudent(state, student) : null;
-    if (!invoice || !student || !studentUser?.email) {
+    if (!student || !studentUser?.email || (payment.invoiceId && !invoice)) {
       return { ok: false, message: 'The invoice or student account could not be reconciled.' };
     }
 
@@ -89,10 +92,19 @@ async function settleVerifiedPayment(
       return { ok: false, message: validation.reason };
     }
 
-    const outstanding = getInvoiceOutstanding(state, invoice);
+    const summary = buildStudentFeeSummary(state, student);
+    const feeItem = payment.feeItemId
+      ? summary.items.find((item) => item.id === payment.feeItemId)
+      : null;
+    if (!invoice && !feeItem) {
+      return { ok: false, message: 'The fee item could not be reconciled against the current student ledger.' };
+    }
+    const outstanding = invoice
+      ? getInvoiceOutstanding(state, invoice)
+      : Number(feeItem?.balanceRemaining || 0);
     const paymentAmount = Math.round(Number(payment.amount) * 100) / 100;
     if (paymentAmount <= 0 || paymentAmount > outstanding + 0.001) {
-      return { ok: false, message: 'The invoice balance changed after checkout was initialized. Manual reconciliation is required.' };
+      return { ok: false, message: 'The fee balance changed after checkout was initialized. Manual reconciliation is required.' };
     }
 
     payment.status = 'VERIFIED';
@@ -106,11 +118,13 @@ async function settleVerifiedPayment(
     payment.verifiedAt = utcNowIso();
     payment.verifiedBy = 'Paystack server-to-server verification';
 
-    const paidBefore = Number(invoice.amountPaid) || 0;
-    invoice.amountPaid = Math.min(Number(invoice.amount), Math.round((Math.max(paidBefore, Number(invoice.amount) - outstanding) + paymentAmount) * 100) / 100);
-    invoice.status = invoice.amountPaid + 0.001 >= Number(invoice.amount) ? 'PAID' : 'PARTIAL';
-    invoice.lastPaymentAt = payment.paidAt;
-    invoice.lastPaymentReference = reference;
+    if (invoice) {
+      const paidBefore = Number(invoice.amountPaid) || 0;
+      invoice.amountPaid = Math.min(Number(invoice.amount), Math.round((Math.max(paidBefore, Number(invoice.amount) - outstanding) + paymentAmount) * 100) / 100);
+      invoice.status = invoice.amountPaid + 0.001 >= Number(invoice.amount) ? 'PAID' : 'PARTIAL';
+      invoice.lastPaymentAt = payment.paidAt;
+      invoice.lastPaymentReference = reference;
+    }
 
     db.saveState();
     db.logAudit({
@@ -120,7 +134,8 @@ async function settleVerifiedPayment(
       userEmail: studentUser.email,
       details: {
         reference,
-        invoiceId: invoice.id,
+        invoiceId: invoice?.id || null,
+        feeItemId: payment.feeItemId || null,
         studentId: student.id,
         amount: paymentAmount,
         currency: 'NGN',
@@ -143,8 +158,9 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
     }
 
     const invoiceId = String(req.body?.invoiceId || '').trim();
-    if (!invoiceId || invoiceId.length > 120) {
-      return res.status(400).json({ success: false, message: 'A valid invoice ID is required.' });
+    const feeItemId = String(req.body?.feeItemId || '').trim();
+    if ((!invoiceId && !feeItemId) || (invoiceId && feeItemId) || invoiceId.length > 120 || feeItemId.length > 160) {
+      return res.status(400).json({ success: false, message: 'Supply exactly one valid invoice ID or fee item ID.' });
     }
 
     const state = db.getState();
@@ -153,19 +169,28 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
     const user = getUserForStudent(state, student);
     if (!user?.email) return res.status(400).json({ success: false, message: 'A valid email address is required on the student account.' });
 
-    const invoice = (state.invoices || []).find((item: any) =>
-      item.id === invoiceId && item.studentId === student.id
-    );
-    if (!invoice) return res.status(404).json({ success: false, message: 'Invoice not found for this student.' });
+    const invoice = invoiceId
+      ? (state.invoices || []).find((item: any) => item.id === invoiceId && item.studentId === student.id)
+      : null;
+    if (invoiceId && !invoice) return res.status(404).json({ success: false, message: 'Invoice not found for this student.' });
 
-    const outstanding = getInvoiceOutstanding(state, invoice);
-    if (outstanding <= 0 || String(invoice.status || '').toUpperCase() === 'PAID') {
-      return res.status(409).json({ success: false, message: 'This invoice has no outstanding balance.' });
+    const summary = buildStudentFeeSummary(state, student);
+    const feeItem = feeItemId ? summary.items.find((item) => item.id === feeItemId) : null;
+    if (feeItemId && !feeItem) return res.status(404).json({ success: false, message: 'Fee item not found on this student ledger.' });
+    const resolvedInvoice = invoice || (feeItem?.invoiceId
+      ? (state.invoices || []).find((item: any) => item.id === feeItem.invoiceId && item.studentId === student.id)
+      : null);
+    const outstanding = resolvedInvoice
+      ? getInvoiceOutstanding(state, resolvedInvoice)
+      : Number(feeItem?.balanceRemaining || 0);
+    const resolvedFeeItemId = feeItem?.id || (resolvedInvoice ? `invoice-${resolvedInvoice.id}` : '');
+    if (outstanding <= 0) {
+      return res.status(409).json({ success: false, message: 'This fee item has no outstanding balance.' });
     }
 
     const recentPending = (state.payments || []).find((payment: any) =>
       payment.provider === 'Paystack' &&
-      payment.invoiceId === invoice.id &&
+      (payment.invoiceId === resolvedInvoice?.id || payment.feeItemId === resolvedFeeItemId) &&
       payment.studentId === student.id &&
       payment.status === 'PENDING' &&
       payment.authorizationUrl &&
@@ -188,16 +213,17 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
       email: String(user.email),
       amountKobo,
       reference,
-      invoiceId: String(invoice.id),
+      invoiceId: String(resolvedInvoice?.id || ''),
       studentId: String(student.id),
     }, config);
 
     const payment = {
       id: createPaystackReference(),
       reference,
-      invoiceId: invoice.id,
+      invoiceId: resolvedInvoice?.id || null,
+      feeItemId: resolvedFeeItemId || null,
       studentId: student.id,
-      title: String(invoice.title || 'Student invoice'),
+      title: String(feeItem?.title || resolvedInvoice?.title || 'Student fee'),
       amount: outstanding,
       amountKobo,
       currency: 'NGN',
@@ -217,7 +243,7 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
       resource: 'FINANCE',
       userId: req.user.id,
       userEmail: req.user.email,
-      details: { reference, invoiceId: invoice.id, studentId: student.id, amount: outstanding, currency: 'NGN' },
+      details: { reference, invoiceId: resolvedInvoice?.id || null, feeItemId: resolvedFeeItemId || null, studentId: student.id, amount: outstanding, currency: 'NGN' },
     });
     await db.flushPendingWrites();
 
