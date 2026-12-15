@@ -48,6 +48,15 @@ for (const field of ['amount', 'studentId', 'session']) {
   );
 }
 
+// A pending payment attempt also freezes invoice identity to preserve the original transaction context.
+assert.equal(
+  check('PUT', '/api/v1/finance/invoices/inv-pending', { amount: 150 }, {
+    invoices: [{ id: 'inv-pending', studentId: 's1', amount: 100 }],
+    payments: [{ id: 'pay-pending', invoiceId: 'inv-pending', status: 'PENDING', amount: 100 }],
+  })?.code,
+  'INVOICE_WITH_VERIFIED_PAYMENT_LOCKED'
+);
+
 // Payment history is immutable; invoice deletion is blocked whenever payment history exists.
 assert.equal(
   check('DELETE', '/api/v1/finance/payments/pay-1')?.code,
