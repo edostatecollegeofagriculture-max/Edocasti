@@ -95,9 +95,7 @@ type CrudEntity =
   | 'users'
   | 'students'
   | 'applications'
-  | 'departments'
-  | 'programmes'
-  | 'courses'
+
   | 'registrations'
   | 'results'
   | 'feeSchedules'
@@ -1874,9 +1872,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
       users: usersList,
       students,
       applications,
-      departments,
-      programmes,
-      courses,
+
       registrations,
       results,
       feeSchedules,
@@ -1906,9 +1902,6 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
     usersList,
     students,
     applications,
-    departments,
-    programmes,
-    courses,
     registrations,
     results,
     feeSchedules,
@@ -1923,10 +1916,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
 
   const openGlobalCrudCreate = () => {
     setCrudMode('create');
-    const defaultDeptId = departments[0]?.id || 'dept-agric';
-    const defaultDept = departments.find((d) => d.id === defaultDeptId);
-    const defaultCourseProgrammeId =
-      programmes.find((p) => p.departmentId === defaultDeptId)?.id || programmes[0]?.id || 'prog-nd-agric';
+
     const templates: Partial<Record<CrudEntity, Record<string, any>>> = {
       users: { fullName: '', email: '', password: 'Password123!', role: 'LECTURER', phone: '' },
       students: {
@@ -1938,26 +1928,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
         sessionAdmitted: settingsForm.currentSession,
         gender: 'Male',
       },
-      departments: { code: '', name: '', description: '' },
-      programmes: {
-        departmentId: defaultDeptId,
-        code: buildProgrammeCode(defaultDeptId, 'ND'),
-        name: '',
-        qualification: 'ND',
-        durationYears: 2,
-        description: '',
-      },
-      courses: {
-        departmentId: defaultDeptId,
-        programmeId: defaultCourseProgrammeId,
-        code: defaultDept?.code ? `${defaultDept.code} ` : '',
-        title: '',
-        creditUnits: 3,
-        level: 'ND I',
-        semester: 'First Semester',
-        lecturerId: '',
-        isCompulsory: true,
-      },
+
       feeSchedules: {
         title: '',
         category: 'Tuition',
@@ -1984,41 +1955,19 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
       return;
     }
     setCrudMode('edit');
-    if (crudEntity === 'programmes') {
-      const qualification = (item.qualification || 'ND') as Programme['qualification'];
-      const { semester: _omittedSemester, ...rest } = item;
-      setCrudDraft({
-        ...rest,
-        qualification,
-        code: item.code || buildProgrammeCode(item.departmentId || '', qualification),
-      });
-    } else if (crudEntity === 'courses') {
-      setCrudDraft({
-        ...item,
-        level: item.level || 'ND I',
-        semester: item.semester || 'First Semester',
-        lecturerId: item.lecturerId || '',
-      });
-    } else {
-      setCrudDraft({ ...item });
-    }
+    setCrudDraft({ ...item });
     setCrudModalOpen(true);
   };
 
   const handleGlobalCrudSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (crudEntity === 'courses' && isPlaceholderCourseTitle(crudDraft.title)) {
-      notify('Course title must be a full descriptive name (placeholder titles are rejected).', 'error');
-      return;
-    }
+
     try {
       const id = crudDraft.id;
       if (crudMode === 'create') {
         if (crudEntity === 'users') await api.createUser(crudDraft);
         else if (crudEntity === 'students') await api.createStudent(crudDraft);
-        else if (crudEntity === 'departments') await api.createDepartment(crudDraft);
-        else if (crudEntity === 'programmes') await api.createProgramme(crudDraft);
-        else if (crudEntity === 'courses') await api.createCourse(crudDraft);
+
         else if (crudEntity === 'feeSchedules') await api.createFeeSchedule(crudDraft);
         else if (crudEntity === 'invoices') await api.createInvoice(crudDraft);
         notify(`Created new record in ${crudEntity}.`);
@@ -2026,9 +1975,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
         if (crudEntity === 'users') await api.updateUser(id, crudDraft);
         else if (crudEntity === 'students') await api.updateStudent(id, crudDraft);
         else if (crudEntity === 'applications') await api.updateApplication(id, crudDraft);
-        else if (crudEntity === 'departments') await api.updateDepartment(id, crudDraft);
-        else if (crudEntity === 'programmes') await api.updateProgramme(id, crudDraft);
-        else if (crudEntity === 'courses') await api.updateCourse(id, crudDraft);
+
         else if (crudEntity === 'registrations') await api.updateRegistration(id, crudDraft);
         else if (crudEntity === 'results') await api.updateResult(id, crudDraft);
         else if (crudEntity === 'feeSchedules') await api.updateFeeSchedule(id, crudDraft);
@@ -2054,9 +2001,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
       if (entity === 'users') await api.deleteUser(id);
       else if (entity === 'students') await api.deleteStudent(id);
       else if (entity === 'applications') await api.deleteApplication(id);
-      else if (entity === 'departments') await api.deleteDepartment(id);
-      else if (entity === 'programmes') await api.deleteProgramme(id);
-      else if (entity === 'courses') await api.deleteCourse(id);
+
       else if (entity === 'registrations') await api.deleteRegistration(id);
       else if (entity === 'results') await api.deleteResult(id);
       else if (entity === 'feeSchedules') await api.deleteFeeSchedule(id);
@@ -5430,7 +5375,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                     Full Create / Read / Update / Delete Across All Collections
                   </h2>
                 </div>
-                {['users', 'students', 'departments', 'programmes', 'courses', 'feeSchedules', 'invoices'].includes(
+                {['users', 'students', 'feeSchedules', 'invoices'].includes(
                   crudEntity
                 ) && (
                   <button
@@ -5449,9 +5394,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                     ['students', `Students (${students.length})`],
                     ['users', `Users (${usersList.length})`],
                     ['applications', `Applications (${applications.length})`],
-                    ['departments', `Departments (${departments.length})`],
-                    ['programmes', `Programmes (${programmes.length})`],
-                    ['courses', `Courses (${courses.length})`],
+
                     ['registrations', `Registrations (${registrations.length})`],
                     ['results', `Results (${results.length})`],
                     ['feeSchedules', `Fees (${feeSchedules.length})`],
@@ -7728,8 +7671,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
               {Object.entries(crudDraft)
                 .filter(([key, val]) => {
                   if (key === 'id' || typeof val === 'object') return false;
-                  if (crudEntity === 'courses' && key === 'lecturerName') return false;
-                  if (crudEntity === 'programmes' && key === 'semester') return false;
+
                   if (
                     crudEntity === 'documents' &&
                     [
@@ -7755,26 +7697,10 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                         value={String(val ?? '')}
                         onChange={(e) => {
                           const nextDeptId = e.target.value;
-                          const nextDept = departments.find((d) => d.id === nextDeptId);
-                          setCrudDraft((prev) => {
-                            const updated: Record<string, any> = {
-                              ...prev,
-                              departmentId: nextDeptId,
-                            };
-                            if (crudEntity === 'programmes') {
-                              const generated = buildProgrammeCode(nextDeptId, prev.qualification || 'ND');
-                              if (generated) updated.code = generated;
-                            } else if (crudEntity === 'courses') {
-                              if (nextDept?.code) {
-                                updated.code = `${nextDept.code.toUpperCase()} `;
-                              }
-                              const matchingProgs = programmes.filter((p) => p.departmentId === nextDeptId);
-                              if (!matchingProgs.some((p) => p.id === prev.programmeId)) {
-                                updated.programmeId = matchingProgs[0]?.id || '';
-                              }
-                            }
-                            return updated;
-                          });
+                          setCrudDraft((prev) => ({
+                            ...prev,
+                            departmentId: nextDeptId,
+                          }));
                         }}
                         className="w-full p-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800"
                       >
@@ -7803,20 +7729,12 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                     ) : key === 'qualification' ? (
                       <select
                         value={String(val ?? 'ND')}
-                        onChange={(e) => {
-                          const nextQual = e.target.value;
-                          setCrudDraft((prev) => {
-                            const updated: Record<string, any> = {
-                              ...prev,
-                              qualification: nextQual,
-                            };
-                            if (crudEntity === 'programmes' && prev.departmentId) {
-                              const generated = buildProgrammeCode(prev.departmentId, nextQual);
-                              if (generated) updated.code = generated;
-                            }
-                            return updated;
-                          });
-                        }}
+                        onChange={(e) =>
+                          setCrudDraft((prev) => ({
+                            ...prev,
+                            qualification: e.target.value,
+                          }))
+                        }
                         className="w-full p-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800"
                       >
                         <option value="Basic">Basic</option>
