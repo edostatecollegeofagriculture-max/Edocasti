@@ -45,6 +45,12 @@ try {
     await insertObligation('doc-ob1', 'DOC-request-1');
     await db.execute("INSERT INTO student_document_requests (id,document_id,student_id,document_type,fee_catalog_item_id,fee_obligation_id,amount_snapshot,status,created_by) VALUES ('request-1','doc-1','doc-student','TRANSCRIPT','f1','doc-ob1',100,'PENDING_PAYMENT','registrar')");
     await insertObligation('doc-ob2', 'DOC-request-2');
+    let duplicatePendingTranscriptRejected = false;
+    try {
+      await db.execute("INSERT INTO student_document_requests (id,document_id,student_id,document_type,fee_catalog_item_id,fee_obligation_id,amount_snapshot,status,created_by) VALUES ('request-2','doc-2','doc-student','TRANSCRIPT','f1','doc-ob2',100,'PENDING_PAYMENT','registrar')");
+    } catch { duplicatePendingTranscriptRejected = true; }
+    assert.equal(duplicatePendingTranscriptRejected, true, 'Only one unpaid transcript request may be active per student');
+    await db.execute("UPDATE student_document_requests SET status='ISSUED',issued_at=CURRENT_TIMESTAMP(3) WHERE id='request-1'");
     await db.execute("INSERT INTO student_document_requests (id,document_id,student_id,document_type,fee_catalog_item_id,fee_obligation_id,amount_snapshot,status,created_by) VALUES ('request-2','doc-2','doc-student','TRANSCRIPT','f1','doc-ob2',100,'PENDING_PAYMENT','registrar')");
     await insertObligation('doc-ob3', 'DOC-request-3');
     await db.execute("INSERT INTO student_document_requests (id,document_id,student_id,document_type,fee_catalog_item_id,fee_obligation_id,amount_snapshot,status,created_by) VALUES ('request-3','doc-3','doc-student','FINAL_CERTIFICATE','f1','doc-ob3',100,'PENDING_PAYMENT','registrar')");
