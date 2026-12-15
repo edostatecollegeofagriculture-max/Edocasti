@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { getPgClient } from '../neon';
 import { db } from '../db';
-import { listMysqlFeeCatalogItems, createMysqlFeeCatalogItem, updateMysqlFeeCatalogItem, designateMysqlFeeCatalogItem, resolveMysqlDesignatedDocumentFee, deleteMysqlFeeCatalogItem, listMysqlProgramFeeSchedules, getMysqlProgramFeeSchedule, createMysqlProgramFeeSchedule, addMysqlFeeScheduleItem, updateMysqlFeeScheduleItem, removeMysqlFeeScheduleItem, cloneMysqlProgramFeeSchedule, publishMysqlProgramFeeSchedule, unpublishMysqlProgramFeeSchedule, setMysqlFeeScheduleActive, getMysqlStudentFees, getMysqlStudentPaymentHistory, recordMysqlFeePayment, generateMysqlStudentFeeObligations, activateMysqlAdmissionFeeObligations, listMysqlRetryableAdmissionFeeActivations } from './mysqlFeeRepository';
+import { listMysqlFeeCatalogItems, createMysqlFeeCatalogItem, updateMysqlFeeCatalogItem, designateMysqlFeeCatalogItem, resolveMysqlDesignatedDocumentFee, deleteMysqlFeeCatalogItem, listMysqlProgramFeeSchedules, getMysqlProgramFeeSchedule, createMysqlProgramFeeSchedule, addMysqlFeeScheduleItem, updateMysqlFeeScheduleItem, removeMysqlFeeScheduleItem, cloneMysqlProgramFeeSchedule, publishMysqlProgramFeeSchedule, unpublishMysqlProgramFeeSchedule, setMysqlFeeScheduleActive, getMysqlStudentFees, getMysqlStudentPaymentHistory, recordMysqlFeePayment, generateMysqlStudentFeeObligations, activateMysqlAdmissionFeeObligations, listMysqlRetryableAdmissionFeeActivations, createMysqlPaystackAttempt, getMysqlPaystackAttempt, settleMysqlPaystackAttempt, updateMysqlPaystackAttemptCheckout, closeMysqlPaystackAttempt } from './mysqlFeeRepository';
 
 function reqText(value: unknown, field: string, maxLen = 150): string {
   if (typeof value !== 'string') {
@@ -2001,4 +2001,26 @@ export async function listRetryableAdmissionFeeActivations(limit = 50) {
   } finally {
     client.release();
   }
+}
+
+
+export async function createRelationalPaystackAttempt(params: Parameters<typeof createMysqlPaystackAttempt>[0]) {
+ if (db.getDatabaseAdapter() !== 'mysql') throw new Error('Relational Paystack attempts require the MySQL adapter.');
+ return createMysqlPaystackAttempt(params);
+}
+export async function getRelationalPaystackAttempt(reference:string) {
+ if (db.getDatabaseAdapter() !== 'mysql') throw new Error('Relational Paystack attempts require the MySQL adapter.');
+ return getMysqlPaystackAttempt(reference);
+}
+export async function settleRelationalPaystackAttempt(params: Parameters<typeof settleMysqlPaystackAttempt>[0]) {
+ if (db.getDatabaseAdapter() !== 'mysql') throw new Error('Relational Paystack settlement requires the MySQL adapter.');
+ return settleMysqlPaystackAttempt(params);
+}
+export async function updateRelationalPaystackCheckout(reference:string,url:string,accessCode:string|null) {
+ if (db.getDatabaseAdapter() !== 'mysql') throw new Error('Relational Paystack checkout requires the MySQL adapter.');
+ return updateMysqlPaystackAttemptCheckout(reference,url,accessCode);
+}
+export async function closeRelationalPaystackAttempt(reference:string,status:'FAILED'|'ABANDONED') {
+ if (db.getDatabaseAdapter() !== 'mysql') throw new Error('Relational Paystack attempts require the MySQL adapter.');
+ return closeMysqlPaystackAttempt(reference,status);
 }
