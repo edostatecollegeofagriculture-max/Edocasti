@@ -38,7 +38,7 @@ await r.addMysqlFeeScheduleItem({scheduleId:clone.id,feeCatalogItemId:oneTime.id
 await r.addMysqlFeeScheduleItem({scheduleId:clone.id,feeCatalogItemId:acceptanceFee.id,amountOverride:null,allocationPriority:0,actorUserId:'test-bursar',ipAddress:null});
 await r.publishMysqlProgramFeeSchedule(clone.id,'test-bursar',null);
 const generated=await r.generateMysqlStudentFeeObligations('student-3','programme-1','2026/2027','ND I','ADMISSION','test-bursar',null);
-assert.equal(generated.generatedCount,3);assert.equal(generated.skippedCount,0);assert.equal((await r.getMysqlStudentFees('student-3')).find((o:any)=>o.fee_code==='ACCEPTANCE_FEE').balance,10000);
+assert.equal(generated.generatedCount,3);assert.equal(generated.skippedCount,0);assert.equal(Number((await r.getMysqlStudentFees('student-3')).find((o:any)=>o.fee_code==='ACCEPTANCE_FEE').balance),10000);
 const repeated=await r.generateMysqlStudentFeeObligations('student-3','programme-1','2026/2027','ND I','ADMISSION','test-bursar',null);
 assert.equal(repeated.generatedCount,0);assert.equal(repeated.skippedCount,3);
 const nextSessionFee=await r.createMysqlFeeCatalogItem({actorUserId:'test-bursar',name:'Next session laboratory',amount:3000,feeType:'PER_SESSION',category:'OPTIONAL',description:'',feeCode:null,ipAddress:null});
