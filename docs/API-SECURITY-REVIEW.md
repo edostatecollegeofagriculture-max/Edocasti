@@ -78,7 +78,7 @@ Regression suite: `npm run test:public-request-rate-limit`.
 3. Review password policy, account recovery delivery, session revocation, token storage and credential rotation.
 4. Review upload malware scanning, storage permissions, retention and backup policy; current upload validation checks file signatures and size but is not a malware-scanning control.
 5. Complete CSRF/CORS/security-header and content-security-policy review for the actual hosting topology.
-6. Complete the SQLite-local and MySQL-production persistence adapter work. The current state engine and fee services remain JSON/PostgreSQL-oriented; this branch is not yet compatible with the agreed TelaHosting MySQL production target.
+6. Complete the SQLite-local and MySQL-production persistence adapter work. SQLite and MySQL state-store components have isolated CI tests, and the main database engine now has adapter integration in progress. PostgreSQL-specific fee services remain disabled pending a MySQL port and full validation.
 7. Complete independent penetration testing, functional UAT, backup/restore and institutional sign-off.
 
 ## Verification boundary

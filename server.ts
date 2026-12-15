@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { db, utcNowIso } from './server/db';
-import { testPostgresConnection } from './server/neon';
 import apiRouter from './server/routes/api';
 import documentsV2Router from './server/routes/documentsV2';
 import feesRouter from './server/routes/fees';
@@ -21,10 +20,10 @@ const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 async function startServer() {
   const productionConfig = validateProductionEnvironment();
   if (process.env.EDOCASTI_READ_ONLY_DATA !== 'true') {
-    await runPendingMigrations();
+    if (db.getDatabaseAdapter() === 'postgres') await runPendingMigrations();
     await db.initializePersistentStore();
   } else {
-    console.log('[EDOCASTI] Read-only inspection: PostgreSQL initialization and migrations skipped.');
+    console.log('[EDOCASTI] Read-only inspection: persistent-store initialization and migrations skipped.');
   }
 
   const app = express();
@@ -94,7 +93,7 @@ async function startServer() {
   app.use(financeMutationGuard);
 
   // EDOCASTI_RESPONSE_DURABILITY_GUARD
-  // Do not report a successful mutation until queued PostgreSQL writes are confirmed.
+  // Do not report a successful mutation until queued durable writes are confirmed.
   app.use((req: Request, res: Response, next: NextFunction) => {
     const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(
       req.method.toUpperCase()
@@ -102,7 +101,7 @@ async function startServer() {
 
     if (
       !isMutation ||
-      process.env.EDOCASTI_USE_POSTGRES_STATE !== 'true'
+      !db.requiresWriteFlush()
     ) {
       next();
       return;
@@ -150,25 +149,16 @@ async function startServer() {
     next();
   });
   app.get('/api/health', async (_req: Request, res: Response) => {
-    const postgresStateEnabled = process.env.EDOCASTI_USE_POSTGRES_STATE === 'true';
     const readOnlyInspection = process.env.EDOCASTI_READ_ONLY_DATA === 'true';
-    const pgConnected = readOnlyInspection
-      ? false
-      : await testPostgresConnection();
+    const databaseAdapter = db.getDatabaseAdapter();
+    const databaseConnected = readOnlyInspection ? false : await db.testDatabaseConnection();
     const persistentStateReady = db.isPersistentStoreReady();
-    const ready = readOnlyInspection
-      ? false
-      : postgresStateEnabled
-        ? pgConnected && persistentStateReady
-        : !IS_PRODUCTION;
-
+    const ready = !readOnlyInspection && databaseConnected && persistentStateReady;
     const databaseStatus = readOnlyInspection
       ? 'READ_ONLY_INSPECTION'
-      : pgConnected
-        ? 'POSTGRES_CONNECTED'
-        : postgresStateEnabled
-          ? 'POSTGRES_UNAVAILABLE'
-          : 'LOCAL_JSON_FILE';
+      : databaseConnected
+        ? `${databaseAdapter.toUpperCase()}_CONNECTED`
+        : `${databaseAdapter.toUpperCase()}_UNAVAILABLE`;
 
     res.status(ready ? 200 : 503).json({
       status: ready ? 'UP' : 'NOT_READY',

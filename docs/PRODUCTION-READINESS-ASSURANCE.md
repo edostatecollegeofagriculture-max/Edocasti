@@ -341,3 +341,14 @@ The following source-level controls have been added to the draft branch:
 **Validation boundary:** these are source-level controls and database-free tests. Latest branch CI verification is pending at the time of this update. The in-process limiter is not distributed and must be supplemented by hosting-edge or shared-store rate limiting in production. D4–D9, independent security testing, MySQL/SQLite compatibility, payment-provider verification and institutional UAT remain outstanding.
 
 No production or institutional database was accessed for these changes. No application was started, no migration was executed, no merge occurred and no deployment was performed.
+
+
+## SQLite and MySQL state-store adapter integration — 2026-12-15
+
+The main database engine now selects SQLite for local development by default and MySQL for production. JSON remains available only when explicitly selected or for legacy tests that set a test data file. The PostgreSQL path remains available for historical isolated assurance tests, but MySQL production configuration rejects PostgreSQL state mode and automatic startup migrations.
+
+The MySQL runtime refuses to start if the approved database identity is missing, the state table is absent/empty, or loaded state requires automatic reconciliation. It does not seed or import production data. SQLite may initialize a local database with generated synthetic seed data only.
+
+The MySQL state-table DDL is in `database/mysql/001_application_state.sql`. It creates the table only; a separately reviewed export/import process is still required to move approved application data into the production database.
+
+**Validation boundary:** this adapter integration commit requires fresh CI validation. PostgreSQL-specific fee services remain disabled by the production fee flag and have not yet been ported to MySQL. No TelaHosting or institutional database was accessed or migrated.
