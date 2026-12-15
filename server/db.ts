@@ -650,6 +650,19 @@ await client.query(
     }
   }
 
+  public async closePersistentStore(): Promise<void> {
+    if (this.sqliteStateStore) {
+      this.sqliteStateStore.close();
+      this.sqliteStateStore = null;
+      this.sqliteStateReady = false;
+    }
+    if (this.mysqlStateStore) {
+      await this.mysqlStateStore.close();
+      this.mysqlStateStore = null;
+      this.mysqlStateReady = false;
+    }
+  }
+
   public getState(): Record<string, any> {
     const unavailable =
       (this.usePostgresState && (!this.postgresStateReady || this.postgresWriteError)) ||

@@ -9,8 +9,8 @@ if (!databaseUrl) {
 }
 
 const adminPool = createPool(databaseUrl);
-let store: MysqlStateStore | undefined;
 let restarted: MysqlStateStore | undefined;
+let db: typeof import('../server/db').db | undefined;
 
 try {
   const [identityRows] = await adminPool.query('SELECT DATABASE() AS database_name');
@@ -29,10 +29,21 @@ try {
       CONSTRAINT chk_test_json CHECK (JSON_VALID(state))
     ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
   `);
+  process.env.NODE_ENV = 'test';
+  process.env.EDOCASTI_DATABASE_ADAPTER = 'mysql';
+  process.env.DATABASE_URL = databaseUrl;
+  process.env.EDOCASTI_EXPECTED_DATABASE_NAME = expectedDatabase;
+  process.env.MYSQL_SSL = 'false';
+  const databaseModule = await import('../server/db');
+  db = databaseModule.db;
+
+  const syntheticState = db.generateSeedData();
+  syntheticState.integrationMarker = 'mysql-ci-synthetic-state';
+
   await adminPool.query('DELETE FROM ecasti_application_state');
   await adminPool.query(
     'INSERT INTO ecasti_application_state (singleton_id, state, revision) VALUES (1, ?, 1)',
-    [JSON.stringify({ marker: 'mysql-ci-synthetic-state', users: [{ id: 'test-user' }] })]
+    [JSON.stringify(syntheticState)]
   );
 
   assert.throws(
@@ -40,31 +51,26 @@ try {
     /does not identify the explicitly approved database/
   );
 
-  store = new MysqlStateStore(databaseUrl, expectedDatabase, false);
-  const loaded = await store.initialize();
-  assert.equal(loaded.revision, 1);
-  assert.equal(loaded.state.marker, 'mysql-ci-synthetic-state');
-
-  const revision = await store.save(
-    { ...loaded.state, marker: 'mysql-durable-write-confirmed' },
-    loaded.revision
-  );
-  assert.equal(revision, 2);
-
-  await assert.rejects(
-    () => store!.save({ marker: 'stale-write' }, 1),
-    /revision conflict/
-  );
-  await store.close();
-  store = undefined;
+  await db.initializePersistentStore();
+  assert.equal(db.getDatabaseAdapter(), 'mysql');
+  assert.equal(db.getState().integrationMarker, 'mysql-ci-synthetic-state');
+  db.getState().integrationMarker = 'mysql-database-engine-write-confirmed';
+  db.saveState();
+  await db.flushPendingWrites();
+  await db.closePersistentStore();
+  db = undefined;
 
   restarted = new MysqlStateStore(databaseUrl, expectedDatabase, false);
   const recovered = await restarted.read();
   assert.equal(recovered.revision, 2);
-  assert.equal(recovered.state.marker, 'mysql-durable-write-confirmed');
+  assert.equal(recovered.state.integrationMarker, 'mysql-database-engine-write-confirmed');
   assert.equal(await restarted.testConnection(), true);
+  await assert.rejects(
+    () => restarted!.save({ marker: 'stale-write' }, 1),
+    /revision conflict/
+  );
 } finally {
-  await store?.close();
+  await db?.closePersistentStore();
   await restarted?.close();
   await adminPool.query('DROP TABLE IF EXISTS ecasti_application_state');
   await adminPool.end();
