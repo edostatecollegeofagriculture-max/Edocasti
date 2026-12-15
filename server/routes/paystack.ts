@@ -68,7 +68,8 @@ function getInvoiceOutstanding(state: Record<string, any>, invoice: Record<strin
 
 async function settleVerifiedPayment(
   reference: string,
-  transaction: PaystackTransaction
+  transaction: PaystackTransaction,
+  expectedMode: 'test' | 'live'
 ): Promise<{ ok: boolean; alreadyProcessed?: boolean; message: string }> {
   if (settlementLocks.has(reference)) {
     return { ok: false, message: 'This payment reference is already being processed.' };
@@ -106,6 +107,7 @@ async function settleVerifiedPayment(
       amountKobo: Number(payment.amountKobo),
       currency: 'NGN',
       email: String(payment.email || studentUser.email),
+      mode: expectedMode,
     });
     if (!validation.ok) {
       return { ok: false, message: validation.reason };
@@ -198,7 +200,7 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
     const summary = buildStudentFeeSummary(state, student);
     const feeItem = feeItemId ? summary.items.find((item) => item.id === feeItemId) : null;
     if (feeItemId && !feeItem) return res.status(404).json({ success: false, message: 'Fee item not found on this student ledger.' });
-    const resolvedInvoice = invoice || (feeItem?.sourceType === 'INVOICE' && feeItem.invoiceId
+    const resolvedInvoice = invoice || ((feeItem?.sourceType === 'INVOICE' || feeItem?.sourceType === 'ACCEPTANCE') && feeItem.invoiceId
       ? (state.invoices || []).find((item: any) => item.id === feeItem.invoiceId && item.studentId === student.id)
       : null);
     const outstanding = resolvedInvoice
@@ -325,7 +327,7 @@ paystackRouter.get('/verify/:reference', authenticateToken, async (req: Authenti
       });
     }
 
-    const result = await settleVerifiedPayment(reference, transaction);
+    const result = await settleVerifiedPayment(reference, transaction, config.mode);
     if (!result.ok) {
       return res.status(409).json({ success: false, code: 'PAYMENT_RECONCILIATION_REQUIRED', message: result.message, paymentRecorded: false });
     }
