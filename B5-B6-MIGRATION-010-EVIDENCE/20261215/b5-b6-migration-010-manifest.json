@@ -1,0 +1,57 @@
+{
+  "review": "EDOCASTI Migration 010 disposable rollback and repeat-application evidence",
+  "reviewedOn": "2026-12-15",
+  "result": {
+    "B5": "PASS",
+    "B6": "PASS_WITH_SCOPE_LIMITATION"
+  },
+  "sourceEvidence": {
+    "resultFile": "EDOCASTI_Migration_010_Disposable_Test_Results.json",
+    "planFile": "EDOCASTI_Migration_010_Disposable_Test_Plan.md",
+    "harness": "scripts/run-migration-010-disposable-tests.ps1",
+    "migrationDraft": "database/migrations/010_core_entities_and_legacy_finance_RERUN_SAFE_REVIEW.sql",
+    "executionMode": "LOCAL_DISPOSABLE_POSTGRESQL_TESTS",
+    "server": "127.0.0.1:5433",
+    "databases": {
+      "freshRepeat": "ecasti_mig010_fresh_20261214221130",
+      "rollback": "ecasti_mig010_rollback_20261214221130",
+      "mismatch": "ecasti_mig010_mismatch_20261214221130"
+    }
+  },
+  "B5_rollback": {
+    "result": "PASS",
+    "harnessBehavior": "Applied the review draft inside a transaction, replaced its COMMIT with a controlled division-by-zero failure, required psql to exit unsuccessfully, and checked that zero of the nine target tables remained.",
+    "resultFileAssertion": "rollbackTest = PASS",
+    "safetyAssertions": {
+      "originalLocalDatabaseTouched": false,
+      "stagingDatabaseTouched": false,
+      "sourceJsonModified": false,
+      "databasesAutomaticallyDropped": false
+    }
+  },
+  "B6_repeatApplication": {
+    "result": "PASS_WITH_SCOPE_LIMITATION",
+    "harnessBehavior": "Applied the review draft twice to the same fresh disposable database. Both invocations completed; after each invocation the harness verified nine target tables, five named foreign keys with ON DELETE RESTRICT, and fourteen indexes.",
+    "resultFileAssertions": {
+      "repeatApplication": "PASS",
+      "tables": 9,
+      "foreignKeys": 5,
+      "indexes": 14
+    },
+    "limitation": "The harness compares object counts after the second run; it does not persist and diff a complete schema-definition inventory or prove every column/default/constraint/index definition remained byte-for-byte identical. The test plan expected a schema inventory comparison, but the executed harness does not implement that comparison."
+  },
+  "additional": {
+    "mismatchConstraintTest": "PASS",
+    "rawConsoleLog": "Not present in the reviewed repository evidence; the committed JSON result is a machine-readable summary, and the PowerShell harness is available for reproducibility.",
+    "databaseLifecycle": "The three disposable databases were retained for inspection; the harness did not automatically drop them."
+  },
+  "boundary": {
+    "thisWasNotCurrentStartupMigrationRunner": "The test exercised the explicit Migration 010 rerun-safe review draft, not the current startup migration allowlist. Migrations 006–010 remain deferred by server/services/migrations.ts.",
+    "notProductionEvidence": true,
+    "noNeonOrProductionDatabaseAccessed": true,
+    "noInstitutionalDataUsedOrChanged": true,
+    "noNewDatabaseCreatedDuringThisReview": true,
+    "noMigrationExecutedDuringThisReview": true
+  },
+  "conclusion": "B5 rollback and B6 repeat-application tests are substantiated by the existing disposable-test result record and harness. B6 is qualified because only object counts were compared after the second run; a full schema-definition diff was not captured."
+}
