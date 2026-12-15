@@ -156,10 +156,6 @@ export const AdmissionsPortal: React.FC<Props> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [docDownloadBusyId, setDocDownloadBusyId] = useState<string | null>(null);
 
-  // Acceptance payment modal state (post-admission)
-  const [acceptanceMethod, setAcceptanceMethod] = useState<'Bank Transfer' | 'POS / Bank Deposit' | 'Online Card / Remita'>('Bank Transfer');
-  const [acceptanceRef, setAcceptanceRef] = useState('');
-
   // Wildcard Filter state for Staff Applicant Register
   const [appWildcard, setAppWildcard] = useState('');
   const [appStatusFilter, setAppStatusFilter] = useState('');
@@ -1013,9 +1009,6 @@ export const AdmissionsPortal: React.FC<Props> = ({
     }
   };
 
-  const handlePayAcceptanceFee = async (_appId: string) => {
-    setErrorMsg('Acceptance-fee payment is temporarily unavailable. A transaction reference alone cannot verify payment, and no payment has been recorded.');
-  };
 
   const handleStaffMigrateStudent = async (appId: string) => {
     setLoading(true);
