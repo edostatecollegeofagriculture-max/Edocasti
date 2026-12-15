@@ -12,6 +12,7 @@ on:
       - 'scripts/test-mysql-fee-schema.ts'
       - 'scripts/test-mysql-fee-repository.ts'
       - 'scripts/test-mysql-fee-service-routing.ts'
+      - 'scripts/fingerprint-mysql-schemas.ts'
       - 'server/services/mysqlFeeRepository.ts'
       - 'server/services/fees.ts'
       - 'database/mysql/**'
@@ -75,5 +76,6 @@ jobs:
       - run: npm run test:mysql-fee-schema
       - run: npm run test:mysql-fee-repository
       - run: npm run test:mysql-fee-routing
+      - run: npm run db:fingerprint:mysql-schemas
       - run: npm run lint
       - run: npm run build
