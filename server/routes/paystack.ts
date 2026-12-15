@@ -20,6 +20,7 @@ import {
 
 const paystackRouter = Router();
 const settlementLocks = new Set<string>();
+const initializationLocks = new Set<string>();
 
 function unavailable(res: Response, message = 'Paystack test payments are not enabled for this environment.') {
   return res.status(503).json({
@@ -162,6 +163,7 @@ async function settleVerifiedPayment(
 }
 
 paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  let initializationLockKey: string | null = null;
   try {
     const simulationEnabled = isSimulationPaymentEnabled();
     const config = simulationEnabled ? null : getPaystackConfig();
@@ -218,6 +220,12 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
 
     const amountKobo = toPaystackKobo(outstanding);
     const provider = simulationEnabled ? 'EDOCASTI_SIMULATION' : 'Paystack';
+    initializationLockKey = `${provider}:${student.id}:${resolvedInvoice?.id || resolvedFeeItemId}`;
+    if (initializationLocks.has(initializationLockKey)) {
+      initializationLockKey = null;
+      return res.status(409).json({ success: false, message: 'A checkout request for this fee item is already being initialized. Retry after it completes.' });
+    }
+    initializationLocks.add(initializationLockKey);
     if (idempotencyKey) {
       const idempotentAttempt = (state.payments || []).find((payment: any) =>
         payment.provider === provider &&
@@ -334,6 +342,8 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
       message: 'Payment checkout could not be initialized. No payment has been recorded as successful.',
       paymentRecorded: false,
     });
+  } finally {
+    if (initializationLockKey) initializationLocks.delete(initializationLockKey);
   }
 });
 
