@@ -20,6 +20,7 @@ assert.equal(scheduleItem.effectiveAmount,2500);
 assert.equal((await r.getMysqlProgramFeeSchedule(schedule.id)).items.length,1);
 assert.equal((await r.listMysqlProgramFeeSchedules()).length,1);
 assert.deepEqual(await r.publishMysqlProgramFeeSchedule(schedule.id,'test-bursar',null),{id:schedule.id,status:'PUBLISHED'});
+await assert.rejects(()=>r.generateMysqlStudentFeeObligations('student-missing-acceptance','programme-1','2026/2027','ND I','ADMISSION','test-bursar',null),/must include the compulsory ACCEPTANCE_FEE/);
 await assert.rejects(()=>r.updateMysqlFeeScheduleItem({scheduleId:schedule.id,itemId:scheduleItem.id,amountOverride:2000,actorUserId:'test-bursar',ipAddress:null}),/Published schedules cannot be edited/);
 await r.unpublishMysqlProgramFeeSchedule(schedule.id,'test-bursar',null);
 const changed=await r.updateMysqlFeeScheduleItem({scheduleId:schedule.id,itemId:scheduleItem.id,amountOverride:2000,allocationPriority:5,actorUserId:'test-bursar',ipAddress:null});
