@@ -145,6 +145,54 @@ async function main(): Promise<void> {
   assert.deepEqual(secondLedger.rows, firstLedger.rows);
   console.log('[PASS] Real migration runner applies all allowlisted migrations atomically and reruns cleanly.');
 
+  // Verify the PostgreSQL advisory lock across two independent Node processes.
+  // Process A holds the session lock while process B attempts to acquire it.
+  const lockProcessA = runChild(`
+    import { getPgClient } from './server/neon.ts';
+    import { withMigrationAdvisoryLock } from './server/services/migrations.ts';
+    const client = await getPgClient();
+    if (!client) throw new Error('Process A could not obtain its PostgreSQL client.');
+    await withMigrationAdvisoryLock(client, async () => {
+      console.log('LOCK_A_ACQUIRED');
+      await new Promise((resolve) => process.stdin.once('data', resolve));
+    });
+    console.log('LOCK_A_DONE');
+  `);
+
+  await waitForOutput(lockProcessA, 'LOCK_A_ACQUIRED');
+
+  const lockProcessB = runChild(`
+    import { getPgClient } from './server/neon.ts';
+    import { withMigrationAdvisoryLock } from './server/services/migrations.ts';
+    console.log('LOCK_B_ATTEMPTING');
+    const client = await getPgClient();
+    if (!client) throw new Error('Process B could not obtain its PostgreSQL client.');
+    await withMigrationAdvisoryLock(client, async () => {
+      console.log('LOCK_B_ACQUIRED');
+    });
+    console.log('LOCK_B_DONE');
+  `);
+
+  await waitForOutput(lockProcessB, 'LOCK_B_ATTEMPTING');
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.doesNotMatch(
+    lockProcessB.getOutput().stdout,
+    /LOCK_B_ACQUIRED/,
+    'Second process must remain blocked while first process owns the advisory lock.'
+  );
+
+  lockProcessA.child.stdin.write('release');
+  const [lockResultA, lockResultB] = await Promise.all([
+    lockProcessA.closed,
+    lockProcessB.closed,
+  ]);
+  assert.equal(lockResultA.code, 0, lockResultA.stderr || lockResultA.stdout);
+  assert.equal(lockResultB.code, 0, lockResultB.stderr || lockResultB.stdout);
+  assert.match(lockResultA.stdout, /LOCK_A_DONE/);
+  assert.match(lockResultB.stdout, /LOCK_B_ACQUIRED/);
+  assert.match(lockResultB.stdout, /LOCK_B_DONE/);
+  console.log('[PASS] Two independent PostgreSQL-backed processes serialize on the migration advisory lock.');
+
   const fixture = {
     settings: { integrationFixture: true },
     schools: [],
