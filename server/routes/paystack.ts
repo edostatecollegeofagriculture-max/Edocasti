@@ -190,6 +190,8 @@ async function settleVerifiedPayment(
 
 paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   let initializationLockKey: string | null = null;
+  let stateRef: Record<string, any> | null = null;
+  let stateBefore: Record<string, any> | null = null;
   try {
     const simulationEnabled = isSimulationPaymentEnabled();
     if (!isPaymentProviderAdapterSupported(process.env, db.getDatabaseAdapter())) {
@@ -341,9 +343,10 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
       paymentMode: simulationEnabled ? 'simulation' : config!.mode,
       createdAt: utcNowIso(),
     };
+    stateRef = state;
+    stateBefore = cloneApplicationState(state);
     if (!Array.isArray(state.payments)) state.payments = [];
     state.payments.unshift(payment);
-    db.saveState();
     db.logAudit({
       action: simulationEnabled ? 'SIMULATED_PAYMENT_INITIALIZED' : 'PAYSTACK_PAYMENT_INITIALIZED',
       resource: 'FINANCE',
@@ -352,6 +355,7 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
       details: { reference, invoiceId: resolvedInvoice?.id || null, feeItemId: resolvedFeeItemId || null, studentId: student.id, amount: outstanding, currency: 'NGN', simulation: simulationEnabled },
     });
     await db.flushPendingWrites();
+    stateBefore = null;
 
     return res.status(201).json({
       success: true,
@@ -366,6 +370,7 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
         : undefined,
     });
   } catch (error) {
+    if (stateRef && stateBefore) restoreApplicationState(stateRef, stateBefore);
     console.error('[EDOCASTI] Payment initialization failed:', error instanceof Error ? error.message : 'Unknown error');
     return res.status(503).json({
       success: false,
