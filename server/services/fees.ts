@@ -93,6 +93,7 @@ export type DesignatedDocumentFeeCode =
   (typeof DOCUMENT_FEE_CODES)[keyof typeof DOCUMENT_FEE_CODES];
 
 export const ACCEPTANCE_FEE_CODE = 'ACCEPTANCE_FEE' as const;
+export type DesignatedFeeCode = DesignatedDocumentFeeCode | typeof ACCEPTANCE_FEE_CODE;
 
 export const ALLOWED_DESIGNATED_FEE_CODES = new Set<string>([
   DOCUMENT_FEE_CODES.TRANSCRIPT,
@@ -124,7 +125,7 @@ export class DocumentFeeCatalogError extends Error {
   }
 }
 
-function normalizeOptionalFeeCode(value: unknown): DesignatedDocumentFeeCode | null {
+function normalizeOptionalFeeCode(value: unknown): DesignatedFeeCode | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== 'string') {
     throw new Error('Fee code must be text.');
@@ -136,10 +137,10 @@ function normalizeOptionalFeeCode(value: unknown): DesignatedDocumentFeeCode | n
       `Invalid fee code "${clean}". Allowed designated codes are ${DOCUMENT_FEE_CODES.TRANSCRIPT}, ${DOCUMENT_FEE_CODES.FINAL_CERTIFICATE}, and ${ACCEPTANCE_FEE_CODE}.`
     );
   }
-  return clean as DesignatedDocumentFeeCode;
+  return clean as DesignatedFeeCode;
 }
 
-function normalizeRequiredFeeCode(value: unknown): DesignatedDocumentFeeCode {
+function normalizeRequiredFeeCode(value: unknown): DesignatedFeeCode {
   const code = normalizeOptionalFeeCode(value);
   if (!code) {
     throw new Error(
