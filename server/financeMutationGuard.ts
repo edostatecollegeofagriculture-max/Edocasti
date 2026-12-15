@@ -120,10 +120,10 @@ export function evaluateFinanceMutationGuard(
 
 export function financeMutationGuard(req: Request, res: Response, next: NextFunction): void {
   const verb = req.method.toUpperCase();
-  const pathname = req.path.replace(/\\/+$/, '').toLowerCase();
+  const pathname = req.path.replace(/\/+$/, '').toLowerCase();
   const invoiceCollection = pathname === '/api/v1/finance/invoices';
-  const invoiceItem = /^\\/api\\/v1\\/finance\\/invoices\\/([^/]+)$/.test(pathname);
-  const paymentItem = /^\\/api\\/v1\\/finance\\/payments\\/([^/]+)$/.test(pathname);
+  const invoiceItem = /^\/api\/v1\/finance\/invoices\/([^/]+)$/.test(pathname);
+  const paymentItem = /^\/api\/v1\/finance\/payments\/([^/]+)$/.test(pathname);
   const targetMutation =
     (verb === 'POST' && invoiceCollection) ||
     (verb === 'PUT' && invoiceItem) ||
