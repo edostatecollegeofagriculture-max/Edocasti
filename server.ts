@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { db, utcNowIso } from './server/db';
+import { closeMysqlFeeRepository } from './server/services/mysqlFeeRepository';
 import apiRouter from './server/routes/api';
 import documentsV2Router from './server/routes/documentsV2';
 import feesRouter from './server/routes/fees';
