@@ -71,15 +71,16 @@ function runChild(code: string, extraEnv: Record<string, string> = {}) {
   return { child, closed, getOutput: () => ({ stdout, stderr }) };
 }
 
-async function waitForReady(
-  childProcess: ReturnType<typeof runChild>
+async function waitForOutput(
+  childProcess: ReturnType<typeof runChild>,
+  marker: string
 ): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     let settled = false;
 
     const check = () => {
       const output = childProcess.getOutput();
-      if (output.stdout.includes('READY')) {
+      if (output.stdout.includes(marker)) {
         settled = true;
         clearTimeout(timeout);
         resolve();
@@ -89,7 +90,7 @@ async function waitForReady(
     const timeout = setTimeout(() => {
       if (!settled) {
         const output = childProcess.getOutput();
-        reject(new Error(`Timed out waiting for child readiness. stdout=${output.stdout} stderr=${output.stderr}`));
+        reject(new Error(`Timed out waiting for ${marker}. stdout=${output.stdout} stderr=${output.stderr}`));
       }
     }, 15000);
 
@@ -97,12 +98,18 @@ async function waitForReady(
     childProcess.closed.then((result) => {
       if (!settled) {
         clearTimeout(timeout);
-        reject(new Error(`Child exited before READY. stdout=${result.stdout} stderr=${result.stderr}`));
+        reject(new Error(`Child exited before ${marker}. stdout=${result.stdout} stderr=${result.stderr}`));
       }
     }).catch(reject);
 
     check();
   });
+}
+
+async function waitForReady(
+  childProcess: ReturnType<typeof runChild>
+): Promise<void> {
+  await waitForOutput(childProcess, 'READY');
 }
 
 async function main(): Promise<void> {
