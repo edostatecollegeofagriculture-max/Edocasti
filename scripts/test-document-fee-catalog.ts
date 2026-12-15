@@ -11,6 +11,8 @@ import path from 'node:path';
 const tempDir = mkdtempSync(path.join(tmpdir(), 'edocasti-doc-fee-test-'));
 const fixturePath = path.join(tempDir, 'edocasti_test_db.json');
 const jwtSecret = 'test-document-fee-catalog-secret-at-least-32-chars-long';
+process.env.NODE_ENV = 'test';
+process.env.EDOCASTI_DATABASE_ADAPTER = 'json';
 process.env.JWT_SECRET = jwtSecret;
 process.env.EDOCASTI_DATA_FILE = fixturePath;
 process.env.FEE_MANAGEMENT_ENABLED = 'true';
