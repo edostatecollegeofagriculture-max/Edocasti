@@ -37,12 +37,12 @@ try {
   assert.equal(JSON.stringify(state), before, 'Unavailable payment services must not mutate invoices, payments or student access flags.');
 
   const apiSource = fs.readFileSync(new URL('../server/routes/api.ts', import.meta.url), 'utf8');
-  const acceptanceRouteStart = apiSource.indexOf("apiRouter.post(\\n  '/admissions/:appId/pay-acceptance'");
+    const acceptanceRouteStart = apiSource.indexOf("apiRouter.post(\n  '/admissions/:appId/pay-acceptance'");
   const acceptanceRouteEnd = apiSource.indexOf("apiRouter.post('/admissions/:appId/accept-offer'", acceptanceRouteStart);
   assert.ok(acceptanceRouteStart >= 0 && acceptanceRouteEnd > acceptanceRouteStart, 'Acceptance-fee route must remain present and bounded.');
   const acceptanceRouteSource = apiSource.slice(acceptanceRouteStart, acceptanceRouteEnd);
   assert.match(acceptanceRouteSource, /paymentProviderUnavailable/, 'Applicant-entered references must not activate the acceptance fee.');
-  assert.doesNotMatch(acceptanceRouteSource, /acceptanceFeePaid\\s*=\\s*true|migrateApplicantToStudent/, 'Unverified acceptance payments must not unlock student access.');
+    assert.doesNotMatch(acceptanceRouteSource, /acceptanceFeePaid\s*=\s*true|migrateApplicantToStudent/, 'Unverified acceptance payments must not unlock student access.');
 
 } finally {
   fs.rmSync(tempDir, { recursive: true, force: true });
