@@ -1,6 +1,6 @@
 -- EDOCASTI MySQL fee-management schema proposal.
 -- Target: MySQL 8.0.16+ (CHECK constraints enforced).
--- This file is NOT part of automatic startup migrations and has NOT been executed.
+-- This file is NOT part of automatic startup migrations. It has been executed only in disposable MySQL CI databases.
 -- Apply only after DBA review, verified backup, and explicit institutional approval.
 -- Core student/programme/user entities remain in the application-state document;
 -- their IDs are intentionally not external foreign keys in this schema.
