@@ -6,6 +6,7 @@ dotenv.config({ override: false });
 
 const { Pool } = pg;
 const DATABASE_URL = (process.env.DATABASE_URL || '').trim();
+const IS_POSTGRES_URL = /^postgres(?:ql)?:\/\//i.test(DATABASE_URL);
 
 export type PgClientLike = {
   query: (text: string, params?: any[]) => Promise<{ rows: any[]; rowCount?: number | null }>;
@@ -41,7 +42,7 @@ function isExplicitLocalIntegrationTest(): boolean {
   }
 }
 
-if (DATABASE_URL) {
+if (DATABASE_URL && IS_POSTGRES_URL) {
   try {
     const pool = new Pool({
       connectionString: DATABASE_URL,
@@ -67,8 +68,10 @@ if (DATABASE_URL) {
     console.warn('[EDOCASTI] PostgreSQL pool initialization failed:', err);
     pgPool = null;
   }
+} else if (DATABASE_URL) {
+  console.log('[EDOCASTI] DATABASE_URL is not PostgreSQL; PostgreSQL-only legacy services are unavailable.');
 } else {
-  console.log('[EDOCASTI] DATABASE_URL not configured - using local JSON/in-memory store.');
+  console.log('[EDOCASTI] PostgreSQL DATABASE_URL not configured.');
 }
 
 function getExpectedDatabaseName(): string {
@@ -108,11 +111,11 @@ export function setPgPoolOverrideForTesting(pool: PgPoolLike | null): void {
 }
 
 export function isPostgresConfigured(): boolean {
-  return Boolean(pgPoolOverride || (DATABASE_URL && pgPool && !postgresDisabled));
+  return Boolean(pgPoolOverride || (IS_POSTGRES_URL && DATABASE_URL && pgPool && !postgresDisabled));
 }
 
 export async function getPgClient(): Promise<PgClientLike | null> {
-  if (!pgPoolOverride && !pgPool) return null;
+  if (!pgPoolOverride && (!IS_POSTGRES_URL || !pgPool)) return null;
 
   // Refuse before connecting if the required identity is not configured.
   assertExpectedDatabaseConfigured();

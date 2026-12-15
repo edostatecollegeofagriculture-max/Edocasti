@@ -3,29 +3,56 @@ export interface ProductionReadinessConfig {
   expectedDatabaseName: string;
   jwtSecret: string;
   corsOrigins: string[];
+  mysqlSsl: boolean;
 }
 
-/**
- * Validate deployment configuration before any database connection or migration.
- * Production intentionally refuses JSON/in-memory fallback and implicit migrations.
- */
-export function validateProductionEnvironment(env: NodeJS.ProcessEnv = process.env): ProductionReadinessConfig | null {
+export function validateProductionEnvironment(
+  env: NodeJS.ProcessEnv = process.env
+): ProductionReadinessConfig | null {
   if (env.NODE_ENV !== 'production') return null;
 
   const errors: string[] = [];
   const databaseUrl = (env.DATABASE_URL || '').trim();
+  const adapter = (env.EDOCASTI_DATABASE_ADAPTER || '').trim().toLowerCase();
   const expectedDatabaseName = (env.EDOCASTI_EXPECTED_DATABASE_NAME || '').trim();
   const jwtSecret = env.JWT_SECRET || '';
   const corsRaw = (env.CORS_ORIGIN || '').trim();
+  const mysqlSsl = env.MYSQL_SSL === 'true';
 
   if (env.EDOCASTI_READ_ONLY_DATA === 'true') {
     errors.push('EDOCASTI_READ_ONLY_DATA is an inspection-only mode and cannot be used for production service startup.');
   }
-  if (!databaseUrl) errors.push('DATABASE_URL is required; local JSON fallback is prohibited.');
-  if (env.EDOCASTI_USE_POSTGRES_STATE !== 'true') {
-    errors.push('EDOCASTI_USE_POSTGRES_STATE must be true in production.');
+  if (adapter !== 'mysql') errors.push('EDOCASTI_DATABASE_ADAPTER must be mysql in production.');
+  if (!databaseUrl) errors.push('DATABASE_URL is required and must identify the approved MySQL database.');
+
+  let parsedDatabaseUrl: URL | null = null;
+  if (databaseUrl) {
+    try {
+      parsedDatabaseUrl = new URL(databaseUrl);
+      if (!['mysql:', 'mysql2:'].includes(parsedDatabaseUrl.protocol)) {
+        errors.push('Production DATABASE_URL must use the MySQL protocol.');
+      }
+    } catch {
+      errors.push('Production DATABASE_URL is not a valid MySQL URL.');
+    }
   }
-  if (!expectedDatabaseName) errors.push('EDOCASTI_EXPECTED_DATABASE_NAME must identify the approved production database.');
+
+  if (!expectedDatabaseName) {
+    errors.push('EDOCASTI_EXPECTED_DATABASE_NAME must identify the approved production database.');
+  }
+  if (parsedDatabaseUrl && expectedDatabaseName) {
+    const urlDatabaseName = decodeURIComponent(parsedDatabaseUrl.pathname.replace(/^\/+/, ''));
+    if (urlDatabaseName !== expectedDatabaseName) {
+      errors.push('DATABASE_URL database name must match EDOCASTI_EXPECTED_DATABASE_NAME.');
+    }
+    const localHosts = ['localhost', '127.0.0.1', '::1'];
+    if (!localHosts.includes(parsedDatabaseUrl.hostname) && !mysqlSsl) {
+      errors.push('Remote production MySQL connections must enable MYSQL_SSL=true.');
+    }
+  }
+  if (env.EDOCASTI_USE_POSTGRES_STATE === 'true') {
+    errors.push('PostgreSQL state persistence is not permitted as the production runtime adapter.');
+  }
   if (jwtSecret.length < 32) errors.push('JWT_SECRET must contain at least 32 characters.');
   if (!corsRaw) errors.push('CORS_ORIGIN must contain one or more explicitly approved origins.');
 
@@ -47,13 +74,12 @@ export function validateProductionEnvironment(env: NodeJS.ProcessEnv = process.e
   if (env.FEE_MANAGEMENT_ENABLED !== 'false') {
     errors.push('FEE_MANAGEMENT_ENABLED must remain false until financial controls are formally approved.');
   }
-  if (env.EDOCASTI_ALLOW_STARTUP_MIGRATIONS !== 'true') {
-    errors.push('EDOCASTI_ALLOW_STARTUP_MIGRATIONS must be explicitly true only after migration review and backup approval.');
+  if (env.EDOCASTI_ALLOW_STARTUP_MIGRATIONS !== 'false') {
+    errors.push('Automatic startup migrations must remain disabled; apply reviewed MySQL schema changes separately.');
   }
 
   if (errors.length) {
     throw new Error('[EDOCASTI] Production configuration rejected:\n- ' + errors.join('\n- '));
   }
-
-  return { databaseUrl, expectedDatabaseName, jwtSecret, corsOrigins };
+  return { databaseUrl, expectedDatabaseName, jwtSecret, corsOrigins, mysqlSsl };
 }

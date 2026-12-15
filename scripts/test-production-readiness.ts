@@ -8,13 +8,14 @@ import { validateProductionEnvironment } from '../server/productionReadiness';
 
 const valid = {
   NODE_ENV: 'production',
-  DATABASE_URL: 'postgresql://user:password@example.invalid/app',
-  EDOCASTI_USE_POSTGRES_STATE: 'true',
+  DATABASE_URL: 'mysql://user:password@localhost:3306/edocasti_prod',
+  EDOCASTI_DATABASE_ADAPTER: 'mysql',
   EDOCASTI_EXPECTED_DATABASE_NAME: 'edocasti_prod',
+  MYSQL_SSL: 'false',
   JWT_SECRET: 'a'.repeat(48),
   CORS_ORIGIN: 'https://portal.example.edu,https://admin.example.edu',
   FEE_MANAGEMENT_ENABLED: 'false',
-  EDOCASTI_ALLOW_STARTUP_MIGRATIONS: 'true',
+  EDOCASTI_ALLOW_STARTUP_MIGRATIONS: 'false',
 } as NodeJS.ProcessEnv;
 
 assert.equal(validateProductionEnvironment({ NODE_ENV: 'development' }) , null);
@@ -25,7 +26,7 @@ assert.deepEqual(validateProductionEnvironment(valid)?.corsOrigins, [
 
 for (const key of [
   'DATABASE_URL',
-  'EDOCASTI_USE_POSTGRES_STATE',
+  'EDOCASTI_DATABASE_ADAPTER',
   'EDOCASTI_EXPECTED_DATABASE_NAME',
   'JWT_SECRET',
   'CORS_ORIGIN',
@@ -51,8 +52,20 @@ assert.throws(
 );
 
 assert.throws(
-  () => validateProductionEnvironment({ ...valid, EDOCASTI_USE_POSTGRES_STATE: 'false' }),
-  /EDOCASTI_USE_POSTGRES_STATE must be true/
+  () => validateProductionEnvironment({ ...valid, EDOCASTI_DATABASE_ADAPTER: 'postgres' }),
+  /EDOCASTI_DATABASE_ADAPTER must be mysql/
+);
+assert.throws(
+  () => validateProductionEnvironment({ ...valid, DATABASE_URL: 'postgresql://user:password@localhost/edocasti_prod' }),
+  /must use the MySQL protocol/
+);
+assert.throws(
+  () => validateProductionEnvironment({ ...valid, DATABASE_URL: 'mysql://user:password@db.example.com/edocasti_prod', MYSQL_SSL: 'false' }),
+  /must enable MYSQL_SSL=true/
+);
+assert.throws(
+  () => validateProductionEnvironment({ ...valid, EDOCASTI_ALLOW_STARTUP_MIGRATIONS: 'true' }),
+  /Automatic startup migrations must remain disabled/
 );
 assert.throws(
   () => validateProductionEnvironment({ ...valid, EDOCASTI_READ_ONLY_DATA: 'true' }),
@@ -81,7 +94,8 @@ try {
         ...process.env,
         NODE_ENV: 'production',
         DATABASE_URL: '',
-        EDOCASTI_USE_POSTGRES_STATE: 'false',
+        EDOCASTI_DATABASE_ADAPTER: 'mysql',
+        EDOCASTI_ALLOW_STARTUP_MIGRATIONS: 'false',
         EDOCASTI_EXPECTED_DATABASE_NAME: '',
         EDOCASTI_DATA_FILE: forbiddenDataFile,
       },
