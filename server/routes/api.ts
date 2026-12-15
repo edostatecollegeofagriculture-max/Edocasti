@@ -3933,7 +3933,7 @@ apiRouter.get('/students/me', authenticateToken, (req: AuthenticatedRequest, res
   });
 });
 
-apiRouter.get('/students/me/id-card', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+apiRouter.get('/students/me/id-card', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   const state = db.getState();
   const student = (state.students || []).find((s: any) => s.userId === user.id);
@@ -3941,9 +3941,33 @@ apiRouter.get('/students/me/id-card', authenticateToken, (req: AuthenticatedRequ
     return res.status(404).json({ success: false, message: 'Student profile not found.' });
   }
 
-  const feeSummary = buildStudentFeeSummary(state, student);
-  const acceptanceAmount = student.acceptanceFeeAmount || resolveAcceptanceFeeAmount(state, student);
-  if (feeSummary.totalOutstandingCompulsory > 0) {
+  let totalOutstandingCompulsory:number;
+  let outstandingCompulsoryItems:Array<{id:string;title:string;balance:number}>;
+  let acceptanceFeePaid:boolean;
+  let acceptanceAmount:number;
+  if(db.getDatabaseAdapter()==='mysql'){
+    try{
+      const obligations=await getStudentFeesPg(String(student.id)) as any[];
+      const items=obligations.map((row:any)=>({id:String(row.id),title:String(row.fee_name_snapshot),balance:Number(row.balance),category:String(row.fee_category_snapshot),feeCode:String(row.fee_code||'')}));
+      if(items.some(item=>!Number.isFinite(item.balance)))throw new Error('Invalid relational fee balance.');
+      const acceptance=items.find(item=>item.feeCode==='ACCEPTANCE_FEE');
+      acceptanceFeePaid=Boolean(acceptance&&acceptance.balance<=0);
+      acceptanceAmount=acceptance?Number(obligations.find((row:any)=>String(row.id)===acceptance.id)?.amount_due||0):0;
+      const outstanding=items.filter(item=>item.category==='COMPULSORY'&&item.balance>0);
+      totalOutstandingCompulsory=outstanding.reduce((sum,item)=>sum+item.balance,0);
+      outstandingCompulsoryItems=outstanding.map(({id,title,balance})=>({id,title,balance}));
+    }catch(error){
+      console.error('[EDOCASTI] Relational ID-card eligibility check failed:',error instanceof Error?error.message:'Unknown error');
+      return res.status(503).json({success:false,code:'RELATIONAL_FEE_GATE_UNAVAILABLE',message:'Student ID Card eligibility cannot be verified right now. No access has been granted.'});
+    }
+  }else{
+    const feeSummary=buildStudentFeeSummary(state,student);
+    totalOutstandingCompulsory=feeSummary.totalOutstandingCompulsory;
+    outstandingCompulsoryItems=feeSummary.outstandingCompulsoryItems.map(i=>({id:i.id,title:i.title,balance:i.balanceRemaining}));
+    acceptanceFeePaid=feeSummary.acceptanceFeePaid;
+    acceptanceAmount=student.acceptanceFeeAmount||resolveAcceptanceFeeAmount(state,student);
+  }
+  if (totalOutstandingCompulsory > 0 || !acceptanceFeePaid) {
     db.logAudit({
       userId: user.id,
       userEmail: user.email,
@@ -3951,12 +3975,9 @@ apiRouter.get('/students/me/id-card', authenticateToken, (req: AuthenticatedRequ
       resource: 'STUDENT_ID_CARD',
       details: {
         studentId: student.id,
-        totalOutstandingCompulsory: feeSummary.totalOutstandingCompulsory,
-        unpaidItems: feeSummary.outstandingCompulsoryItems.map((i) => ({
-          id: i.id,
-          title: i.title,
-          balance: i.balanceRemaining,
-        })),
+        totalOutstandingCompulsory,
+        acceptanceFeePaid,
+        unpaidItems: outstandingCompulsoryItems,
       },
       ipAddress: clientIp(req),
     });
@@ -3964,12 +3985,8 @@ apiRouter.get('/students/me/id-card', authenticateToken, (req: AuthenticatedRequ
       success: false,
       code: 'COMPULSORY_FEES_REQUIRED',
       acceptanceFeeAmount: acceptanceAmount,
-      totalOutstandingCompulsory: feeSummary.totalOutstandingCompulsory,
-      outstandingCompulsoryItems: feeSummary.outstandingCompulsoryItems.map((i) => ({
-        id: i.id,
-        title: i.title,
-        balance: i.balanceRemaining,
-      })),
+      totalOutstandingCompulsory,
+      outstandingCompulsoryItems,
       message:
         'Your Student ID Card is locked until all compulsory school and departmental fees are paid in full.',
     });
@@ -3998,11 +4015,11 @@ apiRouter.get('/students/me/id-card', authenticateToken, (req: AuthenticatedRequ
       photoUrl: student.photoUrl || user.photoUrl || app?.photoUrl || '',
       programmeName: prog ? prog.name : null,
       departmentName: dept ? dept.name : null,
-      acceptanceFeePaid: true,
+      acceptanceFeePaid,
       acceptanceFeeAmount: acceptanceAmount,
       idCardEligible: true,
-      totalOutstandingCompulsory: 0,
-      outstandingCompulsoryItems: [],
+      totalOutstandingCompulsory,
+      outstandingCompulsoryItems,
     },
   });
 });
