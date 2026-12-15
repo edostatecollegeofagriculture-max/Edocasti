@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, safety/production-readiness-guards]
+    branches: [main, safety/production-readiness-guards, 'work/payment-hardening-*']
 
 
 concurrency:
@@ -33,5 +33,6 @@ jobs:
       - run: npm run test:public-request-rate-limit
       - run: npm run test:payment-provider-fail-closed
       - run: npm run test:paystack
+      - run: npm run test:payment-settlement
       - run: npm run lint
       - run: npm run build
