@@ -75,7 +75,7 @@ export function validateProductionEnvironment(
     errors.push('FEE_MANAGEMENT_ENABLED must remain false until financial controls are formally approved.');
   }
   if (env.EDOCASTI_ALLOW_STARTUP_MIGRATIONS !== 'false') {
-    errors.push('Automatic startup migrations must remain disabled; apply reviewed MySQL schema changes separately.');
+    errors.push('EDOCASTI_ALLOW_STARTUP_MIGRATIONS must be false; apply reviewed MySQL schema changes separately.');
   }
 
   if (errors.length) {
