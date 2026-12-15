@@ -384,6 +384,29 @@ async function backfillExistingSchema(
   return stillPending;
 }
 
+/**
+ * Migration files historically include their own outer BEGIN/COMMIT statements.
+ * pg executes a multi-statement query containing COMMIT as a transaction boundary,
+ * which would close the runner's transaction before the schema_migrations insert.
+ *
+ * Remove only a standalone wrapper at the beginning/end of the file. The original
+ * SQL remains unchanged for checksum calculation and drift detection.
+ */
+function stripOuterTransactionWrapper(sql: string): string {
+  const leading = sql.match(
+    /^((?:(?:\\s+)|(?:--[^\\r\\n]*(?:\\r?\\n|$))|(?:\\/[\\*][\\s\\S]*?\\*\\/))*)BEGIN\\s*;/i
+  );
+  const trailing = /COMMIT\\s*;\\s*(?:(?:\\s+)|(?:--[^\\r\\n]*(?:\\r?\\n|$))|(?:\\/[\\*][\\s\\S]*?\\*\\/))*$/i.exec(sql);
+
+  if (!leading && !trailing) return sql;
+  if (!leading || !trailing || trailing.index < leading[0].length) {
+    throw new Error('[EDOCASTI] Migration has an incomplete or invalid outer transaction wrapper.');
+  }
+
+  return sql.slice(0, leading[1].length) +
+    sql.slice(leading[0].length, trailing.index);
+}
+
 // ---------------------------------------------------------------------------
 // Apply a single migration in its own transaction
 // ---------------------------------------------------------------------------
@@ -394,7 +417,9 @@ async function applyMigration(mig: MigrationFile): Promise<void> {
   try {
     await client.query('BEGIN');
     try {
-      await client.query(mig.sql);
+      // Keep schema changes and the ledger row inside this same transaction.
+      // The migration checksum still covers the untouched source file.
+      await client.query(stripOuterTransactionWrapper(mig.sql));
       await client.query(
         `INSERT INTO schema_migrations (name, checksum, backfilled)
          VALUES ($1, $2, FALSE)`,
