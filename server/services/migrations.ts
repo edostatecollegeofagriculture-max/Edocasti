@@ -289,6 +289,7 @@ async function applicationStateSchemaIsValid(): Promise<boolean | null> {
       WHERE n.nspname = 'public'
         AND c.relname = 'ecasti_application_state'
         AND c.relkind IN ('r', 'p')
+        AND con.contype IN ('p', 'c')
     `);
 
     const constraints = (constraintResult.rows || []).map((row: any) => ({
