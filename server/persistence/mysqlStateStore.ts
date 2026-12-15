@@ -31,8 +31,11 @@ export class MysqlStateStore {
     }
 
     const databaseName = decodeURIComponent(parsed.pathname.replace(/^\/+/, ''));
-    if (!parsed.hostname || !databaseName || databaseName !== expected) {
-      throw new Error('[EDOCASTI] MySQL database URL does not identify the explicitly approved database.');
+    if (!parsed.hostname || parsed.hostname.toLowerCase() !== expectedHost) {
+      throw new Error('[EDOCASTI] MySQL database URL does not identify the explicitly approved database host.');
+    }
+    if (!databaseName || databaseName !== expected) {
+      throw new Error('[EDOCASTI] MySQL database URL does not identify the explicitly approved database name.');
     }
 
     this.expectedDatabaseName = expected;
