@@ -18,7 +18,7 @@ Do not add secret keys for the simulation provider. It calculates the fee balanc
 
 ## Safety controls
 
-- Simulation requires the explicit `EDOCASTI_PAYMENT_SIMULATION=true` opt-in.
+- Simulation requires the explicit `EDOCASTI_PAYMENT_SIMULATION=true` opt-in and is supported only with the local SQLite or JSON state adapter.
 - Simulation is disabled whenever `NODE_ENV=production`.
 - Production readiness validation rejects a production configuration that enables simulation.
 - The simulation completion endpoint requires an authenticated Student account and a pending simulation reference belonging to that student.
@@ -28,7 +28,7 @@ Do not add secret keys for the simulation provider. It calculates the fee balanc
 
 ## Moving to Paystack
 
-For a Paystack test environment, remove/disable `EDOCASTI_PAYMENT_SIMULATION`, configure `PAYSTACK_ENABLED=true`, and use Paystack test credentials only in server-side environment variables. For production, use the separate production-readiness approval process, a live Paystack key, webhook signing secret, HTTPS callback URL, and explicit live-payment approval. Never place secret keys in `VITE_*` variables or frontend code.
+For a Paystack test environment on the supported local state adapter, remove/disable `EDOCASTI_PAYMENT_SIMULATION`, configure `PAYSTACK_ENABLED=true`, and use Paystack test credentials only in server-side environment variables. **Production Paystack settlement is intentionally blocked on MySQL at this stage.** The current application-state payment ledger and the separate MySQL relational fee/payment-allocation repository must be unified and tested before production Paystack can be enabled. After that integration, use the separate production-readiness approval process, a live Paystack key, webhook signing secret, HTTPS callback URL, and explicit live-payment approval. Never place secret keys in `VITE_*` variables or frontend code.
 
 ## Acceptance fee workflow
 
