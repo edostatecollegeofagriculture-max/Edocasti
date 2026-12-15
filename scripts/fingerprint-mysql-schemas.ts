@@ -5,6 +5,7 @@ import path from 'node:path';
 const schemaFiles = [
   'database/mysql/001_application_state.sql',
   'database/mysql/002_fee_management_schema.sql',
+  'database/mysql/003_paystack_provider_attempts.sql',
 ];
 
 const files = schemaFiles.map((relativePath) => {
