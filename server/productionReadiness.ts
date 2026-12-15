@@ -95,6 +95,9 @@ export function validateProductionEnvironment(
       if (!paystackSecret.startsWith('sk_live_')) {
         errors.push('Production Paystack payments require PAYSTACK_SECRET_KEY with the live-key prefix.');
       }
+      if (env.PAYSTACK_MODE && env.PAYSTACK_MODE.trim().toLowerCase() !== 'live') {
+        errors.push('Production PAYSTACK_MODE must be live when Paystack payments are enabled.');
+      }
       if (env.PAYSTACK_LIVE_PAYMENTS_APPROVED !== 'true') {
         errors.push('PAYSTACK_LIVE_PAYMENTS_APPROVED must be true before production Paystack payments can be enabled.');
       }
