@@ -1465,6 +1465,32 @@ class ApiService {
     });
   }
 
+  initializePaystackPayment(target: { invoiceId?: string; feeItemId?: string }) {
+    return this.request<{
+      success: boolean;
+      authorizationUrl: string;
+      reference: string;
+      amount: number;
+      currency: string;
+      mode?: 'test' | 'live';
+      reusedPendingAttempt?: boolean;
+    }>('/paystack/initialize', {
+      method: 'POST',
+      body: JSON.stringify(target),
+    });
+  }
+
+  verifyPaystackPayment(reference: string) {
+    return this.request<{
+      success: boolean;
+      status: string;
+      paymentRecorded: boolean;
+      reference: string;
+      payment?: any;
+      message?: string;
+    }>(`/paystack/verify/${encodeURIComponent(reference)}`);
+  }
+
   payInvoice(invoiceId: string, channel?: string) {
     return this.request<{ success: boolean; transaction: any; invoice: any }>('/finance/pay', {
       method: 'POST',
