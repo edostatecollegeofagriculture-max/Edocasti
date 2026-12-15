@@ -228,6 +228,7 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
         reference: recentPending.reference,
         amount: recentPending.amount,
         currency: 'NGN',
+        mode: config.mode,
         reusedPendingAttempt: true,
       });
     }
