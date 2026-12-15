@@ -1803,7 +1803,7 @@ export const AdmissionsPortal: React.FC<Props> = ({
                       {myApp.offerResponse !== 'DECLINED' && (
                         <div className="space-y-2 pt-1 border-t border-emerald-200">
                           <div className="text-[11px] font-bold text-emerald-950">
-                            Acceptance Fee: ₦{Number(settings?.acceptanceFee || 15000).toLocaleString('en-NG')} (Account: {settings?.bankName || 'Zenith Bank'} · {settings?.bankAccountNumber || '1229030737'})
+                            Acceptance Fee: ₦{Number(settings?.acceptanceFee || 0).toLocaleString('en-NG')}
                           </div>
                           <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-[11px] text-amber-900">
                             Online acceptance-fee payment is temporarily unavailable while verified payment processing is being secured. Do not submit a teller number or transaction reference here. Existing admission and offer-response actions remain available.
