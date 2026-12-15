@@ -14,7 +14,7 @@ For the MySQL adapter, student Paystack checkout now targets a row in `student_f
 8. A MySQL transaction locks the provider attempt and fee obligation, then creates the payment and allocation, updates the obligation, marks the attempt verified and writes the audit record.
 9. A repeated verification returns the existing payment rather than allocating it again.
 
-The Student Portal's `/finance/my-fee-summary` response reads MySQL obligations and payment allocations when the MySQL adapter is active. Local SQLite/JSON payment simulation and the existing legacy ledger path remain separate.
+The Student Portal's `/finance/my-fee-summary` response reads MySQL obligations and payment allocations when the MySQL adapter is active. Acceptance-fee checkout uses the obligation identified by the unique catalog fee code `ACCEPTANCE_FEE`. Admission obligation generation now rejects published schedules that omit this compulsory, one-time fee item. The Student Portal profile and ID-card gate derive acceptance status and compulsory balances from relational obligations. Local SQLite/JSON payment simulation and the legacy ledger path remain separate.
 
 ## MySQL schema change
 
@@ -38,11 +38,13 @@ The last approval must not be enabled until the deployment team has applied and 
 
 ## Current scope limitations
 
-This integration covers individual MySQL fee obligations represented in `student_fee_obligations`. It deliberately does not translate legacy application-state invoices or acceptance-fee records into relational obligations.
+This integration covers individual MySQL fee obligations represented in `student_fee_obligations`. It does not automatically import legacy application-state invoices or CMS acceptance-fee settings into the relational catalog.
 
 - Legacy invoice checkout is rejected on the MySQL Paystack route.
-- The admissions acceptance-fee action remains fail-closed; applicant-entered transfer references cannot mark it paid.
-- Acceptance-fee and downstream document/ID-card eligibility must be reconciled to the relational ledger before production live-payment approval.
+- The admissions applicant acceptance-fee action remains fail-closed; applicant-entered transfer references cannot mark it paid.
+- The Bursary must create a compulsory, one-time catalog item with fee code `ACCEPTANCE_FEE` and include it in every applicable published admission schedule. Admission obligation generation rejects schedules that omit it.
+- Student profile and ID-card eligibility now use relational acceptance-fee and compulsory-obligation balances.
+- Transcript/final-certificate document fee obligations are not yet integrated. MySQL document eligibility, issued-document access, and document generation therefore fail closed rather than trusting legacy invoice status.
 - Fee-management administration remains subject to the existing `FEE_MANAGEMENT_ENABLED` production control.
 - No production database migration, live Paystack transaction, or deployment is performed by these code changes.
 
