@@ -6943,7 +6943,6 @@ apiRouter.get('/finance/my-fee-summary', authenticateToken, async (req: Authenti
 
   if (db.getDatabaseAdapter() === 'mysql') {
     try {
-      const legacySummary = buildStudentFeeSummary(state, student);
       const [obligations, history] = await Promise.all([
         getStudentFeesPg(String(student.id)),
         getStudentPaymentHistoryPg(String(student.id)),
@@ -6981,7 +6980,7 @@ apiRouter.get('/finance/my-fee-summary', authenticateToken, async (req: Authenti
         verifiedBy:String(payment.recorded_by||''),
         allocations:allocations.filter((a:any)=>String(a.payment_id)===String(payment.id)).map((a:any)=>({obligationId:String(a.obligation_id),feeTitle:String(a.fee_name_snapshot),amount:Number(a.amount_allocated)})),
       }));
-      const acceptanceFeePaid=Boolean(legacySummary.acceptanceFeePaid);
+      const acceptanceFeePaid=hasStudentPaidAcceptanceFee(state, student);
       const summary={
         studentId:String(student.id),session:String(student.progressionSession||state.settings?.currentSession||''),
         level:String(student.level||''),items,paidItems,outstandingItems,outstandingCompulsoryItems,
