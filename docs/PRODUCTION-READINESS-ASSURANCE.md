@@ -43,7 +43,7 @@ The application now rejects production startup when these are missing/invalid. P
 |---|---|---|
 | B1 | Disposable wrong-database identity rejection test | Pending |
 | B2 | Staging write, process restart, read-back evidence | Pending |
-| B3 | Render production boot without DATABASE_URL must fail | Guard implemented; runtime evidence pending |
+| B3 | Production boot without DATABASE_URL must fail before listening or JSON fallback | PASS - local production bundle rejection; Render runtime not exercised |
 | B4 | Two concurrent writers and revision-conflict evidence | Code uses revision CAS; runtime test pending |
 | B5 | Rollback evidence | Prior migration-010 disposable test reported by project owner; attach logs |
 | B6 | Repeat-run evidence | Prior migration-010 disposable test reported by project owner; attach logs |
@@ -144,3 +144,29 @@ Local evidence directory:
 **Evidence boundary:** This test used synthetic data in two disposable local databases. It does not establish recovery of institutional or production data, production backup scheduling, off-site backup retention, recovery-time objectives, or a production disaster-recovery exercise. Those operational controls remain subject to separate verification and approval.
 
 The binary backup is retained locally and is not intended for Git commits.
+
+
+## B3 local production bundle runtime rejection evidence — 2026-12-15
+
+**Result: PASS — local production bundle rejected invalid production configuration before listening or creating local JSON data.**
+
+The test was run from a temporary detached Git worktree at commit `43df9cf250df63d883e60ae296da7cc058f652b7` on branch `safety/production-readiness-guards`. The original staging worktree was not modified.
+
+Verified sequence and results:
+
+- Installed the committed dependency set with development dependencies enabled; TypeScript 7.0.2 was present.
+- `npm run test:production-readiness` passed.
+- `npm run lint` passed (`tsc --noEmit`).
+- `npm run build` passed and produced the Vite client build and `server.js` production bundle.
+- Started the built bundle as a child process with `NODE_ENV=production`, an empty `DATABASE_URL`, PostgreSQL state disabled, empty expected database name, empty JWT secret and CORS origin, fee management disabled, and startup migrations disabled.
+- The child process exited unsuccessfully with the expected `Production configuration rejected` message.
+- No server-listening message was emitted.
+- The designated forbidden local JSON data directory was not created.
+- No database credentials were supplied; no database connection or migration was performed.
+- The temporary detached worktree was removed successfully. The original Git status retained only the two previously identified untracked evidence files: the B9 binary backup and `phase-b-b1.log.err`.
+
+Execution environment reported by the operator: Windows, Node.js 24.18.0, npm 11.16.0, TypeScript 7.0.2, Vite 8.4.0. The production build emitted a non-fatal warning that some client chunks exceed 500 kB after minification; this remains a frontend performance follow-up.
+
+**Evidence boundary:** This verifies the locally built production bundle at the recorded commit. It does not constitute a boot test on Render, a deployment, a production database test, or approval to enable migrations or deploy. Render-specific startup behavior remains unverified and must be checked separately in the deployment environment without connecting to institutional data.
+
+The machine-readable test record is `B3-STARTUP-EVIDENCE/20261215/b3-startup-manifest.json`.
