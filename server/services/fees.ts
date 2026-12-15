@@ -1751,6 +1751,18 @@ export async function activateAdmissionFeeObligations(params: {
   const actor = reqText(params.activatedBy, 'Activating user ID', 200);
   const ipAddr = (params.ipAddress || '').trim() || null;
 
+  if (db.getDatabaseAdapter() === 'mysql') {
+    return activateMysqlAdmissionFeeObligations({
+      applicationId: appId,
+      studentId: sid,
+      programmeId: pid,
+      session: sess,
+      level: lvl,
+      activatedBy: actor,
+      ipAddress: ipAddr,
+    });
+  }
+
   const lockClient = await getPgClient();
   if (!lockClient) throw new Error('PostgreSQL is not configured.');
   let lockAcquired = false;
@@ -1759,9 +1771,7 @@ export async function activateAdmissionFeeObligations(params: {
     lockAcquired = true;
 
     let alreadyCompleted = false;
-    if (db.getDatabaseAdapter() === 'mysql') return activateMysqlAdmissionFeeObligations({ applicationId: appId, studentId: sid, programmeId: pid, session: sess, level: lvl, activatedBy: actor, ipAddress: ipAddr });
-
-  const client = await getPgClient();
+    const client = await getPgClient();
     if (!client) throw new Error('PostgreSQL is not configured.');
     try {
       await client.query('BEGIN');
