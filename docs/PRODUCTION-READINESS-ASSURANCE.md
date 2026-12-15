@@ -51,7 +51,7 @@ The application now rejects production startup when these are missing/invalid. P
 | B8 | Confirm applied/deferred status from target database | Pending; 006–010 are deferred by current allowlist |
 | B9 | Restore backup to isolated fresh database and boot | PASS - isolated PostgreSQL 18 recovery test; synthetic data only |
 | C1–C8 | Written suspension exception, owner, review/expiry date and audit treatment | Pending institutional decision |
-| D1–D9 | Security and functional test evidence | Pending independent test execution |
+| D1–D9 | Security and functional test evidence | PARTIAL SOURCE-LEVEL CONTROLS IMPLEMENTED — D1–D3; independent endpoint/penetration testing remains pending |
 | E1–E8 | Representative workflow UAT and institutional sign-off | Pending institutional participation |
 | F1–F10 | Render config, HTTPS, backups, monitoring, restart, rollback, production build and UAT evidence | Pending operations sign-off |
 
@@ -328,3 +328,16 @@ Key cross-cutting findings:
 Migration-specific findings include transactional payment-allocation invariants for 001; privileged-role controls for append-only audit logs in 002; lock/duration planning for 003; retry/timestamp semantics for 004; nullable scope validation for 005; authorization/concurrency review for deferred academic migrations 006–008; a results freshness-view gap and per-attempt event concurrency concern in 009; outstanding institutional handover approvals for 010; a possible JSON object-shape constraint for 011; and fee-code/invoice identity governance for 012.
 
 **Release boundary:** migrations 006–010 remain deferred and must not be added to the startup allowlist based on this review. The current allowlist remains unchanged. No database was connected, no SQL was executed, no application was started, and no production/Neon/Render or institutional resource was accessed. This review is not a signed DBA approval or execution authorization.
+
+
+## D1–D3 API security source controls — 2026-12-15
+
+The following source-level controls have been added to the draft branch:
+
+- **D1 — finance mutation integrity:** invoice settlement fields are server-controlled; payment history is protected from ordinary deletion; invoices with payment history cannot have their amount, student or session altered. Regression command: `npm run test:finance-mutation-guard`.
+- **D2 — public settings data minimization:** public and non-administrator settings responses use an explicit allowlist; full settings are limited to `SUPER_ADMIN` and `INSTITUTION_ADMIN`. Regression command: `npm run test:public-api-guard`.
+- **D3 — public endpoint abuse resistance:** process-local request limits cover login, password reset, applicant registration, admissions submission and guest document uploads. Regression command: `npm run test:public-request-rate-limit`.
+
+**Validation boundary:** these are source-level controls and database-free tests. Latest branch CI verification is pending at the time of this update. The in-process limiter is not distributed and must be supplemented by hosting-edge or shared-store rate limiting in production. D4–D9, independent security testing, MySQL/SQLite compatibility, payment-provider verification and institutional UAT remain outstanding.
+
+No production or institutional database was accessed for these changes. No application was started, no migration was executed, no merge occurred and no deployment was performed.
