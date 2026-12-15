@@ -97,6 +97,17 @@ documentsV2Router.get(
         String(item.source) !== 'DOCUMENT_REQUEST' &&
         Number(item.balance) > 0
       );
+      const acceptance = obligations.find((item: any) => String(item.fee_code || '') === 'ACCEPTANCE_FEE');
+      if (!acceptance || Number(acceptance.balance) > 0) {
+        blockingItems.push({
+          id: acceptance?.id || 'ACCEPTANCE_FEE',
+          fee_name_snapshot: acceptance?.fee_name_snapshot || 'Admission Acceptance Fee',
+          session: acceptance?.session || student.sessionAdmitted || state.settings?.currentSession || '',
+          amount_due: Number(acceptance?.amount_due || 0),
+          amount_paid: Number(acceptance?.amount_paid || 0),
+          balance: Number(acceptance?.balance ?? acceptance?.amount_due ?? 0),
+        });
+      }
       const existingDocument = (state.issuedDocuments || []).find((item: any) =>
         item.studentId === studentId && item.type === docType
       ) || null;
