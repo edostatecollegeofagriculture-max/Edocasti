@@ -542,7 +542,6 @@ documentsV2Router.post(
         });
       }
 
-      const nowMs = Date.now();
       const currentSession = String(student.graduationSession || student.progressionSession || state.settings?.currentSession || '2026/2027');
       const issuedList: any[] = Array.isArray(state.issuedDocuments) ? state.issuedDocuments : (state.issuedDocuments = []);
       const prefix = docType === 'TRANSCRIPT' ? 'TRN' : 'CERT';
