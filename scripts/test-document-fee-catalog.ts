@@ -11,6 +11,9 @@ import path from 'node:path';
 const tempDir = mkdtempSync(path.join(tmpdir(), 'edocasti-doc-fee-test-'));
 const fixturePath = path.join(tempDir, 'edocasti_test_db.json');
 const jwtSecret = 'test-document-fee-catalog-secret-at-least-32-chars-long';
+process.env.NODE_ENV = 'test';
+process.env.EDOCASTI_DATABASE_ADAPTER = 'json';
+process.env.EDOCASTI_EXPECTED_DATABASE_NAME = 'edocasti_fee_catalog_test_db';
 process.env.JWT_SECRET = jwtSecret;
 process.env.EDOCASTI_DATA_FILE = fixturePath;
 process.env.FEE_MANAGEMENT_ENABLED = 'true';
@@ -284,6 +287,9 @@ function createMockPgPool() {
 
   const execute = async (sqlRaw: string, params: any[] = []) => {
     const sql = sqlRaw.replace(/\s+/g, ' ').trim();
+    if (sql === 'SELECT current_database() AS database_name') {
+      return { rows: [{ database_name: 'edocasti_fee_catalog_test_db' }], rowCount: 1 };
+    }
     if (sql === 'SELECT 1 AS connected') {
       return { rows: [{ connected: 1 }], rowCount: 1 };
     }
