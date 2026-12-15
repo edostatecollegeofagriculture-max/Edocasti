@@ -6,7 +6,7 @@ import {
 import { db, utcNowIso } from '../db';
 import { buildStudentFeeSummary, isConsolidatedGroupingInvoice } from '../services/studentFinance';
 import { applyVerifiedPaymentToLedger } from '../services/paymentSettlement';
-import { isSimulationPaymentEnabled } from '../services/paymentProviderMode';
+import { isPaymentProviderAdapterSupported, isSimulationPaymentEnabled } from '../services/paymentProviderMode';
 import {
   createPaystackReference,
   getPaystackConfig,
@@ -77,6 +77,10 @@ async function settleVerifiedPayment(
 ): Promise<{ ok: boolean; alreadyProcessed?: boolean; message: string }> {
   if (settlementLocks.has(reference)) {
     return { ok: false, message: 'This payment reference is already being processed.' };
+  }
+
+  if (!isPaymentProviderAdapterSupported(process.env, db.getDatabaseAdapter())) {
+    return { ok: false, message: 'Payment settlement is disabled on MySQL until the relational payment and allocation ledger is integrated.' };
   }
 
   settlementLocks.add(reference);
@@ -166,6 +170,11 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
   let initializationLockKey: string | null = null;
   try {
     const simulationEnabled = isSimulationPaymentEnabled();
+    if (!isPaymentProviderAdapterSupported(process.env, db.getDatabaseAdapter())) {
+      return unavailable(res, simulationEnabled
+        ? 'Local payment simulation requires the SQLite or JSON development state adapter.'
+        : 'Paystack settlement on MySQL is disabled until relational payment and allocation integration is complete.');
+    }
     const config = simulationEnabled ? null : getPaystackConfig();
     if (!simulationEnabled && !config?.enabled) return unavailable(res);
     if (req.user?.role !== 'STUDENT') {
@@ -349,8 +358,8 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
 
 paystackRouter.post('/simulate/complete/:reference', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    if (!isSimulationPaymentEnabled()) {
-      return unavailable(res, 'The local payment simulation provider is disabled for this environment.');
+    if (!isSimulationPaymentEnabled() || !isPaymentProviderAdapterSupported(process.env, db.getDatabaseAdapter())) {
+      return unavailable(res, 'The local payment simulation provider is disabled or the current database adapter is not supported.');
     }
     if (req.user?.role !== 'STUDENT') {
       return res.status(403).json({ success: false, message: 'Only the student account holder may complete a simulated payment.' });
