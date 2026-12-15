@@ -36,6 +36,25 @@ function getUserForStudent(state: Record<string, any>, student: Record<string, a
   return (state.users || []).find((user: any) => user.id === student.userId);
 }
 
+function publicPaymentReceipt(payment: Record<string, any>) {
+  return {
+    id: payment.id,
+    reference: payment.reference,
+    invoiceId: payment.invoiceId || null,
+    feeItemId: payment.feeItemId || null,
+    title: payment.title || 'Student Fee Payment',
+    amount: payment.amount,
+    currency: payment.currency || 'NGN',
+    channel: 'Paystack',
+    providerReference: payment.providerReference || payment.reference,
+    providerTransactionId: payment.providerTransactionId || null,
+    receiptNumber: payment.receiptNumber || null,
+    status: payment.status,
+    paidAt: payment.paidAt || null,
+    verifiedAt: payment.verifiedAt || null,
+  };
+}
+
 function getInvoiceOutstanding(state: Record<string, any>, invoice: Record<string, any>): number {
   const verifiedPayments = (state.payments || [])
     .filter((payment: any) =>
@@ -285,7 +304,7 @@ paystackRouter.get('/verify/:reference', authenticateToken, async (req: Authenti
     );
     if (!attempt) return res.status(404).json({ success: false, message: 'Payment attempt not found.' });
     if (attempt.status === 'VERIFIED') {
-      return res.json({ success: true, status: 'VERIFIED', paymentRecorded: true, reference });
+      return res.json({ success: true, status: 'VERIFIED', paymentRecorded: true, reference, payment: publicPaymentReceipt(attempt) });
     }
 
     const transaction = await verifyPaystackTransaction(reference, config);
@@ -309,7 +328,8 @@ paystackRouter.get('/verify/:reference', authenticateToken, async (req: Authenti
     if (!result.ok) {
       return res.status(409).json({ success: false, code: 'PAYMENT_RECONCILIATION_REQUIRED', message: result.message, paymentRecorded: false });
     }
-    return res.json({ success: true, status: 'VERIFIED', paymentRecorded: true, reference, message: result.message });
+    const verifiedPayment = (db.getState().payments || []).find((payment: any) => payment.reference === reference && payment.provider === 'Paystack');
+    return res.json({ success: true, status: 'VERIFIED', paymentRecorded: true, reference, payment: verifiedPayment ? publicPaymentReceipt(verifiedPayment) : undefined, message: result.message });
   } catch (error) {
     console.error('[EDOCASTI] Paystack verification failed:', error instanceof Error ? error.message : 'Unknown error');
     return res.status(503).json({
