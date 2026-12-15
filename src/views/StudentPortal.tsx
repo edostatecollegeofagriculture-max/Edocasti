@@ -1748,7 +1748,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
               <div className="flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-300">
                 <CreditCard className="w-4 h-4" />
                 Paystack secure checkout
-                <span className="rounded-full bg-amber-100 px-2 py-1 text-[10px] uppercase text-amber-800">Test mode until approved</span>
+                <span className="text-[10px] font-medium text-slate-500">Only server-verified payments update your ledger.</span>
               </div>
             </div>
 
