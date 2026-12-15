@@ -115,4 +115,43 @@ const now = '2026-12-15T12:00:00Z';
   assert.equal(JSON.stringify(f.state), before, 'Overpayments must be rejected without mutation.');
 }
 
-process.stdout.write('Payment settlement tests passed: full/partial invoice settlement, duplicate transaction rejection, obligation allocation, acceptance-fee unlock and overpayment protection.\n');
+{
+  const student = { id: 'student-4', userId: 'user-4', acceptanceFeePaid: false };
+  const invoice = { id: 'acceptance-invoice', studentId: student.id, amount: 15000, amountPaid: 5000, status: 'PARTIAL', title: 'Admission Acceptance Fee' };
+  const payment = {
+    id: 'payment-4', reference: 'EDOCASTI-PSK-4-test', provider: 'Paystack',
+    studentId: student.id, invoiceId: invoice.id, feeItemId: 'acceptance-student-4',
+    amount: 10000, amountKobo: 1000000, status: 'PENDING',
+  };
+  const state: Record<string, any> = { students: [student], invoices: [invoice], payments: [payment], applications: [], studentFeeObligations: [] };
+  const feeItem = { id: payment.feeItemId, sourceType: 'ACCEPTANCE', sourceId: student.id, amountDue: 15000, amountPaid: 5000, amountWaived: 0, balanceRemaining: 10000 };
+  const result = applyVerifiedPaymentToLedger({
+    state, payment, student, feeItem, invoice,
+    transaction: { ...verified, reference: payment.reference },
+    verifiedAt: now, verifiedBy: 'Paystack server-to-server verification',
+  });
+  assert.equal(result.ok, true);
+  assert.equal(invoice.amountPaid, 15000);
+  assert.equal(invoice.status, 'PAID');
+  assert.equal(student.acceptanceFeePaid, true, 'A partially paid acceptance invoice must unlock only after its final verified balance is settled.');
+}
+
+{
+  const student = { id: 'student-5', userId: 'user-5', acceptanceFeePaid: false };
+  const payment = {
+    id: 'payment-5', reference: 'EDOCASTI-PSK-5-test', provider: 'Paystack',
+    studentId: student.id, feeItemId: 'acceptance-student-5', amount: 5000,
+    amountKobo: 500000, status: 'PENDING',
+  };
+  const state: Record<string, any> = { students: [student], invoices: [], payments: [payment], applications: [], studentFeeObligations: [] };
+  const feeItem = { id: payment.feeItemId, sourceType: 'ACCEPTANCE', sourceId: student.id, amountDue: 15000, amountPaid: 0, amountWaived: 0, balanceRemaining: 15000 };
+  const result = applyVerifiedPaymentToLedger({
+    state, payment, student, feeItem, invoice: null,
+    transaction: { ...verified, reference: payment.reference },
+    verifiedAt: now, verifiedBy: 'Paystack server-to-server verification',
+  });
+  assert.equal(result.ok, true);
+  assert.equal(student.acceptanceFeePaid, false, 'A partial acceptance-fee payment must not unlock the Student Portal.');
+}
+
+process.stdout.write('Payment settlement tests passed: full/partial invoice settlement, duplicate transaction rejection, obligation allocation, full/partial acceptance-fee gating and overpayment protection.\n');
