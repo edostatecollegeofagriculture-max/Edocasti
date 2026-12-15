@@ -7,6 +7,7 @@ import { db, utcNowIso } from '../db';
 import { buildStudentFeeSummary, isConsolidatedGroupingInvoice } from '../services/studentFinance';
 import { applyVerifiedPaymentToLedger } from '../services/paymentSettlement';
 import { isPaymentProviderAdapterSupported, isSimulationPaymentEnabled } from '../services/paymentProviderMode';
+import { getStudentFeesPg, createRelationalPaystackAttempt, getRelationalPaystackAttempt, settleRelationalPaystackAttempt, updateRelationalPaystackCheckout, closeRelationalPaystackAttempt } from '../services/fees';
 import {
   createPaystackReference,
   getPaystackConfig,
@@ -68,6 +69,29 @@ function publicPaymentReceipt(payment: Record<string, any>) {
     paidAt: payment.paidAt || null,
     verifiedAt: payment.verifiedAt || null,
   };
+}
+
+async function settleVerifiedMysqlPayment(reference:string,transaction:PaystackTransaction,expectedMode:'test'|'live',studentId?:string) {
+  const attempt=await getRelationalPaystackAttempt(reference);
+  if(!attempt)return {ok:false as const,message:'No matching MySQL Paystack payment attempt was found.'};
+  if(studentId&&String(attempt.student_id)!==studentId)return {ok:false as const,message:'This payment attempt does not belong to the authenticated student.'};
+  const validation=validatePaystackTransaction(transaction,{
+    reference,
+    amountKobo:toPaystackKobo(Number(attempt.amount)),
+    currency:'NGN',
+    email:String(attempt.email),
+    mode:expectedMode,
+  });
+  if(!validation.ok)return {ok:false as const,message:validation.reason};
+  const providerTransactionId=Number(transaction.id);
+  if(!Number.isSafeInteger(providerTransactionId)||providerTransactionId<=0)return {ok:false as const,message:'Paystack did not return a valid transaction identifier.'};
+  const result=await settleRelationalPaystackAttempt({
+    reference,
+    studentId:String(attempt.student_id),
+    providerTransactionId,
+    verifiedAt:transaction.paid_at?new Date(transaction.paid_at):new Date(),
+  });
+  return {ok:true as const,alreadyProcessed:result.alreadyProcessed,payment:result.payment,message:result.alreadyProcessed?'Payment was already settled in the MySQL fee ledger.':'Paystack payment was verified and allocated to the MySQL fee ledger.'};
 }
 
 function getInvoiceOutstanding(state: Record<string, any>, invoice: Record<string, any>): number {
@@ -194,10 +218,11 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
   let stateBefore: Record<string, any> | null = null;
   try {
     const simulationEnabled = isSimulationPaymentEnabled();
-    if (!isPaymentProviderAdapterSupported(process.env, db.getDatabaseAdapter())) {
+    const isMysql = db.getDatabaseAdapter() === 'mysql';
+    if (!isMysql && !isPaymentProviderAdapterSupported(process.env, db.getDatabaseAdapter())) {
       return unavailable(res, simulationEnabled
         ? 'Local payment simulation requires the SQLite or JSON development state adapter.'
-        : 'Paystack settlement on MySQL is disabled until relational payment and allocation integration is complete.');
+        : 'The configured database adapter does not support this payment provider.');
     }
     const config = simulationEnabled ? null : getPaystackConfig();
     if (!simulationEnabled && !config?.enabled) return unavailable(res);
@@ -208,6 +233,48 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
     const idempotencyKey = String(req.headers['idempotency-key'] || '').trim();
     if (idempotencyKey && !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
       return res.status(400).json({ success: false, message: 'Idempotency-Key must contain 8 to 128 safe characters.' });
+    }
+
+    if (isMysql && !simulationEnabled) {
+      if (req.body?.invoiceId) return res.status(400).json({success:false,message:'MySQL Paystack checkout requires a relational fee obligation, not a legacy invoice.'});
+      const obligationId=String(req.body?.obligationId || req.body?.feeItemId || '').trim();
+      if(!obligationId||obligationId.length>191)return res.status(400).json({success:false,message:'A valid fee obligation ID is required.'});
+      if(!idempotencyKey)return res.status(400).json({success:false,message:'Idempotency-Key is required for MySQL Paystack checkout.'});
+      const state=db.getState();
+      const student=getStudentForUser(state,req.user.id);
+      if(!student)return res.status(404).json({success:false,message:'Student profile not found.'});
+      const user=getUserForStudent(state,student);
+      if(!user?.email)return res.status(400).json({success:false,message:'A valid email address is required on the student account.'});
+      const obligations=await getStudentFeesPg(String(student.id));
+      const obligation=(obligations as any[]).find(o=>String(o.id)===obligationId&&String(o.student_id)===String(student.id));
+      if(!obligation)return res.status(404).json({success:false,message:'Fee obligation was not found for this student.'});
+      const outstanding=Number(obligation.balance);
+      if(!Number.isFinite(outstanding)||outstanding<=0)return res.status(409).json({success:false,message:'This fee obligation has no outstanding balance.'});
+      const amountKobo=toPaystackKobo(outstanding);
+      const reference=createPaystackReference();
+      const attempt=await createRelationalPaystackAttempt({
+        reference,
+        idempotencyKey,
+        studentId:String(student.id),
+        obligationId,
+        email:String(user.email),
+        amount:outstanding,
+        mode:config!.mode,
+        authorizationUrl:null,
+        accessCode:null,
+      });
+      if(attempt.reused){
+        if(!attempt.authorizationUrl)return res.status(409).json({success:false,message:'This payment attempt is still being initialized. Retry shortly.'});
+        return res.json({success:true,authorizationUrl:attempt.authorizationUrl,reference:attempt.reference,amount:attempt.amount,currency:'NGN',mode:attempt.mode,reusedPendingAttempt:true});
+      }
+      try{
+        const checkout=await initializePaystackTransaction({email:String(user.email),amountKobo,reference:attempt.reference,studentId:String(student.id)},config!);
+        await updateRelationalPaystackCheckout(attempt.reference,checkout.authorizationUrl,checkout.accessCode||null);
+        return res.status(201).json({success:true,authorizationUrl:checkout.authorizationUrl,reference:attempt.reference,amount:outstanding,currency:'NGN',mode:config!.mode});
+      }catch(error){
+        await closeRelationalPaystackAttempt(attempt.reference,'FAILED').catch(()=>undefined);
+        throw error;
+      }
     }
 
     const invoiceId = String(req.body?.invoiceId || '').trim();
