@@ -41,6 +41,10 @@ try {
     () => new MysqlStateStore(databaseUrl, 'deliberately_wrong_database', new URL(databaseUrl).hostname, false),
     /does not identify the explicitly approved database/
   );
+  assert.throws(
+    () => new MysqlStateStore(databaseUrl, expectedDatabase, 'deliberately_wrong_host', false),
+    /does not identify the explicitly approved database host/
+  );
 
   process.env.NODE_ENV = 'test';
   process.env.EDOCASTI_DATABASE_ADAPTER = 'mysql';
