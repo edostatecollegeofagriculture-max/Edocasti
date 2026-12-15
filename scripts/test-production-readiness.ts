@@ -102,7 +102,7 @@ assert.throws(
 );
 assert.throws(
   () => validateProductionEnvironment({ ...paystackLive, PAYSTACK_SECRET_KEY: 'sk_test_edocasti123456' }),
-  /live secret key/
+  /live-key prefix/
 );
 assert.throws(
   () => validateProductionEnvironment({ ...paystackLive, PAYSTACK_WEBHOOK_SECRET: '' }),
