@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { withMigrationAdvisoryLock } from '../server/services/migrations';
+import { assertNoUnverifiedBackfillFootprint, withMigrationAdvisoryLock } from '../server/services/migrations';
 
 const events: string[] = [];
 const fakeClient = {
@@ -53,6 +53,25 @@ await assert.rejects(
   /synthetic operation failure/
 );
 assert.deepEqual(failureEvents, ['lock', 'operation', 'unlock', 'release']);
+
+// A partially present legacy schema must stop backfill instead of being
+// treated as proof that the entire migration completed.
+await assert.rejects(
+  assertNoUnverifiedBackfillFootprint('001_fee_management_schema', async (table) =>
+    table === 'fee_catalog'
+  ),
+  /existing schema footprint detected for 001_fee_management_schema/
+);
+
+// A genuinely fresh schema has no footprint and may proceed to normal apply.
+await assert.doesNotReject(
+  assertNoUnverifiedBackfillFootprint('001_fee_management_schema', async () => false)
+);
+
+// Unknown migrations are never inferred as applied from table-name guesses.
+await assert.doesNotReject(
+  assertNoUnverifiedBackfillFootprint('unknown_migration', async () => true)
+);
 
 const source = fs.readFileSync(
   path.resolve(process.cwd(), 'server/services/migrations.ts'),
