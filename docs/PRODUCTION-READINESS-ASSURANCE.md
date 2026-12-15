@@ -47,7 +47,7 @@ The application now rejects production startup when these are missing/invalid. P
 | B4 | Two concurrent writers and revision-conflict evidence | PASS - one writer commits, stale writer rejected; losing process fails closed on reads and writes |
 | B5 | Rollback evidence | PASS - disposable PostgreSQL 18 test; forced transaction failure left zero of nine target tables |
 | B6 | Repeat-run evidence | PASS WITH SCOPE LIMITATION - second application succeeded; nine tables, five FKs and fourteen indexes remained; full schema-definition diff not captured |
-| B7 | Signed migration-by-migration SQL review | SQL reviewed for scope; DBA approval pending |
+| B7 | Migration-by-migration SQL source review | REVIEW COMPLETED - DBA/institutional approval pending; runner race, backfill validation, checksum recovery and migration-specific findings recorded |
 | B8 | Confirm applied/deferred status from target database | Pending; 006–010 are deferred by current allowlist |
 | B9 | Restore backup to isolated fresh database and boot | PASS - isolated PostgreSQL 18 recovery test; synthetic data only |
 | C1–C8 | Written suspension exception, owner, review/expiry date and audit treatment | Pending institutional decision |
@@ -309,3 +309,22 @@ The harness applies the same review draft twice to the fresh disposable database
 - This was prior disposable-database evidence, not a new execution in this review. No database was accessed, created, modified, or migrated during this review. No Neon/production database or institutional data was accessed.
 
 Machine-readable evidence: `B5-B6-MIGRATION-010-EVIDENCE/20261215/b5-b6-migration-010-manifest.json`.
+
+
+## B7 migration-by-migration SQL source review — 2026-12-15
+
+**B7 source review: COMPLETED. B7 DBA/institutional approval: PENDING.**
+
+A read-only source review covered the migration runner and SQL migrations 001–012, including the Migration 010 original and separate rerun-safe review draft. The review record is:
+
+`B7-MIGRATION-SQL-REVIEW-EVIDENCE/20261215/b7-migration-by-migration-review.md`.
+
+Key cross-cutting findings:
+- The migration runner has no evident cross-process migration lock; concurrent application startup can race while reading and applying pending migrations.
+- Existing-schema backfill evidence for migrations 001–005 and 012 checks only selected table/column presence rather than full structural equivalence.
+- The checksum-mismatch error text suggests manually deleting a ledger row, which could cause a non-idempotent migration to run again.
+- Ledger bootstrap/backfill interruption recovery and transaction-wrapper parsing require additional tests.
+
+Migration-specific findings include transactional payment-allocation invariants for 001; privileged-role controls for append-only audit logs in 002; lock/duration planning for 003; retry/timestamp semantics for 004; nullable scope validation for 005; authorization/concurrency review for deferred academic migrations 006–008; a results freshness-view gap and per-attempt event concurrency concern in 009; outstanding institutional handover approvals for 010; a possible JSON object-shape constraint for 011; and fee-code/invoice identity governance for 012.
+
+**Release boundary:** migrations 006–010 remain deferred and must not be added to the startup allowlist based on this review. The current allowlist remains unchanged. No database was connected, no SQL was executed, no application was started, and no production/Neon/Render or institutional resource was accessed. This review is not a signed DBA approval or execution authorization.
