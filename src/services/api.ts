@@ -648,6 +648,68 @@ class ApiService {
       body: JSON.stringify({ unlocked }),
     });
   }
+  revertApplicationToSubmitted(appId: string) {
+    return this.request<{ success: boolean; application: any }>(
+      `/admissions/${encodeURIComponent(appId)}/revert-to-submitted`,
+      { method: 'PATCH' }
+    );
+  }
+  initializeApplicationFeePayment(payload: { level: 'Basic' | 'ND' | 'HND'; email: string }) {
+    return this.request<{
+      success: boolean;
+      authorizationUrl: string;
+      reference: string;
+      credential: string;
+      amount: number;
+      currency: 'NGN';
+    }>('/admissions/application-fee/paystack/initialize', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  verifyApplicationFeePayment(payload: { reference: string; credential: string }) {
+    return this.request<{
+      success: boolean;
+      verified: boolean;
+      reference: string;
+      email: string;
+      level: 'Basic' | 'ND' | 'HND';
+      amount: number;
+    }>('/admissions/application-fee/paystack/verify', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  // Retained for the controlled manual-payment review workflow. The server
+  // ignores client-supplied amounts and calculates the amount from CMS.
+  requestApplicationFeePayment(payload: { level: string; amount: number; reference: string }) {
+    return this.request<{ success: boolean; payment?: any; application?: any; message?: string }>(
+      '/admissions/application-fee/request',
+      { method: 'POST', body: JSON.stringify(payload) }
+    );
+  }
+  getPaymentStatus() {
+    return this.request<{ success: boolean; applicationFeePaid: boolean; acceptanceFeePaid: boolean; applicationId?: string; application?: any; payments?: any[] }>(
+      '/admissions/payment-status',
+      { method: 'GET' }
+    );
+  }
+
+  simulateAcceptanceFeePayment(payload: { studentId?: string } = {}) {
+    return this.request<{ success: boolean; message?: string; payment?: any; student?: any; acceptanceFeePaid?: boolean }>(
+      '/admissions/acceptance-fee/simulate',
+      { method: 'POST', body: JSON.stringify(payload) }
+    );
+  }
+
+  confirmApplicationFeePayment(appId: string) {
+    return this.request<{ success: boolean; application?: any; payment?: any }>(
+      `/admissions/${encodeURIComponent(appId)}/application-fee/confirm`,
+      { method: 'PATCH' }
+    );
+  }
 
   reviewApplication(id: string, payload: { status: string; screeningNotes?: string }) {
     return this.request<{ success: boolean; application: any }>(`/admissions/${id}/decision`, {

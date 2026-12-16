@@ -259,13 +259,10 @@ export const AdmissionsPortal: React.FC<Props> = ({
   const [docErrorsByKey, setDocErrorsByKey] = useState<Record<string, string>>({});
 
   // Payment & declaration
-  const [paymentInfo, setPaymentInfo] = useState({
-    paymentMethod: 'Bank Transfer' as 'Bank Transfer' | 'POS / Bank Deposit' | 'Online Card / Remita',
-    transactionReference: '',
-    paymentDate: new Date().toISOString().slice(0, 10),
-  });
   const [declarationAccepted, setDeclarationAccepted] = useState(false);
   const [applicantSignature, setApplicantSignature] = useState('');
+  const [applicationFeePaymentCredential, setApplicationFeePaymentCredential] = useState('');
+  const [applicationFeePaymentVerified, setApplicationFeePaymentVerified] = useState(false);
 
   const isStaff =
     !forceApplicantView &&
@@ -295,7 +292,7 @@ export const AdmissionsPortal: React.FC<Props> = ({
 
     const amount = Number(value);
 
-    if (!Number.isFinite(amount) || amount < 0) {
+    if (!Number.isFinite(amount) || amount <= 0) {
       return 'Not configured';
     }
 
@@ -413,7 +410,7 @@ export const AdmissionsPortal: React.FC<Props> = ({
 
   useEffect(() => {
     if (initialSection === 'programmes') setShowApplicationForm(false);
-    if (initialSection === 'form') setShowApplicationForm(true);
+    if (initialSection === 'form') handleOpenApplicationForm();
   }, [initialSection]);
 
   // Keep programme selection valid when certification level changes
@@ -639,14 +636,11 @@ export const AdmissionsPortal: React.FC<Props> = ({
       if (!Number.isFinite(applicationFeeAmount) || applicationFeeAmount <= 0) {
         return 'The application fee for this programme is not configured. Please contact the institution.';
       }
-      if (!paymentInfo.transactionReference.trim()) {
-        return 'Enter your payment Transaction Reference / Teller Number.';
+      if (!applicationFeePaymentVerified && !myApp) {
+        return 'Complete and verify the application fee through Paystack before submitting.';
       }
-      if (
-        !/^\d{4}-\d{2}-\d{2}$/.test(paymentInfo.paymentDate) ||
-        Number.isNaN(Date.parse(paymentInfo.paymentDate))
-      ) {
-        return 'Enter a valid payment date.';
+      if (applicationFeePaymentVerified && (!appFeeRef.trim() || !applicationFeePaymentCredential)) {
+        return 'The verified application-fee payment credential is missing. Please verify payment again.';
       }
     }
     return null;
@@ -703,15 +697,6 @@ export const AdmissionsPortal: React.FC<Props> = ({
             subjects: secondSitting.subjects.filter((s) => s.subject.trim() && s.grade),
           }
         : undefined;
-
-      const receiptDoc =
-        uploadedDocsByKey['PAYMENT_RECEIPT'] ||
-        uploadedDocsByKey['payment_receipt'] ||
-        uploadedDocsArray.find(
-          (d) =>
-            String(d.configKey || '').toLowerCase().includes('payment') ||
-            String(d.label || '').toLowerCase().includes('payment')
-        );
 
       const payload: any = {
         certificationLevel: certLevel,
@@ -796,14 +781,12 @@ export const AdmissionsPortal: React.FC<Props> = ({
           examType: firstFilled.examType,
         })),
         uploadedDocuments: uploadedDocsArray,
-        paymentDetails: {
-          feeAmount: applicationFeeAmount,
-          paymentMethod: paymentInfo.paymentMethod,
-          transactionReference: paymentInfo.transactionReference.trim(),
-          proofDocumentId: receiptDoc?.id,
-          proofDocumentUrl: receiptDoc?.url,
-          paymentDate: paymentInfo.paymentDate,
-        },
+        applicationFeePayment: applicationFeePaymentVerified
+          ? {
+              reference: appFeeRef.trim(),
+              credential: applicationFeePaymentCredential,
+            }
+          : undefined,
         declarationAccepted,
         applicantSignature: applicantSignature.trim(),
       };
@@ -814,6 +797,9 @@ export const AdmissionsPortal: React.FC<Props> = ({
           updateSessionUser(res.token, res.user);
         }
         setMyApp(res.application);
+        if (appFeeRef) sessionStorage.removeItem(`edocasti-appfee:${appFeeRef}`);
+        setApplicationFeePaymentCredential('');
+        setApplicationFeePaymentVerified(false);
         setShowApplicationForm(false);
         setSuccessMsg(
           pageContent?.applicationSuccessMessage ||
@@ -927,6 +913,128 @@ export const AdmissionsPortal: React.FC<Props> = ({
       setDecisionSaving(false);
     }
   };
+  const [showAppFeeModal, setShowAppFeeModal] = useState(false);
+  const [appFeeLevel, setAppFeeLevel] = useState<'Basic' | 'ND' | 'HND'>('ND');
+  const [appFeeRef, setAppFeeRef] = useState('');
+  const [appFeeError, setAppFeeError] = useState<string | null>(null);
+  const [appFeeSubmitting, setAppFeeSubmitting] = useState(false);
+
+  const appFeeAmountFor = (lvl: 'Basic' | 'ND' | 'HND') => {
+    const s: any = (settings as any) || {};
+    const raw = lvl === 'Basic' ? s.basicApplicationFee : lvl === 'ND' ? s.ndApplicationFee : s.hndApplicationFee;
+    const amount = Number(raw);
+    return raw === undefined || raw === null || raw === '' || !Number.isFinite(amount) || amount <= 0
+      ? 'Not configured'
+      : amount.toLocaleString('en-NG');
+  };
+
+  const handleSubmitApplicationFee = async () => {
+    setAppFeeError(null);
+    const email = String(personal.email || user?.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setAppFeeError('Enter a valid email address for the Paystack receipt.');
+      return;
+    }
+    if (appFeeAmountFor(appFeeLevel) === 'Not configured') {
+      setAppFeeError('The selected application fee is not configured in CMS. Please contact the institution.');
+      return;
+    }
+    setAppFeeSubmitting(true);
+    try {
+      const res = await api.initializeApplicationFeePayment({ level: appFeeLevel, email });
+      if (!res?.success || !res.authorizationUrl || !res.reference || !res.credential) {
+        throw new Error('The payment provider did not return a valid checkout session.');
+      }
+      setAppFeeRef(res.reference);
+      setApplicationFeePaymentCredential(res.credential);
+      setApplicationFeePaymentVerified(false);
+      sessionStorage.setItem(`edocasti-appfee:${res.reference}`, res.credential);
+      window.location.assign(res.authorizationUrl);
+    } catch (e: any) {
+      setAppFeeError(e?.message || 'Unable to initialize Paystack checkout.');
+      setAppFeeSubmitting(false);
+    }
+  };
+
+  const handleOpenApplicationForm = async () => {
+    setErrorMsg(null);
+    if (applicationFeePaymentVerified && applicationFeePaymentCredential) {
+      setShowApplicationForm(true);
+      return;
+    }
+    if (user) {
+      try {
+        const status = await api.getPaymentStatus();
+        if (status?.success && status.applicationFeePaid === true) {
+          setShowApplicationForm(true);
+          return;
+        }
+      } catch {
+        // Fail closed: never trust cached application flags.
+      }
+    }
+    setAppFeeLevel(certLevel);
+    setShowAppFeeModal(true);
+  };
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const reference = String(params.get('reference') || params.get('trxref') || '').trim();
+    if (!reference) return;
+    const credential = sessionStorage.getItem(`edocasti-appfee:${reference}`) || '';
+    if (!credential) return;
+    let active = true;
+    setAppFeeSubmitting(true);
+    api.verifyApplicationFeePayment({ reference, credential })
+      .then((res) => {
+        if (!active) return;
+        if (!res?.success || !res.verified) throw new Error('Paystack has not verified this application-fee payment.');
+        setAppFeeRef(reference);
+        setApplicationFeePaymentCredential(credential);
+        setApplicationFeePaymentVerified(true);
+        setPersonal((prev) => ({ ...prev, email: prev.email || res.email || '' }));
+        setAppFeeLevel(res.level);
+        setCertLevel(res.level);
+        setShowAppFeeModal(false);
+        setSuccessMsg(`Application fee payment verified: NGN ${Number(res.amount).toLocaleString('en-NG')}. You can now complete the application form.`);
+        setShowApplicationForm(true);
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('reference');
+        cleanUrl.searchParams.delete('trxref');
+        window.history.replaceState({}, document.title, cleanUrl.toString());
+      })
+      .catch((e: any) => {
+        if (active) setAppFeeError(e?.message || 'Application-fee verification failed.');
+      })
+      .finally(() => { if (active) setAppFeeSubmitting(false); });
+    return () => { active = false; };
+  }, []);
+
+  const handleRevertToSubmitted = async (app: AdmissionApplication) => {
+    if (!window.confirm(`Revert ${app.applicationNumber} back to Submitted for editing/testing?`)) return;
+    try {
+      const res = await api.revertApplicationToSubmitted(app.id);
+      if (res.success) {
+        setSuccessMsg(`Application ${app.applicationNumber} reverted to Submitted.`);
+        await loadData();
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to revert application.');
+    }
+  };
+
+  const handleConfirmApplicationFee = async (app: AdmissionApplication) => {
+    if (!window.confirm(`Confirm application fee payment for ${app.applicationNumber}?`)) return;
+    try {
+      const res = await api.confirmApplicationFeePayment(app.id);
+      if (res.success) {
+        setSuccessMsg(`Application fee confirmed for ${app.applicationNumber}.`);
+        await loadData();
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to confirm application fee.');
+    }
+  };
 
   const handleOpenRejectModal = (app: AdmissionApplication) => {
     setRejectModalApp(app);
@@ -1030,7 +1138,6 @@ export const AdmissionsPortal: React.FC<Props> = ({
       setLoading(false);
     }
   };
-
 
   const handleStaffMigrateStudent = async (appId: string) => {
     setLoading(true);
@@ -1381,6 +1488,26 @@ export const AdmissionsPortal: React.FC<Props> = ({
                           className="px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded cursor-pointer text-xs inline-flex items-center gap-1"
                         >
                           <UserCheck className="w-3 h-3" /> Migrate
+                        </button>
+                      )}
+                      {!(app as typeof app & { applicationFeePaid?: boolean }).applicationFeePaid && user?.role && ['SUPER_ADMIN','INSTITUTION_ADMIN','ADMISSIONS_OFFICER','REGISTRAR'].includes(user.role) && (
+                        <button
+                          type="button"
+                          onClick={() => void handleConfirmApplicationFee(app)}
+                          className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded cursor-pointer text-xs inline-flex items-center gap-1"
+                          title="Confirm Application Form Fee Payment"
+                        >
+                          Confirm App Fee
+                        </button>
+                      )}
+                      {app.status === 'ADMITTED' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleRevertToSubmitted(app)}
+                          className="px-2.5 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 flex items-center gap-1"
+                          title="Revert to Submitted for editing/testing"
+                        >
+                          Revert to Submitted
                         </button>
                       )}
                       {user?.role === 'SUPER_ADMIN' && app.userId && app.userId !== user.id && (
@@ -1875,7 +2002,7 @@ export const AdmissionsPortal: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        setShowApplicationForm(true);
+                        handleOpenApplicationForm();
                         setWizardStep(1);
                       }}
                       className="w-full py-2 bg-amber-500 text-slate-950 font-bold text-xs rounded-lg cursor-pointer"
@@ -1893,12 +2020,19 @@ export const AdmissionsPortal: React.FC<Props> = ({
                   {!showApplicationForm && (
                     <button
                       type="button"
-                      onClick={() => setShowApplicationForm(true)}
+                      onClick={() => handleOpenApplicationForm()}
                       className="w-full py-2.5 bg-emerald-800 hover:bg-emerald-900 text-white font-bold rounded-xl cursor-pointer"
                     >
                       Start Online Application Form
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => setShowAppFeeModal(true)}
+                    className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Pay Application Fee
+                  </button>
                 </div>
               )}
             </div>
@@ -1933,7 +2067,7 @@ export const AdmissionsPortal: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setShowApplicationForm(true);
+                    handleOpenApplicationForm();
                     setWizardStep(1);
                   }}
                   className="px-5 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold cursor-pointer"
@@ -1967,7 +2101,7 @@ export const AdmissionsPortal: React.FC<Props> = ({
                             onClick={() => {
                               setCertLevel(lvl);
                               setProgrammeId(programme.id);
-                              setShowApplicationForm(true);
+                              handleOpenApplicationForm();
                               setWizardStep(1);
                               window.scrollTo({ top: 0, behavior: 'smooth' });
                             }}
@@ -2350,35 +2484,19 @@ export const AdmissionsPortal: React.FC<Props> = ({
                               <input type="text" value={basicQual.yearCompleted} onChange={(e) => setBasicQual({ ...basicQual, yearCompleted: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg" />
                             </div>
                           </div>
-
-                          <label className="flex items-center gap-2 font-semibold">
+                          <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
                             <input type="checkbox" checked={basicQual.awaitingResult} onChange={(e) => setBasicQual({ ...basicQual, awaitingResult: e.target.checked })} />
                             Awaiting Result
                           </label>
-
-                          {basicQual.awaitingResult ? (
-                            <div className="grid grid-cols-2 gap-3 p-3 rounded-lg bg-slate-50 border">
-                              <div>
-                                <label className="block font-semibold mb-1">Expected Exam Type</label>
-                                <select value={basicQual.awaitingExamType} onChange={(e) => setBasicQual({ ...basicQual, awaitingExamType: e.target.value })} className="w-full p-2 border rounded bg-white">
-                                  <option value="WAEC">WAEC</option>
-                                  <option value="NECO">NECO</option>
-                                  <option value="GCE">GCE</option>
-                                  <option value="BECE">BECE</option>
-                                </select>
-                              </div>
-                              <div>
-                                <label className="block font-semibold mb-1">Expected Year</label>
-                                <input type="text" value={basicQual.awaitingExpectedYear} onChange={(e) => setBasicQual({ ...basicQual, awaitingExpectedYear: e.target.value })} className="w-full p-2 border rounded bg-white" />
-                              </div>
-                            </div>
-                          ) : (
+                          {!basicQual.awaitingResult && (
+                            <label className="inline-flex items-center gap-2 font-semibold cursor-pointer ml-4">
+                              <input type="checkbox" checked={basicQual.includeOptionalOLevel} onChange={(e) => setBasicQual({ ...basicQual, includeOptionalOLevel: e.target.checked })} />
+                              Include Optional O'Level / Primary Results
+                            </label>
+                          )}
+                          {basicQual.includeOptionalOLevel && !basicQual.awaitingResult && (
                             <div className="space-y-3">
-                              <label className="flex items-center gap-2 font-semibold">
-                                <input type="checkbox" checked={basicQual.includeOptionalOLevel} onChange={(e) => setBasicQual({ ...basicQual, includeOptionalOLevel: e.target.checked })} />
-                                Add Optional O&apos;Level Sitting
-                              </label>
-                              {basicQual.includeOptionalOLevel && renderSittingEditor("Optional O'Level Sitting", firstSitting, setFirstSitting)}
+                              {renderSittingEditor('O-Level / Primary Sitting', firstSitting, setFirstSitting)}
                             </div>
                           )}
                         </div>
@@ -2386,63 +2504,37 @@ export const AdmissionsPortal: React.FC<Props> = ({
 
                       {certLevel === 'ND' && (
                         <div className="space-y-4">
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-xl bg-emerald-50/50 border border-emerald-200">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div>
-                              <label className="block font-semibold mb-1">JAMB Registration Number *</label>
-                              <input type="text" required value={ndQual.jambRegNumber} onChange={(e) => setNdQual({ ...ndQual, jambRegNumber: e.target.value })} placeholder="e.g. 2026901122AB" className="w-full p-2.5 border border-slate-300 rounded-lg font-mono bg-white" />
+                              <label className="block font-semibold mb-1">JAMB Reg Number *</label>
+                              <input type="text" value={ndQual.jambRegNumber} onChange={(e) => setNdQual({ ...ndQual, jambRegNumber: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg" />
                             </div>
                             <div>
                               <label className="block font-semibold mb-1">JAMB Year *</label>
-                              <input type="text" required value={ndQual.jambYear} onChange={(e) => setNdQual({ ...ndQual, jambYear: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg font-mono bg-white" />
+                              <input type="text" value={ndQual.jambYear} onChange={(e) => setNdQual({ ...ndQual, jambYear: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg" />
                             </div>
                             <div>
-                              <label className="block font-semibold mb-1">JAMB Score * (Min {minJambScore})</label>
-                              <input type="number" required value={ndQual.jambScore} onChange={(e) => setNdQual({ ...ndQual, jambScore: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg font-mono bg-white" />
-                              {ndQual.jambScore && Number(ndQual.jambScore) < minJambScore && (
-                                <p className="text-[11px] font-bold text-red-700 mt-1">Minimum JAMB score for ND is {minJambScore}</p>
-                              )}
+                              <label className="block font-semibold mb-1">JAMB Score * (min {minJambScore})</label>
+                              <input type="number" value={ndQual.jambScore} onChange={(e) => setNdQual({ ...ndQual, jambScore: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg" />
                             </div>
                           </div>
 
-                          <label className="flex items-center gap-2 font-semibold">
+                          <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
                             <input type="checkbox" checked={ndQual.awaitingResult} onChange={(e) => setNdQual({ ...ndQual, awaitingResult: e.target.checked })} />
-                            Awaiting O&apos;Level Result (Flagged for Admissions Review)
+                            Awaiting O'Level Result
                           </label>
 
-                          {ndQual.awaitingResult ? (
-                            <div className="grid grid-cols-2 gap-3 p-3 rounded-lg bg-slate-50 border">
-                              <div>
-                                <label className="block font-semibold mb-1">Awaiting Exam Type</label>
-                                <select value={ndQual.awaitingExamType} onChange={(e) => setNdQual({ ...ndQual, awaitingExamType: e.target.value })} className="w-full p-2 border rounded bg-white">
-                                  <option value="WAEC">WAEC</option>
-                                  <option value="NECO">NECO</option>
-                                  <option value="GCE">GCE</option>
-                                </select>
-                              </div>
-                              <div>
-                                <label className="block font-semibold mb-1">Expected Year</label>
-                                <input type="text" value={ndQual.awaitingExpectedYear} onChange={(e) => setNdQual({ ...ndQual, awaitingExpectedYear: e.target.value })} className="w-full p-2 border rounded bg-white" />
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="space-y-4">
-                              {renderSittingEditor("First Sitting * (English Language, Mathematics + Relevant Subjects)", firstSitting, setFirstSitting)}
-                              {!showSecondSitting ? (
-                                <button
-                                  type="button"
-                                  onClick={() => setShowSecondSitting(true)}
-                                  className="px-3.5 py-2 rounded-lg border border-emerald-700 text-emerald-800 font-bold hover:bg-emerald-50 cursor-pointer"
-                                >
-                                  + Add Second Sitting (Optional)
-                                </button>
-                              ) : (
-                                <div className="space-y-2">
-                                  {renderSittingEditor("Second Sitting (Optional)", secondSitting, setSecondSitting)}
-                                  <button type="button" onClick={() => setShowSecondSitting(false)} className="text-red-700 font-bold cursor-pointer">
-                                    Remove Second Sitting
-                                  </button>
-                                </div>
-                              )}
+                          {!ndQual.awaitingResult && (
+                            <div className="space-y-3">
+                              {renderSittingEditor('First Sitting O-Level', firstSitting, setFirstSitting)}
+                              {showSecondSitting && renderSittingEditor('Second Sitting O-Level', secondSitting, setSecondSitting)}
+                              <button
+                                type="button"
+                                onClick={() => setShowSecondSitting((s) => !s)}
+                                className="px-3 py-1.5 rounded-lg border border-emerald-700 text-emerald-800 text-[11px] font-bold cursor-pointer"
+                              >
+                                {showSecondSitting ? 'Remove Second Sitting' : '+ Add Second Sitting'}
+                              </button>
                             </div>
                           )}
                         </div>
@@ -2450,7 +2542,7 @@ export const AdmissionsPortal: React.FC<Props> = ({
 
                       {certLevel === 'HND' && (
                         <div className="space-y-4">
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-xl bg-emerald-50/50 border border-emerald-200">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                               <label className="block font-semibold mb-1">Previous Qualification *</label>
                               <select value={hndQual.previousQualification} onChange={(e) => setHndQual({ ...hndQual, previousQualification: e.target.value as any })} className="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
@@ -2461,89 +2553,59 @@ export const AdmissionsPortal: React.FC<Props> = ({
                             </div>
                             <div>
                               <label className="block font-semibold mb-1">Previous Institution *</label>
-                              <input type="text" required value={hndQual.previousInstitution} onChange={(e) => setHndQual({ ...hndQual, previousInstitution: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg bg-white" />
+                              <input type="text" value={hndQual.previousInstitution} onChange={(e) => setHndQual({ ...hndQual, previousInstitution: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg" />
                             </div>
                             <div>
                               <label className="block font-semibold mb-1">Course Studied in ND *</label>
-                              <input type="text" required value={hndQual.courseStudiedInNd} onChange={(e) => setHndQual({ ...hndQual, courseStudiedInNd: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg bg-white" />
+                              <input type="text" value={hndQual.courseStudiedInNd} onChange={(e) => setHndQual({ ...hndQual, courseStudiedInNd: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg" />
                             </div>
                             <div>
                               <label className="block font-semibold mb-1">Year of Graduation *</label>
-                              <input type="text" required value={hndQual.yearOfGraduation} onChange={(e) => setHndQual({ ...hndQual, yearOfGraduation: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg bg-white" />
+                              <input type="text" value={hndQual.yearOfGraduation} onChange={(e) => setHndQual({ ...hndQual, yearOfGraduation: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg" />
                             </div>
                             <div>
-                              <label className="block font-semibold mb-1">ND Grade / CGPA *</label>
+                              <label className="block font-semibold mb-1">ND Grade *</label>
                               <select value={hndQual.ndGrade} onChange={(e) => setHndQual({ ...hndQual, ndGrade: e.target.value as any })} className="w-full p-2.5 border border-slate-300 rounded-lg bg-white">
                                 <option value="Distinction">Distinction</option>
                                 <option value="Upper Credit">Upper Credit</option>
                                 <option value="Lower Credit">Lower Credit</option>
                                 <option value="Pass">Pass</option>
                               </select>
-                              {hndQual.ndGrade === 'Pass' && (
-                                <p className="text-[11px] font-bold text-amber-800 mt-1">
-                                  Pass grade - may require 2 years IT or Pre-HND
-                                </p>
-                              )}
                             </div>
                             <div>
                               <label className="block font-semibold mb-1">ND Certificate Number *</label>
-                              <input type="text" required value={hndQual.ndCertificateNumber} onChange={(e) => setHndQual({ ...hndQual, ndCertificateNumber: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg font-mono bg-white" />
+                              <input type="text" value={hndQual.ndCertificateNumber} onChange={(e) => setHndQual({ ...hndQual, ndCertificateNumber: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg" />
                             </div>
-                          </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200">
                             <div>
                               <label className="block font-semibold mb-1">IT Organisation Name *</label>
-                              <input type="text" required value={hndQual.itOrganisationName} onChange={(e) => setHndQual({ ...hndQual, itOrganisationName: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg bg-white" />
+                              <input type="text" value={hndQual.itOrganisationName} onChange={(e) => setHndQual({ ...hndQual, itOrganisationName: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg" />
                             </div>
                             <div>
                               <label className="block font-semibold mb-1">IT Duration</label>
-                              <input type="text" value={hndQual.itDuration} onChange={(e) => setHndQual({ ...hndQual, itDuration: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg bg-white" />
+                              <input type="text" value={hndQual.itDuration} onChange={(e) => setHndQual({ ...hndQual, itDuration: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg" />
                             </div>
                             <div>
                               <label className="block font-semibold mb-1">IT Completion Year *</label>
-                              <input type="text" required value={hndQual.itCompletionYear} onChange={(e) => setHndQual({ ...hndQual, itCompletionYear: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg bg-white" />
+                              <input type="text" value={hndQual.itCompletionYear} onChange={(e) => setHndQual({ ...hndQual, itCompletionYear: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg" />
                             </div>
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                            <div>
-                              <label className="block font-semibold mb-1">JAMB Reg No (Optional)</label>
-                              <input type="text" value={hndQual.jambRegNumber} onChange={(e) => setHndQual({ ...hndQual, jambRegNumber: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg font-mono" />
-                            </div>
-                            <div>
-                              <label className="block font-semibold mb-1">JAMB Year (Optional)</label>
-                              <input type="text" value={hndQual.jambYear} onChange={(e) => setHndQual({ ...hndQual, jambYear: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg" />
-                            </div>
-                            <div>
-                              <label className="block font-semibold mb-1">JAMB Score (Optional)</label>
-                              <input type="number" value={hndQual.jambScore} onChange={(e) => setHndQual({ ...hndQual, jambScore: e.target.value })} className="w-full p-2.5 border border-slate-300 rounded-lg" />
-                            </div>
-                          </div>
-
-                          <label className="flex items-center gap-2 font-semibold">
+                          <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
                             <input type="checkbox" checked={hndQual.awaitingResult} onChange={(e) => setHndQual({ ...hndQual, awaitingResult: e.target.checked })} />
-                            Awaiting O&apos;Level Result
+                            Awaiting O'Level Result
                           </label>
+
                           {!hndQual.awaitingResult && (
-                            <div className="space-y-4">
-                              {renderSittingEditor("First Sitting * (O'Level)", firstSitting, setFirstSitting)}
-                              {!showSecondSitting ? (
-                                <button
-                                  type="button"
-                                  onClick={() => setShowSecondSitting(true)}
-                                  className="px-3.5 py-2 rounded-lg border border-emerald-700 text-emerald-800 font-bold hover:bg-emerald-50 cursor-pointer"
-                                >
-                                  + Add Second Sitting (Optional)
-                                </button>
-                              ) : (
-                                <div className="space-y-2">
-                                  {renderSittingEditor("Second Sitting (Optional)", secondSitting, setSecondSitting)}
-                                  <button type="button" onClick={() => setShowSecondSitting(false)} className="text-red-700 font-bold cursor-pointer">
-                                    Remove Second Sitting
-                                  </button>
-                                </div>
-                              )}
+                            <div className="space-y-3">
+                              {renderSittingEditor('First Sitting O-Level', firstSitting, setFirstSitting)}
+                              {showSecondSitting && renderSittingEditor('Second Sitting O-Level', secondSitting, setSecondSitting)}
+                              <button
+                                type="button"
+                                onClick={() => setShowSecondSitting((s) => !s)}
+                                className="px-3 py-1.5 rounded-lg border border-emerald-700 text-emerald-800 text-[11px] font-bold cursor-pointer"
+                              >
+                                {showSecondSitting ? 'Remove Second Sitting' : '+ Add Second Sitting'}
+                              </button>
                             </div>
                           )}
                         </div>
@@ -2551,259 +2613,166 @@ export const AdmissionsPortal: React.FC<Props> = ({
                     </div>
                   )}
 
-                  {/* STEP 5: COMPULSORY SUPPORTING DOCUMENTS (WIRED TO CMS) */}
+                  {/* STEP 5: SUPPORTING DOCUMENTS */}
                   {wizardStep === 5 && (
                     <div className="space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
-                        <div>
-                          <div className="font-bold text-emerald-950">
-                            Supporting Documents Checklist ({certLevel})
-                          </div>
-                          <p className="text-[11px] text-slate-600">
-                            All items marked with <span className="text-red-600 font-bold">*</span> are compulsory. Configured in Portal CMS.
-                          </p>
+                      <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                        <div className="flex justify-between items-center">
+                          <h3 className="font-bold text-slate-900">Supporting Documents Checklist ({certLevel})</h3>
+                          <span className="text-[11px] font-bold text-emerald-800">
+                            {uploadedCompulsoryCount}/{compulsoryDocConfigs.length} Compulsory Uploaded
+                          </span>
                         </div>
-                        <span className="px-3 py-1 rounded-full bg-emerald-800 text-white font-bold">
-                          {uploadedCompulsoryCount}/{compulsoryDocConfigs.length} Compulsory Uploaded
-                        </span>
+                        <p className="text-[11px] text-slate-500 mt-0.5">All items marked with * are compulsory. Configured in Portal CMS.</p>
                       </div>
 
-                      <div className="space-y-3">
-                        {applicableDocConfigs.map((cfg) => {
-                          const cfgKey = getCfgKey(cfg);
-                          const doc = uploadedDocsByKey[cfgKey];
-                          const isBusy = uploadingDocKey === cfgKey;
-                          const docErr = docErrorsByKey[cfgKey];
-                          const acceptAttr = (cfg.allowedFileTypes || ['pdf', 'jpg', 'png']).map((t) => `.${t.replace('.', '')}`).join(',');
-                          return (
-                            <div
-                              key={cfg.id}
-                              className={`p-4 rounded-xl border space-y-2 ${
-                                doc ? 'border-emerald-300 bg-emerald-50/40' : cfg.isCompulsory ? 'border-slate-300 bg-white' : 'border-slate-200 bg-slate-50/50'
-                              }`}
-                            >
-                              <div className="flex flex-wrap items-start justify-between gap-3">
-                                <div>
-                                  <div className="font-bold text-slate-900">
-                                    {cfg.name}{' '}
-                                    {cfg.isCompulsory ? (
-                                      <span className="text-red-600">* Compulsory</span>
-                                    ) : (
-                                      <span className="text-slate-500 text-[11px]">(Optional)</span>
-                                    )}
-                                  </div>
-                                  <p className="text-[11px] text-slate-500">
-                                    {cfg.description} · Allowed: {(cfg.allowedFileTypes || []).join(', ').toUpperCase()} · Max {cfg.maxSizeMb}MB
-                                  </p>
+                      {applicableDocConfigs.map((cfg) => {
+                        const cfgKey = getCfgKey(cfg);
+                        const doc = uploadedDocsByKey[cfgKey];
+                        const busy = uploadingDocKey === cfgKey;
+                        return (
+                          <div key={cfgKey} className="p-4 rounded-xl border border-slate-200 bg-white space-y-2">
+                            <div className="flex justify-between items-start gap-2">
+                              <div>
+                                <div className="font-bold text-slate-900">
+                                  {cfg.name} {cfg.isCompulsory && <span className="text-red-600">* Compulsory</span>}
                                 </div>
-
-                                <div className="flex items-center gap-2">
-                                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white font-bold cursor-pointer">
-                                    <Upload className="w-3.5 h-3.5" />
-                                    {isBusy ? 'Uploading...' : doc ? 'Replace' : 'Upload File'}
-                                    <input
-                                      type="file"
-                                      accept={acceptAttr}
-                                      disabled={isBusy}
-                                      onChange={(e) => {
-                                        const f = e.target.files?.[0];
-                                        e.target.value = '';
-                                        void handleConfigDocUpload(cfg, f);
-                                      }}
-                                      className="hidden"
-                                    />
-                                  </label>
-                                  {doc && (
-                                    <>
-                                      <button
-                                        type="button"
-                                        onClick={() => void handleProtectedDocAction(doc, 'view')}
-                                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-bold cursor-pointer"
-                                      >
-                                        <Eye className="w-3.5 h-3.5 inline mr-1" /> Preview
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleRemoveConfigDoc(cfgKey)}
-                                        className="px-2.5 py-1.5 rounded-lg border border-red-200 text-red-700 font-bold cursor-pointer"
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5 inline" />
-                                      </button>
-                                    </>
-                                  )}
-                                </div>
+                                <p className="text-[11px] text-slate-500">
+                                  {cfg.description || 'Upload clear scan'} · Allowed: {(cfg.allowedFileTypes || ['pdf', 'jpg', 'png']).join(', ').toUpperCase()} · Max {cfg.maxSizeMb || 5}MB
+                                </p>
                               </div>
-
-                              {doc && (
-                                <div className="text-[11px] text-emerald-800 font-semibold flex items-center gap-2">
-                                  <CheckCircle className="w-3.5 h-3.5" />
-                                  {doc.fileName} ({Math.max(1, Math.round((doc.fileSize || 1024) / 1024))} KB)
-                                </div>
+                              {doc?.url && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                                  {doc.verificationStatus || 'PENDING'}
+                                </span>
                               )}
-                              {docErr && <p className="text-[11px] font-bold text-red-700">{docErr}</p>}
                             </div>
-                          );
-                        })}
-                      </div>
+
+                            {doc?.url ? (
+                              <div className="flex flex-wrap items-center gap-2 pt-1">
+                                <label className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px] cursor-pointer">
+                                  Replace
+                                  <input
+                                    type="file"
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      e.target.value = '';
+                                      void handleConfigDocUpload(cfg, f);
+                                    }}
+                                    className="hidden"
+                                  />
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleProtectedDocAction(doc, 'view')}
+                                  className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-bold text-[11px] cursor-pointer"
+                                >
+                                  Preview
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveConfigDoc(cfgKey)}
+                                  className="px-3 py-1.5 rounded-lg bg-red-50 text-red-700 border border-red-200 font-bold text-[11px] cursor-pointer"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            ) : (
+                              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-[11px] cursor-pointer">
+                                <Upload className="w-3.5 h-3.5" /> {busy ? 'Uploading...' : 'Upload File'}
+                                <input
+                                  type="file"
+                                  disabled={busy}
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0];
+                                    e.target.value = '';
+                                    void handleConfigDocUpload(cfg, f);
+                                  }}
+                                  className="hidden"
+                                />
+                              </label>
+                            )}
+
+                            {docErrorsByKey[cfgKey] && (
+                              <p className="text-[11px] text-red-600 font-semibold">{docErrorsByKey[cfgKey]}</p>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
 
-                  {/* STEP 6: PAYMENT DETAILS */}
+                  {/* STEP 6: PAYMENT */}
                   {wizardStep === 6 && (
                     <div className="space-y-4">
-                      <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 space-y-2 text-amber-950">
-                        <div className="flex items-center justify-between">
-                          <span className="font-black text-sm flex items-center gap-1.5">
-                            <CreditCard className="w-4 h-4" /> Non-Refundable Application Fee ({certLevel})
-                          </span>
-                          <span className="text-lg font-black font-mono">{formatConfiguredFee(applicationFeeAmount)}</span>
-                        </div>
+                      <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 space-y-2">
+                        <div className="font-bold text-sm">Application Fee for {certLevel}: {formatConfiguredFee(applicationFeeAmount)}</div>
                         <p className="text-[11px]">
-                          Pay into: <strong>{settings?.bankName || 'Not configured'}</strong> · Account Name:{' '}
-                          <strong>{settings?.bankAccountName || 'Not configured'}</strong> · Account No:{' '}
-                          <strong className="font-mono">{settings?.bankAccountNumber || 'Not configured'}</strong>.
-                          (Upload your Proof of Payment receipt in Step 5.)
+                          Application fees are paid through the secure Paystack checkout. The amount is read from the institution's CMS settings; bank-transfer references entered by applicants do not unlock the form.
                         </p>
                       </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <div>
-                          <label className="block font-semibold mb-1">Payment Method *</label>
-                          <select
-                            value={paymentInfo.paymentMethod}
-                            onChange={(e) => setPaymentInfo({ ...paymentInfo, paymentMethod: e.target.value as any })}
-                            className="w-full p-2.5 border border-slate-300 rounded-lg bg-white"
-                          >
-                            <option value="Bank Transfer">Bank Transfer</option>
-                            <option value="POS / Bank Deposit">POS / Bank Deposit</option>
-                            <option value="Online Card / Remita">Online Card / Remita</option>
-                          </select>
+                      <div className="rounded-xl border border-slate-200 p-4 space-y-2">
+                        <div className="flex items-center gap-2 text-sm font-bold">
+                          {applicationFeePaymentVerified ? <CheckCircle className="w-4 h-4 text-emerald-700" /> : <CreditCard className="w-4 h-4 text-amber-700" />}
+                          {applicationFeePaymentVerified ? 'Payment verified by EDOCASTI' : 'Payment verification required'}
                         </div>
-                        <div>
-                          <label className="block font-semibold mb-1">Transaction Reference / Teller No *</label>
-                          <input
-                            type="text"
-                            required
-                            value={paymentInfo.transactionReference}
-                            onChange={(e) => setPaymentInfo({ ...paymentInfo, transactionReference: e.target.value })}
-                            placeholder="e.g. ZNB-2026-881201"
-                            className="w-full p-2.5 border border-slate-300 rounded-lg font-mono"
-                          />
-                        </div>
-                        <div>
-                          <label className="block font-semibold mb-1">Payment Date *</label>
-                          <input
-                            type="date"
-                            required
-                            value={paymentInfo.paymentDate}
-                            onChange={(e) => setPaymentInfo({ ...paymentInfo, paymentDate: e.target.value })}
-                            className="w-full p-2.5 border border-slate-300 rounded-lg"
-                          />
-                        </div>
+                        {applicationFeePaymentVerified ? (
+                          <p className="text-xs text-slate-700">Reference: <span className="font-mono font-semibold">{appFeeRef}</span>. You may continue to preview and submit your application.</p>
+                        ) : (
+                          <p className="text-xs text-slate-600">Use the Pay Application Fee button to complete checkout. This step will become available after Paystack confirms successful payment.</p>
+                        )}
                       </div>
                     </div>
                   )}
 
-                  {/* STEP 7: REVIEW PREVIEW & DECLARATION SUBMIT */}
+                  {/* STEP 7: PREVIEW & SUBMIT */}
                   {wizardStep === 7 && (
                     <div className="space-y-4">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {[
-                          { step: 1, title: 'Course Selection', text: `${certLevel} · ${selectedProgrammeObj?.name || ''} · ${entryMode}` },
-                          { step: 2, title: 'Personal Details', text: `${personal.firstName} ${personal.lastName} · ${personal.email} · ${personal.stateOfOrigin}` },
-                          { step: 3, title: 'Next of Kin', text: `${nextOfKin.firstName} ${nextOfKin.lastName} (${nextOfKin.relationship}) · ${nextOfKin.phone}` },
-                          { step: 4, title: 'Qualifications', text: certLevel === 'ND' ? `JAMB ${ndQual.jambScore} · ${ndQual.awaitingResult ? 'Awaiting Result' : 'O-Level Entered'}` : certLevel === 'HND' ? `${hndQual.previousQualification} (${hndQual.ndGrade}) · IT: ${hndQual.itOrganisationName}` : `${basicQual.highestQualification}` },
-                          { step: 5, title: 'Supporting Documents', text: `${uploadedCompulsoryCount}/${compulsoryDocConfigs.length} Compulsory Documents Uploaded` },
-                          { step: 6, title: 'Payment', text: `${formatConfiguredFee(applicationFeeAmount)} · ${paymentInfo.paymentMethod} (${paymentInfo.transactionReference || 'Missing Ref'})` },
-                        ].map((sec) => (
-                          <div key={sec.step} className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-start justify-between gap-2">
-                            <div>
-                              <div className="font-bold text-emerald-900">{sec.title}</div>
-                              <div className="text-[11px] text-slate-600">{sec.text}</div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => setWizardStep(sec.step)}
-                              className="px-2 py-1 rounded border border-slate-300 bg-white text-[11px] font-bold cursor-pointer shrink-0"
-                            >
-                              <Edit3 className="w-3 h-3 inline mr-0.5" /> Edit
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-
-                      {missingCompulsoryDoc && (
-                        <div className="p-3.5 rounded-xl border border-red-300 bg-red-50 text-red-900 font-bold flex items-center justify-between gap-2">
-                          <span>Missing Compulsory Document: {missingCompulsoryDoc.name}</span>
-                          <button type="button" onClick={() => setWizardStep(5)} className="px-3 py-1 rounded bg-red-700 text-white text-[11px] cursor-pointer">
-                            Upload Now
-                          </button>
-                        </div>
-                      )}
-
-                      <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/60 space-y-3">
-                        <div className="font-black text-emerald-950 flex items-center gap-1.5">
-                          <ShieldCheck className="w-4 h-4 text-emerald-800" /> Official Applicant Declaration
-                        </div>
-                        <label className="flex items-start gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={declarationAccepted}
-                            onChange={(e) => setDeclarationAccepted(e.target.checked)}
-                            className="mt-0.5"
-                          />
-                          <span className="text-slate-700">
-                            I hereby declare that all information and supporting documents provided in this application are true, accurate, and complete. I understand that any falsification will result in immediate disqualification or withdrawal of admission.
+                      <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                        <h3 className="font-bold text-slate-900">Final Declaration &amp; Electronic Signature</h3>
+                        <label className="flex items-start gap-2 text-[11px] cursor-pointer">
+                          <input type="checkbox" checked={declarationAccepted} onChange={(e) => setDeclarationAccepted(e.target.checked)} className="mt-0.5" />
+                          <span>
+                            I declare that all information and documents submitted in this application are true, complete, and accurate. I understand that any false declaration may lead to disqualification or withdrawal of admission.
                           </span>
                         </label>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div>
-                            <label className="block font-semibold mb-1">Applicant Signature (Type Full Name) *</label>
-                            <input
-                              type="text"
-                              required
-                              value={applicantSignature}
-                              onChange={(e) => setApplicantSignature(e.target.value)}
-                              placeholder={`${personal.firstName} ${personal.lastName}`.trim() || 'Full Legal Name'}
-                              className="w-full p-2.5 border border-slate-300 rounded-lg bg-white italic"
-                            />
-                          </div>
-                          <div>
-                            <label className="block font-semibold mb-1">Declaration Date (Auto)</label>
-                            <input type="text" readOnly value={new Date().toLocaleDateString('en-GB')} className="w-full p-2.5 border border-slate-200 rounded-lg bg-slate-100 font-bold" />
-                          </div>
+                        <div>
+                          <label className="block font-semibold mb-1 mt-2">Electronic Signature (Type Full Name) *</label>
+                          <input type="text" value={applicantSignature} onChange={(e) => setApplicantSignature(e.target.value)} placeholder="Type your full name" className="w-full p-2.5 border border-slate-300 rounded-lg bg-white" />
                         </div>
                       </div>
                     </div>
                   )}
 
-                  {/* Wizard Navigation Buttons */}
+                  {/* Navigation Buttons */}
                   <div className="flex items-center justify-between pt-4 border-t border-slate-200">
-                    <button
-                      type="button"
-                      disabled={wizardStep === 1}
-                      onClick={() => setWizardStep((s) => Math.max(1, s - 1))}
-                      className="px-4 py-2.5 rounded-xl border border-slate-300 font-bold text-xs flex items-center gap-1 cursor-pointer disabled:opacity-40"
-                    >
-                      <ChevronLeft className="w-4 h-4" /> Previous
-                    </button>
+                    {wizardStep > 1 ? (
+                      <button
+                        type="button"
+                        onClick={() => setWizardStep((s) => Math.max(1, s - 1))}
+                        className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs cursor-pointer inline-flex items-center gap-1"
+                      >
+                        <ChevronLeft className="w-4 h-4" /> Previous
+                      </button>
+                    ) : (
+                      <div />
+                    )}
 
                     {wizardStep < 7 ? (
                       <button
                         type="button"
                         onClick={handleNextStep}
-                        className="px-5 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs flex items-center gap-1 cursor-pointer"
+                        className="px-5 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs cursor-pointer inline-flex items-center gap-1"
                       >
                         Save &amp; Continue <ChevronRight className="w-4 h-4" />
                       </button>
                     ) : (
                       <button
                         type="submit"
-                        disabled={loading || Boolean(missingCompulsoryDoc) || !declarationAccepted || !applicantSignature.trim()}
-                        className="px-6 py-3 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                        disabled={loading}
+                        className="px-5 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs cursor-pointer inline-flex items-center gap-1 disabled:opacity-50"
                       >
-                        <Send className="w-4 h-4" />
-                        {loading ? 'Submitting...' : missingCompulsoryDoc ? `Missing Compulsory Document: ${missingCompulsoryDoc.name}` : 'Submit Application'}
+                        <Send className="w-4 h-4" /> {loading ? 'Submitting...' : 'Submit Application'}
                       </button>
                     )}
                   </div>
@@ -2811,6 +2780,42 @@ export const AdmissionsPortal: React.FC<Props> = ({
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* ==================== APPLICATION FORM FEE PAYMENT MODAL ==================== */}
+      {showAppFeeModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black text-slate-900">Application Form Fee Payment</h3>
+              <button type="button" onClick={() => setShowAppFeeModal(false)} className="text-slate-500 hover:text-slate-800 text-lg leading-none">X</button>
+            </div>
+            <p className="text-xs text-slate-600">
+              Pay the CMS-configured application fee securely through Paystack. The application form unlocks only after the server verifies the transaction.
+            </p>
+            <div className="space-y-2">
+              <label className="text-[11px] font-bold text-slate-700">Email Address for Payment Receipt</label>
+              <input
+                type="email"
+                value={personal.email || user?.email || ''}
+                onChange={(e) => setPersonal((prev) => ({ ...prev, email: e.target.value }))}
+                placeholder="name@example.com"
+                className="w-full border rounded-lg px-3 py-2 text-xs"
+                required
+              />
+              <label className="text-[11px] font-bold text-slate-700">Certification Level</label>
+              <select value={appFeeLevel} onChange={(e) => setAppFeeLevel(e.target.value as any)} className="w-full border rounded-lg px-3 py-2 text-xs">
+                <option value="Basic">Basic Certificate - NGN {appFeeAmountFor('Basic')}</option>
+                <option value="ND">National Diploma (ND) - NGN {appFeeAmountFor('ND')}</option>
+                <option value="HND">Higher National Diploma (HND) - NGN {appFeeAmountFor('HND')}</option>
+              </select>
+            </div>
+            {appFeeError && <p className="text-[11px] text-red-600 font-semibold">{appFeeError}</p>}
+            <button type="button" disabled={appFeeSubmitting} onClick={() => void handleSubmitApplicationFee()} className="w-full py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold disabled:opacity-60">
+              {appFeeSubmitting ? 'Connecting to Paystack...' : 'Continue to Secure Paystack Checkout'}
+            </button>
+          </div>
         </div>
       )}
     </div>
