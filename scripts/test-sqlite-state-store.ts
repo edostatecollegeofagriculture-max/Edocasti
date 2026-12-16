@@ -47,6 +47,21 @@ try {
   process.env.EDOCASTI_DATA_FILE = integratedPath;
   process.env.EDOCASTI_READ_ONLY_DATA = 'false';
   const { db } = await import('../server/db');
+  // Test fixture creation is explicit and separate from application startup.
+  const integrationFixture = new SqliteStateStore(integratedPath);
+  integrationFixture.initialize({
+    settings: { currentSession: '2026/2027' },
+    users: [],
+    schools: [],
+    departments: [],
+    programmes: [],
+    courses: [],
+    students: [],
+    invoices: [],
+    registrations: [],
+    auditLogs: [],
+  });
+  integrationFixture.close();
   await db.initializePersistentStore();
   assert.equal(db.getDatabaseAdapter(), 'sqlite');
   db.getState().integrationMarker = 'sqlite-database-engine-write';

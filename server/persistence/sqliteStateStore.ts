@@ -7,25 +7,37 @@ export interface SqliteStateSnapshot {
   revision: number;
 }
 
+export interface SqliteStateStoreOptions {
+  createDirectory?: boolean;
+  initializeSchema?: boolean;
+  applyPragmas?: boolean;
+}
+
 export class SqliteStateStore {
   private readonly database: DatabaseSync;
 
-  constructor(filePath: string) {
+  constructor(filePath: string, options: SqliteStateStoreOptions = {}) {
     const resolved = path.resolve(filePath);
-    fs.mkdirSync(path.dirname(resolved), { recursive: true });
+    if (options.createDirectory !== false) {
+      fs.mkdirSync(path.dirname(resolved), { recursive: true });
+    }
     this.database = new DatabaseSync(resolved);
-    this.database.exec('PRAGMA journal_mode = WAL;');
-    this.database.exec('PRAGMA synchronous = FULL;');
-    this.database.exec('PRAGMA busy_timeout = 5000;');
-    this.database.exec('PRAGMA foreign_keys = ON;');
-    this.database.exec(`
-      CREATE TABLE IF NOT EXISTS ecasti_application_state (
-        singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
-        state TEXT NOT NULL CHECK (json_valid(state)),
-        revision INTEGER NOT NULL CHECK (revision >= 1),
-        updated_at TEXT NOT NULL
-      );
-    `);
+    if (options.applyPragmas !== false) {
+      this.database.exec('PRAGMA journal_mode = WAL;');
+      this.database.exec('PRAGMA synchronous = FULL;');
+      this.database.exec('PRAGMA busy_timeout = 5000;');
+      this.database.exec('PRAGMA foreign_keys = ON;');
+    }
+    if (options.initializeSchema !== false) {
+      this.database.exec(`
+        CREATE TABLE IF NOT EXISTS ecasti_application_state (
+          singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+          state TEXT NOT NULL CHECK (json_valid(state)),
+          revision INTEGER NOT NULL CHECK (revision >= 1),
+          updated_at TEXT NOT NULL
+        );
+      `);
+    }
   }
 
   hasState(): boolean {

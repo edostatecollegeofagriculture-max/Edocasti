@@ -3254,6 +3254,13 @@ apiRouter.post('/admissions/apply', (req: AuthenticatedRequest, res: Response) =
       ? Number(requireSetting(state, 'hndApplicationFee', 'HND Application Fee'))
       : Number(requireSetting(state, 'ndApplicationFee', 'ND Application Fee'));
 
+  if (!Number.isFinite(cmsFeeAmount) || cmsFeeAmount <= 0) {
+    return res.status(400).json({
+      success: false,
+      message: 'The application fee for this programme is not configured. Please contact the institution.',
+    });
+  }
+
   const dobDate = body.dob ? new Date(body.dob) : null;
   const computedAge =
     dobDate && !Number.isNaN(dobDate.getTime())

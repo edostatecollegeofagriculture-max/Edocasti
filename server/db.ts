@@ -147,12 +147,7 @@ class DatabaseEngine {
     if (!['sqlite', 'mysql', 'postgres', 'json'].includes(this.databaseAdapter)) {
       throw new Error(`[EDOCASTI] Unsupported database adapter "${this.databaseAdapter}".`);
     }
-    if (
-      process.env.EDOCASTI_READ_ONLY_DATA !== 'true' &&
-      (this.useSqliteState || this.useJsonState)
-    ) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
+    // Startup must not create application data directories.
     this.state = this.loadDatabase();
   }
 
@@ -276,22 +271,25 @@ class DatabaseEngine {
   public async initializePersistentStore(): Promise<void> {
     if (this.useSqliteState) {
       this.sqliteStateReady = false;
-      const store = new SqliteStateStore(DB_FILE);
+      if (!fs.existsSync(DB_FILE)) {
+        throw new Error(`[EDOCASTI] SQLite database file is missing (${DB_FILE}). Startup will not create or seed it.`);
+      }
+      const store = new SqliteStateStore(DB_FILE, {
+        createDirectory: false,
+        initializeSchema: false,
+        applyPragmas: false,
+      });
       try {
-        const hadExistingState = store.hasState();
-        const snapshot = store.initialize(this.generateSeedData());
+        // No initial state is supplied: an empty or uninitialized store must fail closed.
+        const snapshot = store.initialize();
         this.state = snapshot.state;
         this.sqliteRevision = snapshot.revision;
 
-        if (this.reconcileLoadedState(this.state, hadExistingState)) {
-          if (hadExistingState) {
-            throw new Error(
-              '[EDOCASTI] SQLite application state requires reconciliation. Startup will not modify durable records. Review and apply a separately approved maintenance operation before restarting.'
-            );
-          }
-
-          // First-time local seed initialization only.
-          this.sqliteRevision = store.save(this.state, this.sqliteRevision);
+        // Apply approved legacy defaults in memory only; never persist them at startup.
+        if (this.reconcileLoadedState(this.state, true)) {
+          throw new Error(
+            '[EDOCASTI] SQLite application state requires reconciliation. Startup will not modify durable records. Review and apply a separately approved maintenance operation before restarting.'
+          );
         }
         this.sqliteStateStore = store;
         this.sqliteStateReady = true;
@@ -316,9 +314,6 @@ class DatabaseEngine {
       try {
         const snapshot = await store.initialize();
         this.state = snapshot.state;
-        if (this.reconcileLoadedState(this.state)) {
-          throw new Error('[EDOCASTI] MySQL application state requires reconciliation. Startup will not modify production records.');
-        }
         this.mysqlRevision = snapshot.revision;
         this.mysqlStateStore = store;
         this.mysqlStateReady = true;
@@ -398,261 +393,29 @@ await client.query(
   }
 
   private loadDatabase(): Record<string, any> {
-    // PostgreSQL mode must not import or reconcile local JSON state.
+    // Durable adapters load their state only in initializePersistentStore().
     if (this.usePostgresState || this.useMysqlState || this.useSqliteState) {
-      return this.generateSeedData();
-    }
-    if (fs.existsSync(DB_FILE)) {
-      try {
-        const parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf-8'));
-
-        // READ-ONLY DATA MODE: load existing data without seed or reconciliation changes.
-        if (process.env.EDOCASTI_READ_ONLY_DATA === 'true') {
-          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-            throw new Error('Existing data file does not contain a valid database object.');
-          }
-          console.log('[EDOCASTI] Read-only data mode: loaded existing JSON without modifications.');
-          return parsed;
-        }
-
-        let dirty = false;
-        const fresh = this.generateSeedData();
-
-        if (!parsed.schools || parsed.schools.length === 0) {
-          parsed.schools = fresh.schools;
-          dirty = true;
-        }
-        if (!parsed.departments || parsed.departments.length === 0) {
-          parsed.departments = fresh.departments;
-          dirty = true;
-        } else {
-          const existingDeptIds = new Set(parsed.departments.map((d: any) => d.id));
-          for (const d of fresh.departments) {
-            const existing = parsed.departments.find((x: any) => x.id === d.id);
-            if (!existing) {
-              parsed.departments.push(d);
-              dirty = true;
-            } else if (!existing.schoolId) {
-              existing.schoolId = d.schoolId;
-              dirty = true;
-            }
-          }
-          void existingDeptIds;
-        }
-        if (!parsed.programmes || parsed.programmes.length === 0) {
-          parsed.programmes = fresh.programmes;
-          dirty = true;
-        } else {
-          const freshProgIds = new Set(fresh.programmes.map((p: any) => p.id));
-          const usedProgIds = new Set([
-            ...(parsed.students || []).map((s: any) => s.programmeId),
-            ...(parsed.applications || []).map((a: any) => a.programmeId),
-            ...(parsed.courses || []).map((c: any) => c.programmeId),
-          ]);
-          for (const p of fresh.programmes) {
-            const existing = parsed.programmes.find((x: any) => x.id === p.id);
-            if (!existing) {
-              parsed.programmes.push(p);
-              dirty = true;
-            } else {
-              if (!existing.schoolId) {
-                existing.schoolId = p.schoolId;
-                dirty = true;
-              }
-              if (!existing.certificationLevel) {
-                existing.certificationLevel = p.certificationLevel;
-                dirty = true;
-              }
-              if (existing.name !== p.name && !parsed._v2AcademicMigrationApplied) {
-                existing.name = p.name;
-                dirty = true;
-              }
-              if (existing.isActive === undefined) {
-                existing.isActive = true;
-                dirty = true;
-              }
-            }
-          }
-          // Mark older unreferenced seed programmes inactive so Step 1 dropdowns match exact 3 Basic + 16 ND + 5 HND list
-          if (!parsed._v2AcademicMigrationApplied) {
-            for (const existing of parsed.programmes) {
-              if (!freshProgIds.has(existing.id) && !usedProgIds.has(existing.id)) {
-                existing.isActive = false;
-                dirty = true;
-              }
-            }
-          }
-        }
-        if (!parsed.courses || parsed.courses.length === 0) {
-          parsed.courses = fresh.courses;
-          dirty = true;
-        } else {
-          const existingCourseIds = new Set(parsed.courses.map((c: any) => c.id));
-          for (const c of fresh.courses) {
-            if (!existingCourseIds.has(c.id)) {
-              parsed.courses.push(c);
-              dirty = true;
-            }
-          }
-        }
-        if (!parsed.users || parsed.users.length === 0) {
-          parsed.users = fresh.users;
-          dirty = true;
-        } else {
-          const existingEmails = new Set(
-            parsed.users.map((u: any) => String(u.email || '').toLowerCase())
-          );
-          for (const u of fresh.users) {
-            const match = parsed.users.find(
-              (x: any) => String(x.email || '').toLowerCase() === String(u.email).toLowerCase()
-            );
-            if (!match && !existingEmails.has(String(u.email).toLowerCase())) {
-              parsed.users.push(u);
-              dirty = true;
-            } else if (match) {
-              if (!match.username && u.username) {
-                match.username = u.username;
-                dirty = true;
-              }
-              if (!match.schoolId && u.schoolId) {
-                match.schoolId = u.schoolId;
-                dirty = true;
-              }
-            }
-          }
-        }
-
-        const listKeys = [
-          'applications',
-          'students',
-          'registrations',
-          'results',
-          'feeSchedules',
-          'invoices',
-          'payments',
-          'attendance',
-          'supportTickets',
-          'auditLogs',
-          'newsArticles',
-          'progressionHistory',
-          'sliderSlides',
-          'issuedDocuments',
-          'feeCatalogItems',
-          'programFeeSchedules',
-          'programFeeScheduleItems',
-          'studentFeeObligations',
-          'studentPayments',
-          'studentPaymentAllocations',
-          'passwordResetTokens',
-          'feeWaivers',
-          'supportingDocumentConfigs',
-          'resultComplaints',
-          'advancementRequests',
-          'guestUploadedDocuments',
-        ];
-        for (const key of listKeys) {
-          if (parsed[key] === undefined || parsed[key] === null || (key === 'supportingDocumentConfigs' && parsed[key].length === 0)) {
-            parsed[key] = fresh[key] ?? [];
-            dirty = true;
-          }
-        }
-
-        // Repair any legacy abbreviated/placeholder course titles using official seed titles where known
-        const seedCourseByCode = new Map<string, string>(
-          (fresh.courses || []).map((c: any) => [String(c.code || '').trim().toUpperCase(), String(c.title || '').trim()])
-        );
-        for (const crs of parsed.courses || []) {
-          if (isPlaceholderCourseTitle(crs.title)) {
-            const official = seedCourseByCode.get(String(crs.code || '').trim().toUpperCase());
-            if (official) {
-              crs.title = official;
-              dirty = true;
-            }
-          }
-        }
-
-        if (!parsed.settings || typeof parsed.settings !== 'object') {
-          parsed.settings = fresh.settings;
-          dirty = true;
-        } else {
-          const settingsDefaults: Record<string, any> = {
-            transcriptFee: 10000,
-            certificateFee: 25000,
-            basicApplicationFee: fresh.settings.basicApplicationFee,
-            ndApplicationFee: fresh.settings.ndApplicationFee,
-            hndApplicationFee: fresh.settings.hndApplicationFee,
-            acceptanceFee: fresh.settings.acceptanceFee,
-            lateRegistrationFee: fresh.settings.lateRegistrationFee,
-            bankName: fresh.settings.bankName,
-            bankAccountNumber: fresh.settings.bankAccountNumber,
-            bankAccountName: fresh.settings.bankAccountName,
-            applicationOpenDate: fresh.settings.applicationOpenDate,
-            applicationCloseDate: fresh.settings.applicationCloseDate,
-            registrationDeadline: fresh.settings.registrationDeadline,
-            minJambScore: fresh.settings.minJambScore,
-            minOLevelCredits: fresh.settings.minOLevelCredits,
-            admissionLetterTemplate: fresh.settings.admissionLetterTemplate,
-            notAdmittedDefaultReason: fresh.settings.notAdmittedDefaultReason,
-          };
-          for (const [k, v] of Object.entries(settingsDefaults)) {
-            if (parsed.settings[k] === undefined) {
-              parsed.settings[k] = v;
-              dirty = true;
-            }
-          }
-          if (!parsed._v2AcademicMigrationApplied && parsed.settings.currentSession === '2025/2026') {
-            parsed.settings.currentSession = '2026/2027';
-            dirty = true;
-          }
-        }
-
-        if (!parsed.pageContent || typeof parsed.pageContent !== 'object') {
-          parsed.pageContent = fresh.pageContent;
-          dirty = true;
-        } else {
-          for (const key of [
-            'howToApplyTitle',
-            'howToApplySteps',
-            'requirementsSummaryText',
-            'applicationSuccessMessage',
-            'contactPageTitle',
-            'contactOfficeHours',
-          ]) {
-            if (parsed.pageContent[key] === undefined) {
-              parsed.pageContent[key] = fresh.pageContent[key];
-              dirty = true;
-            }
-          }
-        }
-
-        if (!parsed._v2AcademicMigrationApplied) {
-          parsed._v2AcademicMigrationApplied = true;
-          dirty = true;
-        }
-
-        if (this.reconcileLoadedState(parsed)) {
-          dirty = true;
-        }
-
-        if (dirty) {
-          this.saveState(parsed);
-        }
-        return parsed;
-      } catch (err) {
-        if (process.env.EDOCASTI_READ_ONLY_DATA === 'true') {
-          throw new Error(`[EDOCASTI] Read-only data mode refused to start: ${err}`);
-        }
-        console.warn(`[EDOCASTI] Failed to read ${DB_FILE} (${err}); creating fresh seed.`);
-      }
+      return {};
     }
 
-    if (process.env.EDOCASTI_READ_ONLY_DATA === 'true') {
-      throw new Error(`[EDOCASTI] Read-only data mode refused to start: data file is missing (${DB_FILE}).`);
+    // JSON is an existing-state adapter, not an implicit seed/migration mechanism.
+    if (!fs.existsSync(DB_FILE)) {
+      throw new Error(`[EDOCASTI] JSON application state is missing (${DB_FILE}). Startup will not create or seed it.`);
     }
 
-    const seed = this.generateSeedData();
-    this.saveState(seed);
-    return seed;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf-8'));
+    } catch (error) {
+      throw new Error(`[EDOCASTI] Existing JSON application state is invalid (${DB_FILE}): ${String(error)}`);
+    }
+
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error(`[EDOCASTI] Existing JSON application state is not a valid database object (${DB_FILE}).`);
+    }
+
+    console.log('[EDOCASTI] Loaded existing JSON application state without automatic seeding or reconciliation.');
+    return parsed as Record<string, any>;
   }
 
   public isPersistentStoreReady(): boolean {

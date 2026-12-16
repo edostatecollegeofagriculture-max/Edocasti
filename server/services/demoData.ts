@@ -3,8 +3,11 @@ import { db, utcNowIso } from '../db';
 const MANIFEST_KEY = 'demoSeedManifest';
 
 function assertDemoControlsEnabled(): void {
-  if (process.env.EDOCASTI_DISABLE_DEMO_CONTROLS === 'true') {
-    throw new Error('Demo data controls have been disabled in this environment.');
+  if (
+    process.env.EDOCASTI_DISABLE_DEMO_CONTROLS === 'true' ||
+    process.env.EDOCASTI_ENABLE_DEMO_CONTROLS !== 'true'
+  ) {
+    throw new Error('Demo data controls are disabled unless explicitly enabled.');
   }
 }
 
@@ -505,6 +508,7 @@ export function reseedDatabaseDefaultsPreservingUsers(actor: { id: string; email
 }
 
 export function seedGeneralAgricDepartmentAndProgramme(actor: { id: string; email: string }) {
+  assertDemoControlsEnabled();
   const state = db.getState();
   if (!Array.isArray(state.departments)) state.departments = [];
   if (!Array.isArray(state.programmes)) state.programmes = [];

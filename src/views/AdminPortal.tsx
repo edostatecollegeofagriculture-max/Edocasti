@@ -32,7 +32,6 @@ import { getCrudResultSearchValues, resolveCrudResultDisplay } from '../utils/re
 import { readImageFileAsDataUrl } from '../utils/imageUpload';
 import { WildcardFilterBar } from '../components/WildcardFilterBar';
 import { ContentManagementModule } from '../components/ContentManagementModule';
-import { SuperAdminDemoDataControls } from '../components/SuperAdminDemoDataControls';
 const AdminAnalyticsCharts = lazy(() => import('../components/AdminAnalyticsCharts'));
 import {
   Shield,
@@ -231,6 +230,13 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
     contactPhone: settings?.contactPhone || '',
     address: settings?.address || '',
     logoUrl: settings?.logoUrl || '',
+    basicApplicationFee: settings?.basicApplicationFee ?? 0,
+    ndApplicationFee: settings?.ndApplicationFee ?? 0,
+    hndApplicationFee: settings?.hndApplicationFee ?? 0,
+    acceptanceFee: settings?.acceptanceFee ?? 0,
+    bankName: settings?.bankName || '',
+    bankAccountName: settings?.bankAccountName || '',
+    bankAccountNumber: settings?.bankAccountNumber || '',
     schoolStampUrl: settings?.schoolStampUrl || '',
     registrarSignatureUrl: settings?.registrarSignatureUrl || '',
     rectorSignatureUrl: settings?.rectorSignatureUrl || '',
@@ -254,6 +260,13 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
         contactPhone: settings.contactPhone || '',
         address: settings.address || '',
         logoUrl: settings.logoUrl || '',
+        basicApplicationFee: settings.basicApplicationFee ?? 0,
+        ndApplicationFee: settings.ndApplicationFee ?? 0,
+        hndApplicationFee: settings.hndApplicationFee ?? 0,
+        acceptanceFee: settings.acceptanceFee ?? 0,
+        bankName: settings.bankName || '',
+        bankAccountName: settings.bankAccountName || '',
+        bankAccountNumber: settings.bankAccountNumber || '',
         schoolStampUrl: settings.schoolStampUrl || '',
         registrarSignatureUrl: settings.registrarSignatureUrl || '',
         rectorSignatureUrl: settings.rectorSignatureUrl || '',
@@ -5672,7 +5685,6 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                 </div>
               )}
 
-              {user?.role === 'SUPER_ADMIN' && <SuperAdminDemoDataControls onDataChanged={() => void loadData()} />}
             </div>
           )}
 
@@ -5911,6 +5923,47 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                       className="w-full p-2.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-xs"
                     />
                   </div>
+                  <div className="sm:col-span-2 rounded-xl border border-blue-200 dark:border-blue-900 bg-blue-50/50 dark:bg-blue-950/20 p-4 space-y-4">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">Admissions Fees and Payment Bank Details</h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">These values are used on the public admissions portal. Enter the approved institutional amounts and bank details.</p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {([
+                        ['basicApplicationFee', 'Basic Certificate Application Fee (NGN)'],
+                        ['ndApplicationFee', 'ND Application Fee (NGN)'],
+                        ['hndApplicationFee', 'HND Application Fee (NGN)'],
+                        ['acceptanceFee', 'Acceptance Fee (NGN)'],
+                      ] as const).map(([field, label]) => (
+                        <div key={field}>
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">{label}</label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={settingsForm[field]}
+                            onChange={(e) => setSettingsForm({ ...settingsForm, [field]: Number(e.target.value) })}
+                            className="w-full p-2.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-xs"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Bank Name</label>
+                        <input type="text" value={settingsForm.bankName} onChange={(e) => setSettingsForm({ ...settingsForm, bankName: e.target.value })} className="w-full p-2.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-xs" />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Bank Account Name</label>
+                        <input type="text" value={settingsForm.bankAccountName} onChange={(e) => setSettingsForm({ ...settingsForm, bankAccountName: e.target.value })} className="w-full p-2.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-xs" />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Bank Account Number</label>
+                        <input type="text" inputMode="numeric" value={settingsForm.bankAccountNumber} onChange={(e) => setSettingsForm({ ...settingsForm, bankAccountNumber: e.target.value })} className="w-full p-2.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-xs font-mono" />
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="sm:col-span-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 p-3 text-xs text-slate-600 dark:text-slate-300">
                     <strong>Document Processing Fees:</strong> Official Transcript and Final Graduation Certificate fees are managed exclusively by the{' '}
                     <strong>Bursary Fee Catalog</strong> (<span className="font-mono">TRANSCRIPT_PROCESSING_FEE</span> and{' '}

@@ -110,7 +110,48 @@ async function main() {
     console.log('[PASS] Runtime initialization performs no schema DDL.');
 
     // Now simulate an already-migrated database with existing state.
-    storedState = JSON.parse(JSON.stringify(db.getState()));
+    // Build a valid already-migrated PostgreSQL fixture.
+    // These corrections belong only to this offline test fixture;
+    // production startup reconciliation remains strict and unchanged.
+    storedState = JSON.parse(JSON.stringify(db.generateSeedData()));
+
+    const fixtureDepartmentsById = new Map(
+      (storedState.departments || []).map((department: any) => [
+        department.id,
+        department,
+      ])
+    );
+
+    const fixtureProgrammesById = new Map(
+      (storedState.programmes || []).map((programme: any) => [
+        programme.id,
+        programme,
+      ])
+    );
+
+    for (const student of storedState.students || []) {
+      if (!student.schoolId) {
+        const programme = fixtureProgrammesById.get(student.programmeId);
+        const department = fixtureDepartmentsById.get(student.departmentId);
+
+        student.schoolId =
+          programme?.schoolId || department?.schoolId || 'sch-agric';
+      }
+    }
+
+    for (const invoice of storedState.invoices || []) {
+      const title = String(invoice.title || '');
+
+      if (
+        !invoice.isConsolidatedGrouping &&
+        (
+          /consolidated\s+(college\s+)?fees/i.test(title) ||
+          (/\bconsolidated\b/i.test(title) && /\bfees\b/i.test(title))
+        )
+      ) {
+        invoice.isConsolidatedGrouping = true;
+      }
+    }
 
     await db.initializePersistentStore();
 

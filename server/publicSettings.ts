@@ -18,6 +18,13 @@ const PUBLIC_SETTING_FIELDS = [
   'applicationCloseDate',
   'registrationDeadline',
   'logoUrl',
+  'basicApplicationFee',
+  'ndApplicationFee',
+  'hndApplicationFee',
+  'acceptanceFee',
+  'bankName',
+  'bankAccountName',
+  'bankAccountNumber',
 ] as const;
 
 /** Return only explicitly public institution settings to unauthenticated visitors. */

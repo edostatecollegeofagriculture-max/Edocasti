@@ -288,10 +288,23 @@ export const AdmissionsPortal: React.FC<Props> = ({
   const cmsSession = settings?.currentSession || '2026/2027';
   const minJambScore = Number(settings?.minJambScore ?? 100);
   const minOLevelCredits = Number(settings?.minOLevelCredits ?? 4);
+  const formatConfiguredFee = (value: unknown): string => {
+    if (value === undefined || value === null || value === '') {
+      return 'Not configured';
+    }
+
+    const amount = Number(value);
+
+    if (!Number.isFinite(amount) || amount < 0) {
+      return 'Not configured';
+    }
+
+    return `${String.fromCharCode(8358)}${amount.toLocaleString('en-NG')}`;
+  };
   const applicationFeeAmount = useMemo(() => {
-    if (certLevel === 'Basic') return Number(settings?.basicApplicationFee ?? 5000);
-    if (certLevel === 'HND') return Number(settings?.hndApplicationFee ?? 10000);
-    return Number(settings?.ndApplicationFee ?? 7500);
+    if (certLevel === 'Basic') return Number(settings?.basicApplicationFee ?? 0);
+    if (certLevel === 'HND') return Number(settings?.hndApplicationFee ?? 0);
+    return Number(settings?.ndApplicationFee ?? 0);
   }, [certLevel, settings]);
 
   const filteredProgrammesForLevel = useMemo(() => {
@@ -623,8 +636,17 @@ export const AdmissionsPortal: React.FC<Props> = ({
       }
     }
     if (step === 6) {
+      if (!Number.isFinite(applicationFeeAmount) || applicationFeeAmount <= 0) {
+        return 'The application fee for this programme is not configured. Please contact the institution.';
+      }
       if (!paymentInfo.transactionReference.trim()) {
         return 'Enter your payment Transaction Reference / Teller Number.';
+      }
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(paymentInfo.paymentDate) ||
+        Number.isNaN(Date.parse(paymentInfo.paymentDate))
+      ) {
+        return 'Enter a valid payment date.';
       }
     }
     return null;
@@ -1803,7 +1825,7 @@ export const AdmissionsPortal: React.FC<Props> = ({
                       {myApp.offerResponse !== 'DECLINED' && (
                         <div className="space-y-2 pt-1 border-t border-emerald-200">
                           <div className="text-[11px] font-bold text-emerald-950">
-                            Acceptance Fee: ₦{Number(settings?.acceptanceFee || 0).toLocaleString('en-NG')}
+                            Acceptance Fee: {formatConfiguredFee(settings?.acceptanceFee)}
                           </div>
                           <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-[11px] text-amber-900">
                             Online acceptance-fee payment is temporarily unavailable while verified payment processing is being secured. Do not submit a teller number or transaction reference here. Existing admission and offer-response actions remain available.
@@ -1884,13 +1906,13 @@ export const AdmissionsPortal: React.FC<Props> = ({
             <div className="bg-amber-50 rounded-2xl p-4 border border-amber-200 text-xs text-amber-900 space-y-2">
               <span className="font-bold uppercase tracking-wider block">Admissions Fees ({cmsSession})</span>
               <div className="space-y-1">
-                <div className="flex justify-between"><span>Basic Certificate:</span><strong>₦{Number(settings?.basicApplicationFee ?? 5000).toLocaleString('en-NG')}</strong></div>
-                <div className="flex justify-between"><span>ND Programme:</span><strong>₦{Number(settings?.ndApplicationFee ?? 7500).toLocaleString('en-NG')}</strong></div>
-                <div className="flex justify-between"><span>HND Programme:</span><strong>₦{Number(settings?.hndApplicationFee ?? 10000).toLocaleString('en-NG')}</strong></div>
-                <div className="flex justify-between border-t border-amber-200 pt-1"><span>Acceptance Fee:</span><strong>₦{Number(settings?.acceptanceFee ?? 15000).toLocaleString('en-NG')}</strong></div>
+                <div className="flex justify-between"><span>Basic Certificate:</span><strong>{formatConfiguredFee(settings?.basicApplicationFee)}</strong></div>
+                <div className="flex justify-between"><span>ND Programme:</span><strong>{formatConfiguredFee(settings?.ndApplicationFee)}</strong></div>
+                <div className="flex justify-between"><span>HND Programme:</span><strong>{formatConfiguredFee(settings?.hndApplicationFee)}</strong></div>
+                <div className="flex justify-between border-t border-amber-200 pt-1"><span>Acceptance Fee:</span><strong>{formatConfiguredFee(settings?.acceptanceFee)}</strong></div>
               </div>
               <p className="text-[11px] pt-1">
-                Bank: <strong>{settings?.bankName || 'Zenith Bank'}</strong> · Acct: <strong className="font-mono">{settings?.bankAccountNumber || '1229030737'}</strong>
+                Bank: <strong>{settings?.bankName || 'Not configured'}</strong> · Acct: <strong className="font-mono">{settings?.bankAccountNumber || 'Not configured'}</strong>
               </p>
             </div>
           </div>
@@ -2634,12 +2656,12 @@ export const AdmissionsPortal: React.FC<Props> = ({
                           <span className="font-black text-sm flex items-center gap-1.5">
                             <CreditCard className="w-4 h-4" /> Non-Refundable Application Fee ({certLevel})
                           </span>
-                          <span className="text-lg font-black font-mono">₦{applicationFeeAmount.toLocaleString('en-NG')}</span>
+                          <span className="text-lg font-black font-mono">{formatConfiguredFee(applicationFeeAmount)}</span>
                         </div>
                         <p className="text-[11px]">
-                          Pay into: <strong>{settings?.bankName || 'Zenith Bank'}</strong> · Account Name:{' '}
-                          <strong>{settings?.bankAccountName || 'Edo State College of Agriculture, Science and Technology'}</strong> · Account No:{' '}
-                          <strong className="font-mono">{settings?.bankAccountNumber || '1229030737'}</strong>.
+                          Pay into: <strong>{settings?.bankName || 'Not configured'}</strong> · Account Name:{' '}
+                          <strong>{settings?.bankAccountName || 'Not configured'}</strong> · Account No:{' '}
+                          <strong className="font-mono">{settings?.bankAccountNumber || 'Not configured'}</strong>.
                           (Upload your Proof of Payment receipt in Step 5.)
                         </p>
                       </div>
@@ -2692,7 +2714,7 @@ export const AdmissionsPortal: React.FC<Props> = ({
                           { step: 3, title: 'Next of Kin', text: `${nextOfKin.firstName} ${nextOfKin.lastName} (${nextOfKin.relationship}) · ${nextOfKin.phone}` },
                           { step: 4, title: 'Qualifications', text: certLevel === 'ND' ? `JAMB ${ndQual.jambScore} · ${ndQual.awaitingResult ? 'Awaiting Result' : 'O-Level Entered'}` : certLevel === 'HND' ? `${hndQual.previousQualification} (${hndQual.ndGrade}) · IT: ${hndQual.itOrganisationName}` : `${basicQual.highestQualification}` },
                           { step: 5, title: 'Supporting Documents', text: `${uploadedCompulsoryCount}/${compulsoryDocConfigs.length} Compulsory Documents Uploaded` },
-                          { step: 6, title: 'Payment', text: `₦${applicationFeeAmount.toLocaleString('en-NG')} · ${paymentInfo.paymentMethod} (${paymentInfo.transactionReference || 'Missing Ref'})` },
+                          { step: 6, title: 'Payment', text: `${formatConfiguredFee(applicationFeeAmount)} · ${paymentInfo.paymentMethod} (${paymentInfo.transactionReference || 'Missing Ref'})` },
                         ].map((sec) => (
                           <div key={sec.step} className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-start justify-between gap-2">
                             <div>
