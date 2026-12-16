@@ -322,7 +322,9 @@ export interface AdmissionApplication {
     | 'OFFERED'
     | 'ACCEPTED'
     | 'REJECTED';
-  admissionDecisionStatus?: 'PENDING' | 'ADMITTED' | 'NOT_ADMITTED' | 'WAITLISTED';
+  admissionDecisionStatus?: 'ADMITTED' | 'NOT_ADMITTED' | 'WAITLISTED' | null;
+  admissionDecisionAt?: string;
+  admissionDecisionBy?: string;
   rejectionReason?: string;
   screeningNotes?: string;
   reviewedBy?: string;

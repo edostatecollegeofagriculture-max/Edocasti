@@ -127,7 +127,7 @@ function isProfilePhotoLocked(state: Record<string, any>, user: Record<string, a
     (state.applications || []).some(
       (a: any) =>
         a.userId === userId &&
-        (a.status === 'OFFERED' || a.status === 'ACCEPTED' || a.status === 'ADMITTED') &&
+        (a.admissionDecisionStatus === 'ADMITTED' || a.status === 'ACCEPTED') &&
         !a.isUnlockedForEdit
     )
   ) {
@@ -3082,7 +3082,7 @@ apiRouter.post('/admissions/apply', (req: AuthenticatedRequest, res: Response) =
   const existing = apps.find((a: any) => a.userId === user!.id);
   if (
     existing &&
-    (existing.status === 'ADMITTED' || existing.status === 'OFFERED' || existing.status === 'ACCEPTED') &&
+    (existing.admissionDecisionStatus === 'ADMITTED' || existing.status === 'ACCEPTED') &&
     !existing.isUnlockedForEdit
   ) {
     return res.status(403).json({
@@ -3658,7 +3658,7 @@ apiRouter.patch(
     if (!app) {
       return res.status(404).json({ success: false, message: 'Application not found.' });
     }
-    if (app.status === 'ACCEPTED' && (status === 'REJECTED' || status === 'NOT_ADMITTED')) {
+    if (app.status === 'ACCEPTED' && !['PENDING', 'UNDER_REVIEW'].includes(String(status))) {
       return res.status(409).json({
         success: false,
         message: 'An accepted admission offer cannot be rejected.',
@@ -3667,7 +3667,39 @@ apiRouter.patch(
 
     const actor = req.user!;
     const now = utcNowIso();
-    app.status = status;
+
+    // Application workflow and official admission decision are independent.
+    if (status === 'PENDING' || status === 'UNDER_REVIEW') {
+      app.status = status;
+    } else if (status === 'ADMITTED' || status === 'OFFERED') {
+      app.admissionDecisionStatus = 'ADMITTED';
+      app.admissionDecisionAt = now;
+      app.admissionDecisionBy = `${actor.fullName} (${actor.role})`;
+    } else if (status === 'NOT_ADMITTED' || status === 'REJECTED') {
+      app.admissionDecisionStatus = 'NOT_ADMITTED';
+      app.admissionDecisionAt = now;
+      app.admissionDecisionBy = `${actor.fullName} (${actor.role})`;
+    } else if (status === 'WAITLISTED') {
+      app.admissionDecisionStatus = 'WAITLISTED';
+      app.admissionDecisionAt = now;
+      app.admissionDecisionBy = `${actor.fullName} (${actor.role})`;
+    }
+
+    // Reissuing an official offer resets any previous applicant response.
+    if (status === 'ADMITTED' || status === 'OFFERED') {
+      app.offerResponse = null;
+      app.offerRespondedAt = null;
+    }
+
+    // Withdraw admission artefacts when an unaccepted offer is reversed.
+    if (status === 'NOT_ADMITTED' || status === 'REJECTED' || status === 'WAITLISTED') {
+      delete app.admittedMatricNumber;
+      delete app.admissionLetterRendered;
+      delete app.admissionLetterIssuedAt;
+      app.isUnlockedForEdit = true;
+      app.offerResponse = null;
+      app.offerRespondedAt = null;
+    }
     if (cleanNotes) {
       app.screeningNotes = cleanNotes;
     }
@@ -3675,7 +3707,7 @@ apiRouter.patch(
     app.decisionAt = now;
     app.notificationStatus = 'PORTAL_STATUS_RECORDED';
 
-    if (status === 'ADMITTED' || status === 'OFFERED') {
+    if (app.admissionDecisionStatus === 'ADMITTED') {
       const prog = (state.programmes || []).find((p: any) => p.id === app.programmeId);
       const dept = (state.departments || []).find((d: any) => d.id === prog?.departmentId);
       const school = (state.schools || []).find((s: any) => s.id === (dept?.schoolId || prog?.schoolId));
@@ -3717,10 +3749,12 @@ apiRouter.patch(
       details: {
         applicationId: appId,
         applicationNumber: app.applicationNumber,
-        status,
+        applicationStatus: app.status,
+        admissionDecisionStatus: app.admissionDecisionStatus ?? null,
+        requestedDecision: status,
         matricNumber: app.admittedMatricNumber || null,
         reason: cleanNotes || null,
-        decisionBy: app.reviewedBy,
+        decisionBy: app.admissionDecisionBy || app.reviewedBy,
       },
       ipAddress: clientIp(req),
     });
@@ -3733,8 +3767,14 @@ apiRouter.post('/admissions/:appId/decline-offer', authenticateToken, (req: Auth
   const state = db.getState();
   const app = (state.applications || []).find((a: any) => a.id === appId && a.userId === req.user!.id);
   if (!app) return res.status(404).json({ success: false, message: 'Application not found or unauthorized.' });
-  if (app.status !== 'ADMITTED' && app.status !== 'OFFERED') {
-    return res.status(400).json({ success: false, message: 'Only offered/admitted applications can be declined.' });
+  if (app.status === 'ACCEPTED' || app.offerResponse === 'ACCEPTED') {
+    return res.status(409).json({
+      success: false,
+      message: 'An accepted admission offer cannot be declined.',
+    });
+  }
+  if (app.admissionDecisionStatus !== 'ADMITTED') {
+    return res.status(400).json({ success: false, message: 'An official admission offer is required before it can be declined.' });
   }
   app.offerResponse = 'DECLINED';
   app.offerRespondedAt = utcNowIso();
@@ -3758,8 +3798,14 @@ apiRouter.post('/admissions/:appId/accept-offer', authenticateToken, async (req:
   if (!app) {
     return res.status(404).json({ success: false, message: 'Application not found or unauthorized.' });
   }
-  if (app.status !== 'OFFERED' && app.status !== 'ADMITTED') {
-    return res.status(400).json({ success: false, message: 'Only offered/admitted applications can be accepted.' });
+  if (app.offerResponse === 'DECLINED') {
+    return res.status(409).json({
+      success: false,
+      message: 'This offer was declined. An authorised admissions officer must reissue the offer before it can be accepted.',
+    });
+  }
+  if (app.admissionDecisionStatus !== 'ADMITTED') {
+    return res.status(400).json({ success: false, message: 'An official admission offer is required before it can be accepted.' });
   }
   if (!String(app.session || '').trim()) {
     app.session = state.settings?.currentSession || requireSetting(state, 'currentSession', 'Academic Session');
@@ -3839,10 +3885,16 @@ apiRouter.post(
     if (!applicantUser) {
       return res.status(404).json({ success: false, message: 'Linked applicant user account not found.' });
     }
-    if (app.status !== 'OFFERED' && app.status !== 'ACCEPTED') {
+    if (app.offerResponse === 'DECLINED') {
       return res.status(409).json({
         success: false,
-        message: 'Only offered or already accepted applications can be migrated.',
+        message: 'This offer was declined. An authorised admissions officer must reissue the offer before student migration.',
+      });
+    }
+    if (app.admissionDecisionStatus !== 'ADMITTED') {
+      return res.status(409).json({
+        success: false,
+        message: 'An official admission decision is required before an applicant can be migrated.',
       });
     }
     if (!String(app.session || '').trim()) {
@@ -8117,7 +8169,10 @@ apiRouter.patch(
     const app = (state.applications || []).find((a: any) => a.id === appId);
     if (!app) return res.status(404).json({ success: false, message: 'Application not found.' });
 
-    const matricNumber = app.matricNumber || app.studentMatricNumber || null;
+    const matricNumber = app.admittedMatricNumber || app.matricNumber || app.studentMatricNumber || null;
+    const previousAdmissionDecisionStatus = app.admissionDecisionStatus ?? null;
+    const previousAdmissionDecisionAt = app.admissionDecisionAt ?? null;
+    const previousAdmissionDecisionBy = app.admissionDecisionBy ?? null;
     const linkedUserId = app.userId || null;
 
     // 1. Reset application status
@@ -8126,10 +8181,19 @@ apiRouter.patch(
     app.decision = null;
     app.decisionAt = null;
     app.decisionBy = null;
+
+    // Clear the separate official admission decision.
+    app.admissionDecisionStatus = null;
+    app.admissionDecisionAt = null;
+    app.admissionDecisionBy = null;
+    app.offerResponse = null;
+    app.offerRespondedAt = null;
+    delete app.admittedMatricNumber;
     app.isUnlockedForEdit = true;
     delete app.matricNumber;
     delete app.studentMatricNumber;
     delete app.admissionLetterIssuedAt;
+    delete app.admissionLetterRendered;
 
     // 2. Remove linked student record(s) — match by userId, matric, or applicationId
     const removedMatrics = new Set<string>();
@@ -8163,6 +8227,10 @@ apiRouter.patch(
       details: {
         applicationId: app.id,
         applicationNumber: app.applicationNumber,
+        previousAdmissionDecisionStatus,
+        previousAdmissionDecisionAt,
+        previousAdmissionDecisionBy,
+        resultingAdmissionDecisionStatus: null,
         previousMatricNumber: matricNumber,
         removedStudentMatrics: Array.from(removedMatrics),
         resetUserId: linkedUserId,

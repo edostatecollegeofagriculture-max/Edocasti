@@ -143,6 +143,7 @@ export const AdmissionsPortal: React.FC<Props> = ({
   const [showApplicationForm, setShowApplicationForm] = useState(initialSection === 'form');
   const [wizardStep, setWizardStep] = useState<number>(1);
   const [myApp, setMyApp] = useState<AdmissionApplication | null>(null);
+  const [applicationLoadError, setApplicationLoadError] = useState<string | null>(null);
   const [allApps, setAllApps] = useState<AdmissionApplication[]>([]);
   const [selectedApp, setSelectedApp] = useState<AdmissionApplication | null>(null);
   const [profileModalApp, setProfileModalApp] = useState<AdmissionApplication | null>(null);
@@ -355,6 +356,7 @@ export const AdmissionsPortal: React.FC<Props> = ({
 
   const loadData = async () => {
     setLoading(true);
+    setApplicationLoadError(null);
     try {
       const [schRes, deptRes, progRes, cfgRes] = await Promise.all([
         api.getSchools().catch(() => ({ success: false, schools: [] })),
@@ -374,11 +376,29 @@ export const AdmissionsPortal: React.FC<Props> = ({
         } else {
           try {
             const myRes = await api.getMyApplication();
+
             if (myRes.success && myRes.application) {
               setMyApp(myRes.application);
+              setApplicationLoadError(null);
+            } else if ((myRes as any).message === 'No application record found for this user.') {
+              setMyApp(null);
+              setApplicationLoadError(null);
+            } else {
+              setApplicationLoadError(
+                'The application service returned an unexpected response. Please retry.'
+              );
             }
-          } catch {
-            setMyApp(null);
+          } catch (err: any) {
+            const message = err instanceof Error ? err.message : String(err || '');
+
+            if (message === 'No application record found for this user.') {
+              setMyApp(null);
+              setApplicationLoadError(null);
+            } else {
+              setApplicationLoadError(
+                message || 'Unable to load your application record. Please retry.'
+              );
+            }
           }
         }
       }
@@ -428,6 +448,7 @@ export const AdmissionsPortal: React.FC<Props> = ({
   const isPhotoLocked = Boolean(
     user?.photoLocked ||
       user?.role === 'STUDENT' ||
+      myApp?.admissionDecisionStatus === 'ADMITTED' ||
       myApp?.status === 'OFFERED' ||
       myApp?.status === 'ADMITTED' ||
       myApp?.status === 'ACCEPTED'
@@ -1038,7 +1059,7 @@ export const AdmissionsPortal: React.FC<Props> = ({
 
   const handleOpenRejectModal = (app: AdmissionApplication) => {
     setRejectModalApp(app);
-    setRejectComment((app.status === 'REJECTED' || app.status === 'NOT_ADMITTED') && app.screeningNotes ? app.screeningNotes : '');
+    setRejectComment((app.admissionDecisionStatus === 'NOT_ADMITTED' || app.status === 'REJECTED' || app.status === 'NOT_ADMITTED') && app.screeningNotes ? app.screeningNotes : '');
     setErrorMsg(null);
   };
 
@@ -1452,7 +1473,24 @@ export const AdmissionsPortal: React.FC<Props> = ({
                         <div className="text-[10px] font-bold text-amber-700">{app.flags.join(' · ')}</div>
                       )}
                     </td>
-                    <td className="p-3">{renderStatusBadge(app.status)}</td>
+                    <td className="p-3 space-y-1">
+                      <div>
+                        <span className="text-[10px] text-slate-500 mr-1">Application:</span>
+                        {renderStatusBadge(app.status)}
+                      </div>
+                      <div className="text-[11px] font-semibold">
+                        <span className="text-slate-500 mr-1">Admission:</span>
+                        {app.admissionDecisionStatus === 'ADMITTED' ? (
+                          <span className="text-emerald-700">Admitted</span>
+                        ) : app.admissionDecisionStatus === 'NOT_ADMITTED' ? (
+                          <span className="text-red-700">Not Admitted</span>
+                        ) : app.admissionDecisionStatus === 'WAITLISTED' ? (
+                          <span className="text-amber-700">Waitlisted</span>
+                        ) : (
+                          <span className="text-slate-500">Not Yet Offered</span>
+                        )}
+                      </div>
+                    </td>
                     <td className="p-3 text-right space-x-1.5 whitespace-nowrap">
                       <button
                         type="button"
@@ -1465,14 +1503,14 @@ export const AdmissionsPortal: React.FC<Props> = ({
                         type="button"
                         onClick={() => {
                           setSelectedApp(app);
-                          setDecisionStatus(app.status === 'REJECTED' || app.status === 'NOT_ADMITTED' ? 'NOT_ADMITTED' : 'ADMITTED');
+                          setDecisionStatus(app.admissionDecisionStatus === 'NOT_ADMITTED' ? 'NOT_ADMITTED' : 'ADMITTED');
                           setScreeningNotes(app.screeningNotes || '');
                         }}
                         className="px-2.5 py-1 bg-emerald-800 hover:bg-emerald-900 text-white font-semibold rounded cursor-pointer text-xs"
                       >
                         Decide
                       </button>
-                      {app.status !== 'ACCEPTED' && app.status !== 'REJECTED' && app.status !== 'NOT_ADMITTED' && (
+                      {app.status !== 'ACCEPTED' && app.admissionDecisionStatus !== 'NOT_ADMITTED' && (
                         <button
                           type="button"
                           onClick={() => handleOpenRejectModal(app)}
@@ -1481,7 +1519,7 @@ export const AdmissionsPortal: React.FC<Props> = ({
                           <XCircle className="w-3 h-3" /> Decline
                         </button>
                       )}
-                      {(app.status === 'ADMITTED' || app.status === 'OFFERED') && (
+                      {app.admissionDecisionStatus === 'ADMITTED' && (
                         <button
                           type="button"
                           onClick={() => void handleStaffMigrateStudent(app.id)}
@@ -1500,7 +1538,7 @@ export const AdmissionsPortal: React.FC<Props> = ({
                           Confirm App Fee
                         </button>
                       )}
-                      {app.status === 'ADMITTED' && (
+                      {app.admissionDecisionStatus === 'ADMITTED' && (
                         <button
                           type="button"
                           onClick={() => void handleRevertToSubmitted(app)}
@@ -1848,7 +1886,28 @@ export const AdmissionsPortal: React.FC<Props> = ({
                 <FileText className="w-4 h-4 text-emerald-800" /> Application Status
               </h2>
 
-              {myApp ? (
+              {applicationLoadError ? (
+                <div className="text-center py-6 text-xs text-red-700 space-y-3">
+                  <span className="inline-block px-2.5 py-1 rounded-full bg-red-100 text-red-800 font-bold text-[11px]">
+                    Application Record Unavailable
+                  </span>
+                  <p>
+                    Your application status could not be confirmed. This does not mean
+                    that you have not submitted an application.
+                  </p>
+                  <p className="text-[11px] text-red-600 break-words">
+                    {applicationLoadError}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void loadData()}
+                    disabled={loading}
+                    className="w-full py-2.5 bg-emerald-800 hover:bg-emerald-900 text-white font-bold rounded-xl cursor-pointer disabled:opacity-50"
+                  >
+                    {loading ? 'Checking...' : 'Retry'}
+                  </button>
+                </div>
+              ) : myApp ? (
                 <div className="space-y-4">
                   <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
                     <div className="flex justify-between">
@@ -1876,8 +1935,28 @@ export const AdmissionsPortal: React.FC<Props> = ({
                       </span>
                     </div>
                     <div className="flex justify-between items-center pt-2 border-t border-slate-200">
-                      <span className="text-slate-500 font-semibold">Status:</span>
+                      <span className="text-slate-500 font-semibold">Application Status:</span>
                       {renderStatusBadge(myApp.status)}
+                    </div>
+                    <div className="flex justify-between items-center">
+                      <span className="text-slate-500 font-semibold">Admission Status:</span>
+                      <span className={`font-bold ${
+                        myApp.admissionDecisionStatus === 'ADMITTED'
+                          ? 'text-emerald-700'
+                          : myApp.admissionDecisionStatus === 'NOT_ADMITTED'
+                          ? 'text-red-700'
+                          : myApp.admissionDecisionStatus === 'WAITLISTED'
+                          ? 'text-amber-700'
+                          : 'text-slate-500'
+                      }`}>
+                        {myApp.admissionDecisionStatus === 'ADMITTED'
+                          ? 'Admitted'
+                          : myApp.admissionDecisionStatus === 'NOT_ADMITTED'
+                          ? 'Not Admitted'
+                          : myApp.admissionDecisionStatus === 'WAITLISTED'
+                          ? 'Waitlisted'
+                          : 'Not Yet Offered'}
+                      </span>
                     </div>
                     {myApp.screeningNotes && (
                       <p className="text-[11px] text-slate-600 pt-1 border-t border-slate-200">
@@ -1932,7 +2011,7 @@ export const AdmissionsPortal: React.FC<Props> = ({
                     )}
                   </div>
 
-                  {(myApp.status === 'ADMITTED' || myApp.status === 'OFFERED') && (
+                  {myApp.admissionDecisionStatus === 'ADMITTED' && (
                     <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-xl space-y-3">
                       <div className="flex items-center gap-2 text-emerald-900 font-bold text-sm">
                         <Award className="w-5 h-5 text-amber-600" /> Admission Offered!
@@ -2026,17 +2105,11 @@ export const AdmissionsPortal: React.FC<Props> = ({
                       Start Online Application Form
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setShowAppFeeModal(true)}
-                    className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer"
-                  >
-                    Pay Application Fee
-                  </button>
                 </div>
               )}
             </div>
 
+            {!showApplicationForm && (
             <div className="bg-amber-50 rounded-2xl p-4 border border-amber-200 text-xs text-amber-900 space-y-2">
               <span className="font-bold uppercase tracking-wider block">Admissions Fees ({cmsSession})</span>
               <div className="space-y-1">
@@ -2049,6 +2122,7 @@ export const AdmissionsPortal: React.FC<Props> = ({
                 Bank: <strong>{settings?.bankName || 'Not configured'}</strong> · Acct: <strong className="font-mono">{settings?.bankAccountNumber || 'Not configured'}</strong>
               </p>
             </div>
+            )}
           </div>
 
           {/* Programme Directory (when form is collapsed and no submitted app yet) */}
