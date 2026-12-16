@@ -51,3 +51,6 @@ dist/
 server.js
 dist/
 server.js
+
+# Local backup folders (not for version control)
+EDOCASTI-*/
