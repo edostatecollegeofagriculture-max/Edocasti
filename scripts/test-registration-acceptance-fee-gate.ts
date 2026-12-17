@@ -43,6 +43,14 @@ test('invalid balance for this student fails closed', () => {
   ], studentId), /status is unavailable/);
 });
 
+test('null or blank balance fails closed rather than being treated as zero', () => {
+  for (const balance of [null, '']) {
+    assert.throws(() => evaluateMysqlAcceptanceFeeEligibility([
+      { student_id: studentId, fee_code: 'ACCEPTANCE_FEE', balance }
+    ], studentId), /status is unavailable/);
+  }
+});
+
 test('unavailable repository response fails closed', () => {
   assert.throws(() => evaluateMysqlAcceptanceFeeEligibility(null, studentId), /status is unavailable/);
 });

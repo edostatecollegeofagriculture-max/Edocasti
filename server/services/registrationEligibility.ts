@@ -23,7 +23,12 @@ export function evaluateMysqlAcceptanceFeeEligibility(
     return String(row.student_id) === expectedStudentId;
   });
 
-  if (studentRows.some((row: any) => !Number.isFinite(Number(row.balance)))) {
+  if (studentRows.some((row: any) =>
+    row.balance === null ||
+    row.balance === undefined ||
+    String(row.balance).trim() === '' ||
+    !Number.isFinite(Number(row.balance))
+  )) {
     throw new Error('Relational acceptance-fee status is unavailable.');
   }
 
