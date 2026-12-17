@@ -308,6 +308,16 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
       : null;
     const resolvedInvoice = invoice ||
       (feeItem?.sourceType === 'INVOICE' ? feeItemInvoice : standaloneAcceptanceInvoice);
+    const isAcceptanceFee =
+      feeItem?.sourceType === 'ACCEPTANCE' ||
+      Boolean(resolvedInvoice && /acceptance/i.test(String(resolvedInvoice.title || '')));
+    if (simulationEnabled && isAcceptanceFee) {
+      return res.status(410).json({
+        success: false,
+        message: 'Acceptance-fee simulation is retired. Use verified Paystack checkout.',
+        paymentRecorded: false,
+      });
+    }
     const outstanding = feeItem
       ? Number(feeItem.balanceRemaining || 0)
       : resolvedInvoice
@@ -473,10 +483,7 @@ paystackRouter.post('/simulate/complete/:reference', authenticateToken, async (r
       item.studentId === student.id
     );
     if (!payment) return res.status(404).json({ success: false, message: 'Simulated payment attempt not found.' });
-    if (payment.status === 'VERIFIED') {
-      return res.json({ success: true, status: 'SIMULATED', paymentRecorded: true, reference, payment: publicPaymentReceipt(payment) });
-    }
-    if (payment.status !== 'PENDING') {
+    if (payment.status !== 'PENDING' && payment.status !== 'VERIFIED') {
       return res.status(409).json({ success: false, message: 'This simulated payment attempt is no longer eligible for completion.', paymentRecorded: false });
     }
     if (!student) return res.status(404).json({ success: false, message: 'Student profile not found.' });
@@ -489,6 +496,19 @@ paystackRouter.post('/simulate/complete/:reference', authenticateToken, async (r
     const invoice = payment.invoiceId
       ? (state.invoices || []).find((item: any) => item.id === payment.invoiceId && item.studentId === student.id)
       : null;
+    if (
+      feeItem?.sourceType === 'ACCEPTANCE' ||
+      Boolean(invoice && /acceptance/i.test(String(invoice.title || '')))
+    ) {
+      return res.status(410).json({
+        success: false,
+        message: 'Acceptance-fee simulation is retired. Use verified Paystack checkout.',
+        paymentRecorded: false,
+      });
+    }
+    if (payment.status === 'VERIFIED') {
+      return res.json({ success: true, status: 'SIMULATED', paymentRecorded: true, reference, payment: publicPaymentReceipt(payment) });
+    }
     const transaction = {
       id: `SIM-${reference}`,
       status: 'success',

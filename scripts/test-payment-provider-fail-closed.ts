@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { settleStudentAcceptanceFeeMock } from '../server/services/acceptanceFee';
+
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'edocasti-payment-guard-'));
 process.env.NODE_ENV = 'test';
@@ -10,7 +10,14 @@ process.env.EDOCASTI_DATABASE_ADAPTER = 'json';
 process.env.EDOCASTI_DATA_FILE = path.join(tempDir, 'isolated-test-state.json');
 
 try {
-  const finance = await import('../server/services/studentFinance');
+  const fixturePath = path.join(tempDir, 'isolated-test-state.json');
+  fs.writeFileSync(fixturePath, '{}', 'utf8');
+  process.env.EDOCASTI_DATA_FILE = fixturePath;
+
+  const [{ settleStudentAcceptanceFeeMock }, finance] = await Promise.all([
+    import('../server/services/acceptanceFee'),
+    import('../server/services/studentFinance')
+  ]);
   const state = {
     invoices: [{ id: 'inv-1', studentId: 'student-1', amount: 100, amountPaid: 0, status: 'UNPAID' }],
     payments: [],

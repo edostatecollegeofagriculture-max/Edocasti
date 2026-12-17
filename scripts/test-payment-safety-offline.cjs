@@ -11,7 +11,7 @@ function pass(message) {
   console.log('[PASS] ' + message);
 }
 
-function extractFunction(source, name, file) {
+function extractFunction(source, name, file, globals = {}) {
   const pattern = new RegExp(
     `(?:export\\s+)?(?:async\\s+)?function\\s+${name}\\s*\\(`
   );
@@ -86,7 +86,8 @@ function extractFunction(source, name, file) {
 
   assert.ok(end > start, `Could not isolate function ${name}`);
 
-  const isolated = source.slice(start, end);
+  const isolated = source.slice(start, end) +
+    '\nmodule.exports[' + JSON.stringify(name) + '] = ' + name + ';';
   const compiled = esbuild.transformSync(isolated, {
     loader: 'ts',
     format: 'cjs',
@@ -101,6 +102,7 @@ function extractFunction(source, name, file) {
     }
   };
   sandbox.exports = sandbox.module.exports;
+  Object.assign(sandbox, globals);
 
   vm.runInNewContext(compiled, sandbox, { timeout: 3000 });
   return sandbox.module.exports[name];
@@ -208,7 +210,20 @@ async function expectProviderUnavailable(fn, label) {
       ? 'server/services/acceptanceFee.ts'
       : 'server/services/studentFinance.ts';
 
-    const fn = extractFunction(source, name, file);
+    const globals = name === 'settleStudentAcceptanceFeeMock'
+      ? {}
+      : {
+          paymentProviderUnavailableError: () => {
+            const error = new Error(
+              'Online payment settlement is disabled until verified payment-provider integration is configured.'
+            );
+            error.statusCode = 503;
+            error.code = 'PAYMENT_PROVIDER_NOT_CONFIGURED';
+            return error;
+          }
+        };
+
+    const fn = extractFunction(source, name, file, globals);
     await expectProviderUnavailable(fn, name);
   }
 

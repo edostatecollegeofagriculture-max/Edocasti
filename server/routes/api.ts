@@ -3022,7 +3022,7 @@ function countOLevelCreditsFromSitting(academicDetails: Record<string, any>) {
   return { creditCount, hasEnglishCredit, hasMathCredit };
 }
 
-apiRouter.post('/admissions/apply', (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post('/admissions/apply', async (req: AuthenticatedRequest, res: Response) => {
   const state = db.getState();
   const body = req.body || {};
   let user = resolveOptionalUserFromReq(req);
@@ -3283,11 +3283,22 @@ apiRouter.post('/admissions/apply', (req: AuthenticatedRequest, res: Response) =
       if (!attempt.credentialHash || storedHash.length !== suppliedHash.length || !crypto.timingSafeEqual(storedHash, suppliedHash)) {
         return res.status(403).json({ success: false, message: 'The application-fee verification credential is invalid.' });
       }
+      const alreadyUsedByThisApplication = Boolean(
+        attempt.usedAt &&
+        existing &&
+        attempt.applicationId === existing.id &&
+        attempt.userId === user.id
+      );
+      if (attempt.usedAt && !alreadyUsedByThisApplication) {
+        return res.status(409).json({ success: false, message: 'This application-fee payment credential has already been used.' });
+      }
       const credentialExpiry = Date.parse(String(attempt.credentialExpiresAt || ''));
-      if (!Number.isFinite(credentialExpiry) || credentialExpiry <= Date.now()) {
+      if (
+        !alreadyUsedByThisApplication &&
+        (!Number.isFinite(credentialExpiry) || credentialExpiry <= Date.now())
+      ) {
         return res.status(410).json({ success: false, message: 'The application-fee verification credential has expired. Please restart checkout.' });
       }
-      if (attempt.usedAt) return res.status(409).json({ success: false, message: 'This application-fee payment credential has already been used.' });
       if (
         String(attempt.status || '').toUpperCase() !== 'PAID' ||
         attempt.verificationSource !== 'PAYSTACK_SERVER_API' ||
@@ -3302,12 +3313,13 @@ apiRouter.post('/admissions/apply', (req: AuthenticatedRequest, res: Response) =
     } else if (existing) {
       verifiedApplicationFeePayment = (state.payments || []).find((p: any) =>
         p.applicationId === existing.id &&
+        p.userId === user.id &&
+        String(p.email || '').trim().toLowerCase() === String(user.email || '').trim().toLowerCase() &&
         String(p.feeType || '').toUpperCase() === 'APPLICATION_FEE' &&
         String(p.status || '').toUpperCase() === 'PAID' &&
-        (
-          (String(p.provider || '').toLowerCase() === 'paystack' && p.verificationSource === 'PAYSTACK_SERVER_API' && p.verifiedAt) ||
-          (String(p.provider || '').toUpperCase() === 'MANUAL' && p.confirmationSource === 'ADMIN_MANUAL_CONFIRMATION' && p.confirmedBy && p.confirmedAt)
-        ) &&
+        String(p.provider || '').toLowerCase() === 'paystack' &&
+        p.verificationSource === 'PAYSTACK_SERVER_API' &&
+        p.verifiedAt &&
         Number(p.amount) === cmsFeeAmount &&
         String(p.level || '').toUpperCase() === String(certLevel).toUpperCase()
       ) || null;
@@ -3394,7 +3406,7 @@ apiRouter.post('/admissions/apply', (req: AuthenticatedRequest, res: Response) =
           paymentMethod: 'Paystack',
           transactionReference: verifiedApplicationFeePayment.reference,
           paymentDate: verifiedApplicationFeePayment.verifiedAt || now,
-          provider: verifiedApplicationFeePayment.provider || 'MANUAL',
+          provider: verifiedApplicationFeePayment.provider || 'PAYSTACK',
         }
       : existing?.paymentDetails,
     applicationFeePaid: isV2 ? true : Boolean(existing?.applicationFeePaid),
@@ -3429,6 +3441,7 @@ apiRouter.post('/admissions/apply', (req: AuthenticatedRequest, res: Response) =
     apps.push(appData);
   }
 
+  try {
   db.saveState();
   db.logAudit({
     userId: user.id,
@@ -3444,6 +3457,15 @@ apiRouter.post('/admissions/apply', (req: AuthenticatedRequest, res: Response) =
     },
     ipAddress: clientIp(req),
   });
+    await db.flushPendingWrites();
+  } catch (error) {
+    console.error('[EDOCASTI] Application submission persistence failed:', error);
+    return res.status(503).json({
+      success: false,
+      message: 'Application submission could not be confirmed as saved. Please contact the institution before retrying.'
+    });
+  }
+
   return res.json({
     success: true,
     application: appData,
@@ -4668,7 +4690,7 @@ apiRouter.get('/registrations/my-registration', authenticateToken, (req: Authent
   });
 });
 
-apiRouter.post('/registrations/register', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post('/registrations/register', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   const state = db.getState();
   const student = (state.students || []).find((s: any) => s.userId === req.user!.id);
   if (!student) {
@@ -4677,6 +4699,49 @@ apiRouter.post('/registrations/register', authenticateToken, (req: Authenticated
       message: 'Only active students can register courses.',
     });
   }
+  // Acceptance-fee eligibility is enforced server-side; frontend checks are not trusted.
+  try {
+    let acceptanceFeePaid = false;
+
+    if (db.getDatabaseAdapter() === 'mysql') {
+      const obligations = await getStudentFeesPg(String(student.id)) as any[];
+
+      if (!Array.isArray(obligations) ||
+          obligations.some((row: any) => !Number.isFinite(Number(row.balance)))) {
+        throw new Error('Relational acceptance-fee status is unavailable.');
+      }
+
+      const acceptance = obligations.find(
+        (row: any) => String(row.fee_code || '') === 'ACCEPTANCE_FEE'
+      );
+
+      acceptanceFeePaid = Boolean(
+        acceptance && Number(acceptance.balance) <= 0
+      );
+    } else {
+      acceptanceFeePaid = hasStudentPaidAcceptanceFee(state, student);
+    }
+
+    if (!acceptanceFeePaid) {
+      return res.status(403).json({
+        success: false,
+        code: 'ACCEPTANCE_FEE_REQUIRED',
+        message: 'Pay your admission acceptance fee before registering courses.',
+      });
+    }
+  } catch (error) {
+    console.error(
+      '[EDOCASTI] Course-registration acceptance-fee verification failed:',
+      error instanceof Error ? error.message : 'Unknown error'
+    );
+
+    return res.status(503).json({
+      success: false,
+      code: 'ACCEPTANCE_FEE_STATUS_UNAVAILABLE',
+      message: 'Acceptance-fee status cannot be verified right now. Please try again later.',
+    });
+  }
+
   if (student.progressionStatus === 'GRADUATED' || student.progressionStage === 'GRADUATED' || student.academicStatus === 'Graduated') {
     return res.status(403).json({
       success: false,
@@ -8271,12 +8336,15 @@ apiRouter.post(
       return res.status(400).json({ success: false, message: 'The selected application fee is not configured in CMS. No payment was initialized.' });
     }
 
+    let paymentAttemptAdded = false;
+    let paymentReference: string | null = null;
     try {
       const config = getPaystackConfig();
       if (!config.enabled) {
         return res.status(503).json({ success: false, message: 'Paystack is not enabled for this environment. No payment was initialized.' });
       }
       const reference = createPaystackReference();
+      paymentReference = reference;
       const amountKobo = toPaystackKobo(amount);
       const credential = crypto.randomBytes(32).toString('hex');
       const checkout = await initializePaystackTransaction({
@@ -8304,7 +8372,7 @@ apiRouter.post(
         createdAt: utcNowIso(),
       };
       state.payments = [...(state.payments || []), payment];
-      db.saveState();
+      paymentAttemptAdded = true;
       db.logAudit({
         userId: req.user?.id || null,
         userEmail: email,
@@ -8313,6 +8381,7 @@ apiRouter.post(
         details: { reference: payment.reference, level, amount, currency: 'NGN' },
         ipAddress: clientIp(req),
       });
+      await db.flushPendingWrites();
       return res.status(201).json({
         success: true,
         authorizationUrl: checkout.authorizationUrl,
@@ -8322,14 +8391,25 @@ apiRouter.post(
         currency: 'NGN',
       });
     } catch (error: any) {
+      if (paymentAttemptAdded) {
+        console.error('[EDOCASTI] Paystack checkout persistence could not be confirmed:', { reference: paymentReference, error });
+        return res.status(503).json({
+          success: false,
+          message: 'Paystack checkout was initialized, but the payment record could not be confirmed as saved. Do not retry payment. Please contact the institution before proceeding.',
+          paymentRecorded: null,
+          retryCheckout: false,
+        });
+      }
       return res.status(502).json({
         success: false,
-        message: error?.message || 'Unable to initialize Paystack checkout. No payment was recorded.',
+        message: error?.message || 'Unable to initialize Paystack checkout.',
         paymentRecorded: false,
       });
     }
   }
 );
+
+const applicationFeeVerificationLocks = new Set<string>();
 
 apiRouter.post(
   '/admissions/application-fee/paystack/verify',
@@ -8346,23 +8426,36 @@ apiRouter.post(
       String(p.feeType || '').toUpperCase() === 'APPLICATION_FEE'
     );
     if (!payment) return res.status(404).json({ success: false, message: 'Application-fee payment attempt not found.' });
+    const duplicateReference = (state.payments || []).some((p: any) =>
+      p !== payment &&
+      String(p.provider || '').toLowerCase() === 'paystack' &&
+      String(p.feeType || '').toUpperCase() === 'APPLICATION_FEE' &&
+      String(p.reference || '') === reference
+    );
+    if (duplicateReference) {
+      return res.status(409).json({ success: false, message: 'This payment reference is associated with another payment attempt.' });
+    }
 
     const suppliedHash = crypto.createHash('sha256').update(credential).digest();
     const storedHash = Buffer.from(String(payment.credentialHash || ''), 'hex');
     if (!payment.credentialHash || storedHash.length !== suppliedHash.length || !crypto.timingSafeEqual(storedHash, suppliedHash)) {
       return res.status(403).json({ success: false, message: 'Invalid application-fee verification credential.' });
     }
-    const paymentCredentialExpiry = Date.parse(String(payment.credentialExpiresAt || ''));
-    if (!Number.isFinite(paymentCredentialExpiry) || paymentCredentialExpiry <= Date.now()) {
-      return res.status(410).json({ success: false, message: 'The application-fee verification credential has expired. Please restart checkout.' });
+    if (String(payment.status || '').toUpperCase() === 'PAID' && payment.verificationSource === 'PAYSTACK_SERVER_API' && payment.verifiedAt) {
+      return res.json({ success: true, verified: true, reference, email: payment.email, level: payment.level, amount: payment.amount });
     }
     if (payment.usedAt) {
       return res.status(409).json({ success: false, message: 'This payment credential has already been used to submit an application.' });
     }
-    if (String(payment.status || '').toUpperCase() === 'PAID' && payment.verificationSource === 'PAYSTACK_SERVER_API' && payment.verifiedAt) {
-      return res.json({ success: true, verified: true, reference, email: payment.email, level: payment.level, amount: payment.amount });
+    const paymentCredentialExpiry = Date.parse(String(payment.credentialExpiresAt || ''));
+    if (!Number.isFinite(paymentCredentialExpiry) || paymentCredentialExpiry <= Date.now()) {
+      return res.status(410).json({ success: false, message: 'The application-fee verification credential has expired. Please restart checkout.' });
     }
 
+    if (applicationFeeVerificationLocks.has(reference)) {
+      return res.status(409).json({ success: false, verified: false, message: 'Verification for this payment reference is already in progress. Please retry shortly.' });
+    }
+    applicationFeeVerificationLocks.add(reference);
     try {
       const config = getPaystackConfig();
       if (!config.enabled) return res.status(503).json({ success: false, message: 'Paystack is not enabled for this environment.' });
@@ -8377,145 +8470,54 @@ apiRouter.post(
       if (!validation.ok) {
         return res.status(402).json({ success: false, verified: false, message: validation.reason });
       }
+      const transactionId = transaction.id === undefined ? '' : String(transaction.id);
+      const duplicateTransaction = Boolean(transactionId) && (state.payments || []).some((p: any) =>
+        p !== payment &&
+        String(p.provider || '').toLowerCase() === 'paystack' &&
+        String(p.feeType || '').toUpperCase() === 'APPLICATION_FEE' &&
+        String(p.providerTransactionId || '') === transactionId &&
+        String(p.status || '').toUpperCase() === 'PAID'
+      );
+
+      if (duplicateTransaction) {
+        return res.status(409).json({ success: false, verified: false, message: 'This Paystack transaction has already been credited to another application-fee payment.' });
+      }
       payment.status = 'PAID';
       payment.verifiedAt = utcNowIso();
       payment.verificationSource = 'PAYSTACK_SERVER_API';
       payment.providerTransactionId = transaction.id === undefined ? undefined : String(transaction.id);
       payment.channel = transaction.channel || undefined;
       payment.gatewayResponse = transaction.gateway_response || undefined;
-      db.saveState();
-      db.logAudit({
-        userId: payment.userId || null,
-        userEmail: payment.email,
-        action: 'APPLICATION_FEE_PAYSTACK_VERIFIED',
-        resource: 'APPLICATION_PAYMENT',
-        details: { reference, level: payment.level, amount: payment.amount, providerTransactionId: payment.providerTransactionId },
-        ipAddress: clientIp(req),
-      });
+      try {
+        db.saveState();
+        db.logAudit({
+          userId: payment.userId || null,
+          userEmail: payment.email,
+          action: 'APPLICATION_FEE_PAYSTACK_VERIFIED',
+          resource: 'APPLICATION_PAYMENT',
+          details: { reference, level: payment.level, amount: payment.amount, providerTransactionId: payment.providerTransactionId },
+          ipAddress: clientIp(req),
+        });
+        await db.flushPendingWrites();
+      } catch (persistenceError) {
+        console.error('[EDOCASTI] Paystack application-fee persistence failed:', persistenceError);
+        return res.status(503).json({
+          success: false,
+          verified: false,
+          message: 'Payment verification could not be confirmed as saved. Please contact the institution before retrying.'
+        });
+      }
+
       return res.json({ success: true, verified: true, reference, email: payment.email, level: payment.level, amount: payment.amount });
     } catch (error: any) {
       return res.status(502).json({ success: false, verified: false, message: error?.message || 'Paystack verification is temporarily unavailable.' });
+    }    finally {
+      applicationFeeVerificationLocks.delete(reference);
     }
   }
 );
 
-// Application Form Fee: applicant submits bank transfer reference
-apiRouter.post(
-  '/admissions/application-fee/request',
-  authenticateToken,
-  (req: AuthenticatedRequest, res: Response) => {
-    const state = db.getState();
-    const user = req.user!;
-    const body = req.body || {};
-    const level = String(body.level || 'ND');
-    const amount = level === 'Basic'
-      ? Number(requireSetting(state, 'basicApplicationFee', 'Basic Application Fee'))
-      : level === 'HND'
-      ? Number(requireSetting(state, 'hndApplicationFee', 'HND Application Fee'))
-      : level === 'ND'
-      ? Number(requireSetting(state, 'ndApplicationFee', 'ND Application Fee'))
-      : NaN;
-    const reference = String(body.reference || '').trim();
-    if (!['Basic', 'ND', 'HND'].includes(level) || !Number.isFinite(amount) || amount <= 0) {
-      return res.status(400).json({ success: false, message: 'The selected application fee is not configured in CMS.' });
-    }
-    if (!reference) {
-      return res.status(400).json({ success: false, message: 'Payment reference is required.' });
-    }
-    let app = (state.applications || []).find((a: any) => a.userId === user.id);
-    if (!app) {
-      app = {
-        id: 'app-' + Date.now(),
-        userId: user.id,
-        applicationNumber: '',
-        status: 'Draft',
-        admissionStatus: 'Pending',
-        createdAt: new Date().toISOString(),
-        applicationFeePaid: false,
-      };
-      state.applications = [...(state.applications || []), app];
-    }
-    const payment = {
-      id: 'pay-' + Date.now(),
-      applicationId: app.id,
-      userId: user.id,
-      feeType: 'APPLICATION_FEE',
-      provider: 'MANUAL',
-      level,
-      amount,
-      status: 'PENDING',
-      reference,
-      submittedAt: new Date().toISOString(),
-    };
-    state.payments = [...(state.payments || []), payment];
-    db.saveState();
-    db.logAudit({
-      userId: user.id,
-      userEmail: user.email,
-      action: 'APPLICATION_FEE_REFERENCE_SUBMITTED',
-      resource: 'APPLICATION',
-      details: { applicationId: app.id, level, amount, reference },
-      ipAddress: clientIp(req),
-    });
-    return res.json({ success: true, payment, application: app });
-  }
-);
 
-// Application Form Fee: admin confirms payment
-apiRouter.patch(
-  '/admissions/:appId/application-fee/confirm',
-  authenticateToken,
-  requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'ADMISSIONS_OFFICER', 'REGISTRAR'),
-  (req: AuthenticatedRequest, res: Response) => {
-    const appId = String(req.params.appId || '');
-    const state = db.getState();
-    const app = (state.applications || []).find((a: any) => a.id === appId);
-    if (!app) return res.status(404).json({ success: false, message: 'Application not found.' });
-    const payments = state.payments || [];
-    let confirmed: any = null;
-    for (let i = payments.length - 1; i >= 0; i--) {
-      const p = payments[i];
-      if (
-        p.applicationId === app.id &&
-        String(p.provider || '').toUpperCase() === 'MANUAL' &&
-        String(p.feeType || '').toUpperCase() === 'APPLICATION_FEE' &&
-        String(p.status || '').toUpperCase() === 'PENDING'
-      ) {
-        const expectedLevel = String(app.certificationLevel || p.level || 'ND');
-        const expectedAmount = expectedLevel === 'Basic'
-          ? Number(requireSetting(state, 'basicApplicationFee', 'Basic Application Fee'))
-          : expectedLevel === 'HND'
-          ? Number(requireSetting(state, 'hndApplicationFee', 'HND Application Fee'))
-          : Number(requireSetting(state, 'ndApplicationFee', 'ND Application Fee'));
-        if (!Number.isFinite(expectedAmount) || expectedAmount <= 0 || Number(p.amount) !== expectedAmount) {
-          continue;
-        }
-        p.status = 'PAID';
-        p.confirmedAt = new Date().toISOString();
-        p.confirmedBy = req.user!.id;
-        p.confirmationSource = 'ADMIN_MANUAL_CONFIRMATION';
-        confirmed = p;
-        break;
-      }
-    }
-    if (!confirmed) {
-      return res.status(409).json({ success: false, message: 'No pending manual application-fee payment matching the current CMS fee exists for this application. No payment status was changed.' });
-    }
-    app.applicationFeePaid = true;
-    app.feePaid = true;
-    app.paymentStatus = 'PAID';
-    db.saveState();
-    db.logAudit({
-      userId: req.user!.id,
-      userEmail: req.user!.email,
-      action: 'APPLICATION_FEE_CONFIRMED',
-      resource: 'APPLICATION',
-      details: { applicationId: app.id, paymentId: confirmed?.id || null },
-      ipAddress: clientIp(req),
-    });
-    return res.json({ success: true, application: app, payment: confirmed });
-  }
-);
 
 // ============================================================================
 // SIMULATED PAYMENTS (backend-verified; for local testing)
@@ -8537,10 +8539,9 @@ apiRouter.get(
     const appFeePaid = payments.some((p: any) =>
       String(p.feeType || '').toUpperCase() === 'APPLICATION_FEE' &&
       String(p.status || '').toUpperCase() === 'PAID' &&
-      (
-        (String(p.provider || '').toLowerCase() === 'paystack' && p.verificationSource === 'PAYSTACK_SERVER_API' && Boolean(p.verifiedAt)) ||
-        (String(p.provider || '').toUpperCase() === 'MANUAL' && p.confirmationSource === 'ADMIN_MANUAL_CONFIRMATION' && Boolean(p.confirmedBy) && Boolean(p.confirmedAt))
-      )
+      String(p.provider || '').toLowerCase() === 'paystack' &&
+      p.verificationSource === 'PAYSTACK_SERVER_API' &&
+      Boolean(p.verifiedAt)
     );
     const acceptanceFeePaid = Boolean(student && student.acceptanceFeePaid === true);
     const safePayments = payments.map((payment: any) => {
@@ -8573,46 +8574,14 @@ apiRouter.post(
   }
 );
 
-// POST simulate acceptance fee payment (server-side verified & persisted)
+// Retired acceptance-fee simulation endpoint; no payment can be recorded here.
 apiRouter.post(
   '/admissions/acceptance-fee/simulate',
-  authenticateToken,
-  (req: AuthenticatedRequest, res: Response) => {
-    const state = db.getState();
-    const user = req.user!;
-    const student = (state.students || []).find((s: any) => s.userId === user.id || s.id === (req.body?.studentId || ''));
-    if (!student) {
-      return res.status(404).json({ success: false, message: 'Student record not found for current user.' });
-    }
-    const settings: any = state.settings || {};
-    const amount = Number(settings.acceptanceFee ?? student.acceptanceFeeAmount ?? 50000);
-    student.acceptanceFeePaid = true;
-    student.acceptanceFeeAmount = amount;
-    student.acceptanceFeePaidAt = new Date().toISOString();
-
-    const payment = {
-      id: 'sim-acc-' + Date.now(),
-      studentId: student.id,
-      userId: user.id,
-      feeType: 'ACCEPTANCE_FEE',
-      amount,
-      status: 'PAID',
-      reference: 'SIM-ACC-' + Math.random().toString(36).slice(2, 8).toUpperCase(),
-      simulated: true,
-      confirmedAt: new Date().toISOString(),
-      confirmedBy: user.id,
-    };
-    state.payments = [...(state.payments || []), payment];
-
-    db.saveState();
-    db.logAudit({
-      userId: user.id,
-      userEmail: user.email,
-      action: 'ACCEPTANCE_FEE_SIMULATED_PAID',
-      resource: 'STUDENT',
-      details: { studentId: student.id, amount, paymentId: payment.id },
-      ipAddress: clientIp(req),
+  (_req: AuthenticatedRequest, res: Response) => {
+    return res.status(410).json({
+      success: false,
+      message: 'Acceptance-fee simulation has been retired. Use verified Paystack checkout.',
+      paymentRecorded: false,
     });
-    return res.json({ success: true, payment, student, acceptanceFeePaid: true });
   }
 );

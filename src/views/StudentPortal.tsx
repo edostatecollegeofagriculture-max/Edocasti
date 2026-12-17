@@ -366,7 +366,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
 
   // A submitted registration is locked until the HOD rejects it, or if graduated / deadline passed.
   const isRegistrationLocked = Boolean(
-    isGraduatedStudent || isRegistrationClosed || (currentReg && currentReg.status !== 'REJECTED')
+    isGraduatedStudent || isRegistrationClosed || !acceptanceFeePaid || (currentReg && currentReg.status !== 'REJECTED')
   );
   const isPhotoLocked = Boolean(user?.photoLocked || user?.role === 'STUDENT' || student?.id);
 
@@ -436,7 +436,6 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
       setLoading(false);
     }
   };
-
   const handleOpenComplaintModal = (r: AssessmentResult, crs?: Course) => {
     setComplaintModalResult({
       courseId: r.courseId,
@@ -567,13 +566,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
       const res = await api.initializePaystackPayment(relationalAcceptance ? { obligationId: relationalAcceptance.id } : { feeItemId: `acceptance-${student.id}` });
       if (!res.success) throw new Error('Acceptance-fee checkout could not be initialized.');
       if (res.simulation) {
-        setStatusMessage('Completing local simulated acceptance-fee payment...');
-        const completed = await api.completeSimulatedPayment(res.reference);
-        if (!completed.success || !completed.paymentRecorded) throw new Error(completed.message || 'Simulated payment was not confirmed.');
-        await loadStudentData();
-        setStatusMessage('SIMULATED PAYMENT ONLY: acceptance-fee ledger updated. No external funds were received.');
-        setLoading(false);
-        return;
+        throw new Error('Acceptance-fee simulation is disabled. Configure Paystack test mode and retry checkout.');
       }
       if (!res.authorizationUrl) throw new Error('Paystack checkout URL was not returned.');
       setStatusMessage(`Opening Paystack ${res.mode === 'live' ? 'payment' : 'test checkout'} for the acceptance fee...`);

@@ -156,6 +156,11 @@ export const AdmissionsPortal: React.FC<Props> = ({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [docDownloadBusyId, setDocDownloadBusyId] = useState<string | null>(null);
+const [documentViewerOpen, setDocumentViewerOpen] = useState(false);
+const [documentViewerIndex, setDocumentViewerIndex] = useState(0);
+const [documentViewerUrl, setDocumentViewerUrl] = useState<string | null>(null);
+const [documentViewerMimeType, setDocumentViewerMimeType] = useState('');
+const [documentViewerLoading, setDocumentViewerLoading] = useState(false);
 
   // Wildcard Filter state for Staff Applicant Register
   const [appWildcard, setAppWildcard] = useState('');
@@ -258,6 +263,12 @@ export const AdmissionsPortal: React.FC<Props> = ({
   const [uploadedDocsByKey, setUploadedDocsByKey] = useState<Record<string, ApplicantDocument>>({});
   const [uploadingDocKey, setUploadingDocKey] = useState<string | null>(null);
   const [docErrorsByKey, setDocErrorsByKey] = useState<Record<string, string>>({});
+
+  // Applicant-defined additional supporting documents
+  const [customDocumentLabel, setCustomDocumentLabel] = useState('');
+  const [customUploadedDocs, setCustomUploadedDocs] = useState<ApplicantDocument[]>([]);
+  const [customDocumentUploading, setCustomDocumentUploading] = useState(false);
+  const [customDocumentError, setCustomDocumentError] = useState('');
 
   // Payment & declaration
   const [declarationAccepted, setDeclarationAccepted] = useState(false);
@@ -379,6 +390,43 @@ export const AdmissionsPortal: React.FC<Props> = ({
 
             if (myRes.success && myRes.application) {
               setMyApp(myRes.application);
+
+              // Restore configured and applicant-defined uploaded documents.
+              const savedDocuments: ApplicantDocument[] = Array.isArray(
+                myRes.application.uploadedDocuments
+              )
+                ? myRes.application.uploadedDocuments
+                : [];
+
+              const availableConfigs: SupportingDocumentConfig[] =
+                cfgRes.success ? (cfgRes.configs || []) : [];
+
+              const restoredConfiguredDocs: Record<string, ApplicantDocument> = {};
+              const restoredCustomDocs: ApplicantDocument[] = [];
+
+              savedDocuments.forEach((doc) => {
+                const matchingConfig = availableConfigs.find((cfg) => {
+                  const configKey = getCfgKey(cfg);
+
+                  return (
+                    (Boolean(doc.configId) && doc.configId === cfg.id) ||
+                    (Boolean(doc.configKey) && doc.configKey === configKey)
+                  );
+                });
+
+                if (matchingConfig) {
+                  restoredConfiguredDocs[getCfgKey(matchingConfig)] = doc;
+                } else if (doc.configKey || doc.configId) {
+                  // Preserve configured documents even if their CMS config is inactive.
+                  restoredConfiguredDocs[doc.configKey || doc.configId || doc.id] = doc;
+                } else {
+                  // No config metadata means this is an applicant-defined document.
+                  restoredCustomDocs.push(doc);
+                }
+              });
+
+              setUploadedDocsByKey(restoredConfiguredDocs);
+              setCustomUploadedDocs(restoredCustomDocs);
               setApplicationLoadError(null);
             } else if ((myRes as any).message === 'No application record found for this user.') {
               setMyApp(null);
@@ -549,7 +597,157 @@ export const AdmissionsPortal: React.FC<Props> = ({
     });
   };
 
-  const handleProtectedDocAction = async (doc: ApplicantDocument, mode: 'view' | 'download') => {
+  const handleCustomDocumentUpload = async (file: File | undefined) => {
+    if (!file) return;
+
+    const label = customDocumentLabel.trim();
+
+    if (!label) {
+      setCustomDocumentError('Enter a name for this supporting document.');
+      return;
+    }
+
+    if (label.length > 120) {
+      setCustomDocumentError('Document name cannot exceed 120 characters.');
+      return;
+    }
+
+    const normalizedLabel = label.toLowerCase();
+
+    if (
+      applicableDocConfigs.some(
+        (cfg) => cfg.name.trim().toLowerCase() === normalizedLabel
+      )
+    ) {
+      setCustomDocumentError(
+        'This name is already used by an institution-required document. Choose another name.'
+      );
+      return;
+    }
+
+    if (
+      customUploadedDocs.some(
+        (doc) => doc.label.trim().toLowerCase() === normalizedLabel
+      )
+    ) {
+      setCustomDocumentError('A document with this name has already been uploaded.');
+      return;
+    }
+
+    const ext = file.name.includes('.')
+      ? file.name.split('.').pop()!.toLowerCase().replace('jpeg', 'jpg')
+      : '';
+
+    if (!['pdf', 'jpg', 'png'].includes(ext)) {
+      setCustomDocumentError('Only PDF, JPG and PNG files are allowed.');
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setCustomDocumentError('File exceeds the maximum permitted size of 5 MB.');
+      return;
+    }
+
+    setCustomDocumentUploading(true);
+    setCustomDocumentError('');
+
+    try {
+      const base64Data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Could not read the selected file.'));
+        reader.readAsDataURL(file);
+      });
+
+      // Deliberately omit configId/configKey: this is not a CMS-required document.
+      const uploadPayload = {
+        fileName: file.name,
+        label,
+        mimeType: file.type || 'application/octet-stream',
+        base64Data,
+      };
+
+      const res = user
+        ? await api.uploadAdmissionDocument(uploadPayload)
+        : await api.uploadGuestAdmissionDocument(uploadPayload);
+
+      if (!res.success || !res.document) {
+        throw new Error((res as any).message || 'Custom document upload failed.');
+      }
+
+      const uploadedDocument: ApplicantDocument = {
+        id: res.document.id,
+        label: res.document.label || label,
+        fileName: res.document.fileName,
+        mimeType: res.document.mimeType,
+        type: res.document.mimeType,
+        fileSize: res.document.fileSize,
+        url: res.document.url,
+        uploadedAt: res.document.uploadedAt,
+        verificationStatus: res.document.verificationStatus || 'PENDING',
+      };
+
+      setCustomUploadedDocs((prev) => [...prev, uploadedDocument]);
+      setCustomDocumentLabel('');
+      setCustomDocumentError('');
+    } catch (err: any) {
+      setCustomDocumentError(err?.message || 'Custom document upload failed.');
+    } finally {
+      setCustomDocumentUploading(false);
+    }
+  };
+
+  const handleRemoveCustomDocument = (documentId: string) => {
+    setCustomUploadedDocs((prev) =>
+      prev.filter((doc) => doc.id !== documentId)
+    );
+  };
+
+  useEffect(() => {
+if (!documentViewerOpen || !profileModalApp) return;
+
+const documents = profileModalApp.uploadedDocuments || [];
+const currentDocument = documents[documentViewerIndex];
+
+if (!currentDocument) {
+setDocumentViewerUrl(null);
+setDocumentViewerMimeType('');
+return;
+}
+
+let active = true;
+let loadedUrl: string | null = null;
+
+setDocumentViewerLoading(true);
+setDocumentViewerUrl(null);
+setDocumentViewerMimeType('');
+
+api.fetchProtectedDocumentBlobUrl(currentDocument.url)
+.then(({ blobUrl, mimeType }) => {
+if (!active) {
+URL.revokeObjectURL(blobUrl);
+return;
+}
+
+loadedUrl = blobUrl;
+setDocumentViewerUrl(blobUrl);
+setDocumentViewerMimeType(mimeType || currentDocument.mimeType || '');
+})
+.catch((err: any) => {
+if (active) {
+setErrorMsg(err?.message || 'Unable to load this document.');
+}
+})
+.finally(() => {
+if (active) setDocumentViewerLoading(false);
+});
+
+return () => {
+active = false;
+if (loadedUrl) URL.revokeObjectURL(loadedUrl);
+};
+}, [documentViewerOpen, documentViewerIndex, profileModalApp]);
+const handleProtectedDocAction = async (doc: ApplicantDocument, mode: 'view' | 'download') => {
     setDocDownloadBusyId(doc.id);
     setErrorMsg(null);
     try {
@@ -573,7 +771,70 @@ export const AdmissionsPortal: React.FC<Props> = ({
     }
   };
 
-  const countCredits = (s1: OLevelSitting, s2?: OLevelSitting | null) => {
+  const handleVerifyAllPendingDocuments = async (app: AdmissionApplication) => {
+const pendingDocuments = (app.uploadedDocuments || []).filter(
+(doc) => !doc.verificationStatus || doc.verificationStatus === 'PENDING'
+);
+
+if (pendingDocuments.length === 0) {
+setSuccessMsg('There are no pending documents to verify.');
+return;
+}
+
+const confirmed = window.confirm(
+`Verify all ${pendingDocuments.length} pending documents for this applicant?`
+);
+
+if (!confirmed) return;
+
+setDecisionSaving(true);
+setErrorMsg(null);
+
+let latestApplication = app;
+let verifiedCount = 0;
+const failedDocuments: string[] = [];
+
+try {
+for (const doc of pendingDocuments) {
+try {
+const result = await api.verifyAdmissionDocument(
+app.id,
+doc.id,
+{ verificationStatus: 'VERIFIED' }
+);
+
+if (result.success && result.application) {
+latestApplication = result.application;
+verifiedCount += 1;
+} else {
+failedDocuments.push(doc.fileName || doc.label || doc.id);
+}
+} catch {
+failedDocuments.push(doc.fileName || doc.label || doc.id);
+}
+}
+
+if (verifiedCount > 0) {
+setProfileModalApp(latestApplication);
+setAllApps((previous) =>
+previous.map((item) =>
+item.id === app.id ? latestApplication : item
+)
+);
+}
+
+if (failedDocuments.length > 0) {
+setErrorMsg(
+`${verifiedCount} document(s) verified. ${failedDocuments.length} document(s) could not be verified.`
+);
+} else {
+setSuccessMsg(`${verifiedCount} document(s) successfully verified.`);
+}
+} finally {
+setDecisionSaving(false);
+}
+};
+const countCredits = (s1: OLevelSitting, s2?: OLevelSitting | null) => {
     const rows = [...(s1.subjects || []), ...(s2?.subjects || [])];
     let credits = 0;
     let hasEng = false;
@@ -653,14 +914,14 @@ export const AdmissionsPortal: React.FC<Props> = ({
         return `Missing Compulsory Document: ${missingCompulsoryDoc.name}`;
       }
     }
-    if (step === 6) {
+    if (step === 6 && !myApp) {
       if (!Number.isFinite(applicationFeeAmount) || applicationFeeAmount <= 0) {
         return 'The application fee for this programme is not configured. Please contact the institution.';
       }
-      if (!applicationFeePaymentVerified && !myApp) {
+      if (!applicationFeePaymentVerified) {
         return 'Complete and verify the application fee through Paystack before submitting.';
       }
-      if (applicationFeePaymentVerified && (!appFeeRef.trim() || !applicationFeePaymentCredential)) {
+      if (!appFeeRef.trim() || !applicationFeePaymentCredential) {
         return 'The verified application-fee payment credential is missing. Please verify payment again.';
       }
     }
@@ -704,9 +965,19 @@ export const AdmissionsPortal: React.FC<Props> = ({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const uploadedDocsArray = applicableDocConfigs
+      const configuredUploadedDocs = applicableDocConfigs
         .map((cfg) => uploadedDocsByKey[getCfgKey(cfg)])
         .filter((d): d is ApplicantDocument => Boolean(d && d.url));
+
+      // Include custom documents without allowing duplicates.
+      const uploadedDocsArray = [
+        ...configuredUploadedDocs,
+        ...customUploadedDocs,
+      ].filter(
+        (doc, index, docs) =>
+          Boolean(doc && doc.url) &&
+          docs.findIndex((candidate) => candidate.id === doc.id) === index
+      );
 
       const firstFilled = {
         ...firstSitting,
@@ -889,26 +1160,38 @@ export const AdmissionsPortal: React.FC<Props> = ({
   const handleStaffVerifyDoc = async (
     appId: string,
     docId: string,
-    verificationStatus: 'VERIFIED' | 'REJECTED'
+    verificationStatus: 'VERIFIED' | 'REJECTED' | 'PENDING'
   ) => {
     const reason = (docVerifyReason[docId] || '').trim();
+
     if (verificationStatus === 'REJECTED' && reason.length < 3) {
-      setErrorMsg('Enter a short rejection reason next to the document before rejecting it.');
+      setErrorMsg('Enter a rejection reason of at least 3 characters.');
+      setSuccessMsg(null);
       return;
     }
+
     setDecisionSaving(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
     try {
       const res = await api.verifyAdmissionDocument(appId, docId, {
         verificationStatus,
         rejectionReason: verificationStatus === 'REJECTED' ? reason : undefined,
       });
-      if (res.success && res.application) {
-        setProfileModalApp(res.application);
-        setAllApps((prev) => prev.map((a) => (a.id === appId ? res.application : a)));
-        setSuccessMsg(`Document marked ${verificationStatus}.`);
+
+      if (!res.success || !res.application) {
+        throw new Error('The document status could not be updated. Please try again.');
       }
+
+      setProfileModalApp(res.application);
+      setAllApps((prev) =>
+        prev.map((a) => (a.id === appId ? res.application : a))
+      );
+      setDocVerifyReason((prev) => ({ ...prev, [docId]: '' }));
+      setSuccessMsg(`Document marked ${verificationStatus}.`);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Unable to verify document.');
+      setErrorMsg(err?.message || 'Unable to update document status.');
     } finally {
       setDecisionSaving(false);
     }
@@ -939,6 +1222,7 @@ export const AdmissionsPortal: React.FC<Props> = ({
   const [appFeeRef, setAppFeeRef] = useState('');
   const [appFeeError, setAppFeeError] = useState<string | null>(null);
   const [appFeeSubmitting, setAppFeeSubmitting] = useState(false);
+  const [appFeeRecoveryRequired, setAppFeeRecoveryRequired] = useState(false);
 
   const appFeeAmountFor = (lvl: 'Basic' | 'ND' | 'HND') => {
     const s: any = (settings as any) || {};
@@ -951,6 +1235,10 @@ export const AdmissionsPortal: React.FC<Props> = ({
 
   const handleSubmitApplicationFee = async () => {
     setAppFeeError(null);
+    if (appFeeRecoveryRequired) {
+      setAppFeeError('A previous payment return needs to be reviewed. Do not start another checkout. Contact the institution with the Paystack reference shown in the page message.');
+      return;
+    }
     const email = String(personal.email || user?.email || '').trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       setAppFeeError('Enter a valid email address for the Paystack receipt.');
@@ -979,6 +1267,15 @@ export const AdmissionsPortal: React.FC<Props> = ({
 
   const handleOpenApplicationForm = async () => {
     setErrorMsg(null);
+
+    // Existing submitted applications explicitly unlocked for editing
+    // must bypass the new-applicant payment modal.
+    if (myApp && myApp.isUnlockedForEdit === true) {
+      setShowAppFeeModal(false);
+      setShowApplicationForm(true);
+      return;
+    }
+
     if (applicationFeePaymentVerified && applicationFeePaymentCredential) {
       setShowApplicationForm(true);
       return;
@@ -1003,7 +1300,16 @@ export const AdmissionsPortal: React.FC<Props> = ({
     const reference = String(params.get('reference') || params.get('trxref') || '').trim();
     if (!reference) return;
     const credential = sessionStorage.getItem(`edocasti-appfee:${reference}`) || '';
-    if (!credential) return;
+    if (!credential) {
+      const message = `Paystack returned reference ${reference}, but this browser session does not contain its verification credential. Do not pay again. Contact the institution and provide this reference for payment review.`;
+      setAppFeeRef(reference);
+      setAppFeeRecoveryRequired(true);
+      setAppFeeLevel(certLevel);
+      setAppFeeError(message);
+      setErrorMsg(message);
+      setShowAppFeeModal(true);
+      return;
+    }
     let active = true;
     setAppFeeSubmitting(true);
     api.verifyApplicationFeePayment({ reference, credential })
@@ -1025,7 +1331,13 @@ export const AdmissionsPortal: React.FC<Props> = ({
         window.history.replaceState({}, document.title, cleanUrl.toString());
       })
       .catch((e: any) => {
-        if (active) setAppFeeError(e?.message || 'Application-fee verification failed.');
+        if (active) {
+          const message = `Payment return verification could not be completed for reference ${reference}. Do not start another checkout. Refresh this page to retry verification, or contact the institution with this reference. ${e?.message || ''}`.trim();
+          setAppFeeRecoveryRequired(true);
+          setAppFeeError(message);
+          setErrorMsg(message);
+          setShowAppFeeModal(true);
+        }
       })
       .finally(() => { if (active) setAppFeeSubmitting(false); });
     return () => { active = false; };
@@ -1044,18 +1356,6 @@ export const AdmissionsPortal: React.FC<Props> = ({
     }
   };
 
-  const handleConfirmApplicationFee = async (app: AdmissionApplication) => {
-    if (!window.confirm(`Confirm application fee payment for ${app.applicationNumber}?`)) return;
-    try {
-      const res = await api.confirmApplicationFeePayment(app.id);
-      if (res.success) {
-        setSuccessMsg(`Application fee confirmed for ${app.applicationNumber}.`);
-        await loadData();
-      }
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to confirm application fee.');
-    }
-  };
 
   const handleOpenRejectModal = (app: AdmissionApplication) => {
     setRejectModalApp(app);
@@ -1528,16 +1828,7 @@ export const AdmissionsPortal: React.FC<Props> = ({
                           <UserCheck className="w-3 h-3" /> Migrate
                         </button>
                       )}
-                      {!(app as typeof app & { applicationFeePaid?: boolean }).applicationFeePaid && user?.role && ['SUPER_ADMIN','INSTITUTION_ADMIN','ADMISSIONS_OFFICER','REGISTRAR'].includes(user.role) && (
-                        <button
-                          type="button"
-                          onClick={() => void handleConfirmApplicationFee(app)}
-                          className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded cursor-pointer text-xs inline-flex items-center gap-1"
-                          title="Confirm Application Form Fee Payment"
-                        >
-                          Confirm App Fee
-                        </button>
-                      )}
+
                       {app.admissionDecisionStatus === 'ADMITTED' && (
                         <button
                           type="button"
@@ -1737,6 +2028,35 @@ export const AdmissionsPortal: React.FC<Props> = ({
                   {/* Supporting Documents with Verify / Reject */}
                   <div className="rounded-xl border border-slate-200 p-4 space-y-2.5">
                     <h4 className="font-black uppercase text-[11px] text-emerald-800">Supporting Documents Verification</h4>
+<div className="flex flex-wrap gap-2">
+<button
+type="button"
+onClick={() => {
+setDocumentViewerIndex(0);
+setDocumentViewerOpen(true);
+}}
+disabled={(profileModalApp.uploadedDocuments || []).length === 0}
+className="rounded-lg bg-slate-800 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+>
+<Eye className="mr-1 inline h-4 w-4" />
+View All Documents ({(profileModalApp.uploadedDocuments || []).length})
+</button>
+
+<button
+type="button"
+onClick={() => handleVerifyAllPendingDocuments(profileModalApp)}
+disabled={
+decisionSaving ||
+!(profileModalApp.uploadedDocuments || []).some(
+(doc) => !doc.verificationStatus || doc.verificationStatus === 'PENDING'
+)
+}
+className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+>
+<CheckCircle className="mr-1 inline h-4 w-4" />
+{decisionSaving ? 'Processing...' : 'Verify All Pending'}
+</button>
+</div>
                     {(profileModalApp.uploadedDocuments || []).length === 0 ? (
                       <p className="text-slate-500">No documents uploaded.</p>
                     ) : (
@@ -1788,22 +2108,33 @@ export const AdmissionsPortal: React.FC<Props> = ({
                                   className="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-semibold cursor-pointer"
                                 >
                                   Verify
+                                </button>                                <button
+                                  type="button"
+                                  disabled={decisionSaving || (doc.verificationStatus || 'PENDING') === 'PENDING'}
+                                  onClick={() => void handleStaffVerifyDoc(profileModalApp.id, doc.id, 'PENDING')}
+                                  className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer"
+                                >
+                                  Set Pending
                                 </button>
                               </div>
                             </div>
                             <div className="flex items-center gap-2">
                               <input
                                 type="text"
+                                minLength={3}
                                 value={docVerifyReason[doc.id] || ''}
-                                onChange={(e) => setDocVerifyReason((prev) => ({ ...prev, [doc.id]: e.target.value }))}
-                                placeholder="Rejection reason (required only if rejecting this document)..."
+                                onChange={(e) => {
+                                  setDocVerifyReason((prev) => ({ ...prev, [doc.id]: e.target.value }));
+                                  setErrorMsg(null);
+                                }}
+                                placeholder="Enter rejection reason (minimum 3 characters)..."
                                 className="flex-1 p-1.5 rounded border border-slate-300 bg-white text-[11px]"
                               />
                               <button
                                 type="button"
-                                disabled={decisionSaving}
+                                disabled={decisionSaving || (docVerifyReason[doc.id] || '').trim().length < 3}
                                 onClick={() => void handleStaffVerifyDoc(profileModalApp.id, doc.id, 'REJECTED')}
-                                className="px-2.5 py-1 rounded bg-red-600 hover:bg-red-700 text-white font-semibold text-[11px] cursor-pointer"
+                                className="px-2.5 py-1 rounded bg-red-600 hover:bg-red-700 text-white font-semibold text-[11px] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                               >
                                 Reject Doc
                               </button>
@@ -1814,7 +2145,113 @@ export const AdmissionsPortal: React.FC<Props> = ({
                     )}
                   </div>
 
-                  {/* Screening History */}
+                  {documentViewerOpen && profileModalApp && (() => {
+const documents = profileModalApp.uploadedDocuments || [];
+const currentDocument = documents[documentViewerIndex];
+
+if (!currentDocument) return null;
+
+const mimeType = (
+documentViewerMimeType || currentDocument.mimeType || ''
+).toLowerCase();
+
+const fileName = (currentDocument.fileName || '').toLowerCase();
+
+const isPdf =
+mimeType.includes('pdf') || fileName.endsWith('.pdf');
+
+const isImage =
+mimeType.startsWith('image/') ||
+/\.(jpg|jpeg|png|gif|webp)$/i.test(fileName);
+
+return (
+<div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-3 sm:p-6">
+<div className="flex max-h-[95vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+<div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4">
+<div className="min-w-0">
+<h3 className="truncate text-sm font-black text-slate-900">
+{currentDocument.label || currentDocument.fileName || 'Supporting Document'}
+</h3>
+<p className="text-xs text-slate-500">
+Document {documentViewerIndex + 1} of {documents.length}
+{' · '}
+{currentDocument.verificationStatus || 'PENDING'}
+</p>
+</div>
+
+<button
+type="button"
+onClick={() => setDocumentViewerOpen(false)}
+className="rounded-lg bg-slate-100 px-4 py-2 text-sm font-bold text-slate-700"
+>
+Close
+</button>
+</div>
+
+<div className="flex min-h-[55vh] flex-1 items-center justify-center overflow-auto bg-slate-100 p-3">
+{documentViewerLoading ? (
+<p className="text-sm font-semibold text-slate-600">Loading document...</p>
+) : documentViewerUrl && isPdf ? (
+<iframe
+src={documentViewerUrl}
+title={currentDocument.fileName || 'Supporting document'}
+className="h-[65vh] w-full rounded-lg bg-white"
+/>
+) : documentViewerUrl && isImage ? (
+<img
+src={documentViewerUrl}
+alt={currentDocument.fileName || 'Supporting document'}
+className="max-h-[65vh] max-w-full object-contain"
+/>
+) : (
+<div className="text-center">
+<FileText className="mx-auto mb-3 h-12 w-12 text-slate-400" />
+<p className="text-sm font-semibold text-slate-700">
+Preview is unavailable for this file.
+</p>
+<p className="mt-1 text-xs text-slate-500">
+Use Download to open the document on your device.
+</p>
+</div>
+)}
+</div>
+
+<div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 p-3">
+<button
+type="button"
+disabled={documentViewerIndex <= 0}
+onClick={() => setDocumentViewerIndex((index) => Math.max(0, index - 1))}
+className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 disabled:opacity-40"
+>
+<ChevronLeft className="mr-1 inline h-4 w-4" />
+Previous
+</button>
+
+<button
+type="button"
+disabled={docDownloadBusyId === currentDocument.id}
+onClick={() => handleProtectedDocAction(currentDocument, 'download')}
+className="rounded-lg bg-slate-800 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+>
+<Download className="mr-1 inline h-4 w-4" />
+Download
+</button>
+
+<button
+type="button"
+disabled={documentViewerIndex >= documents.length - 1}
+onClick={() => setDocumentViewerIndex((index) => Math.min(documents.length - 1, index + 1))}
+className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 disabled:opacity-40"
+>
+Next
+<ChevronRight className="ml-1 inline h-4 w-4" />
+</button>
+</div>
+</div>
+</div>
+);
+})()}
+{/* Screening History */}
                   <div className="rounded-xl border border-slate-200 p-4 space-y-2">
                     <h4 className="font-black uppercase text-[11px] text-emerald-800 flex items-center gap-1.5">
                       <History className="w-3.5 h-3.5" /> Screening History
@@ -1878,9 +2315,9 @@ export const AdmissionsPortal: React.FC<Props> = ({
 
       {/* ==================== APPLICANT / GUEST VIEW ==================== */}
       {!isStaff && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        <div className="grid grid-cols-1 gap-8">
           {/* Status Tracker Column */}
-          <div className="lg:col-span-1 space-y-4">
+          <div className="w-full space-y-6">
             <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-xs space-y-4">
               <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <FileText className="w-4 h-4 text-emerald-800" /> Application Status
@@ -2109,25 +2546,11 @@ export const AdmissionsPortal: React.FC<Props> = ({
               )}
             </div>
 
-            {!showApplicationForm && (
-            <div className="bg-amber-50 rounded-2xl p-4 border border-amber-200 text-xs text-amber-900 space-y-2">
-              <span className="font-bold uppercase tracking-wider block">Admissions Fees ({cmsSession})</span>
-              <div className="space-y-1">
-                <div className="flex justify-between"><span>Basic Certificate:</span><strong>{formatConfiguredFee(settings?.basicApplicationFee)}</strong></div>
-                <div className="flex justify-between"><span>ND Programme:</span><strong>{formatConfiguredFee(settings?.ndApplicationFee)}</strong></div>
-                <div className="flex justify-between"><span>HND Programme:</span><strong>{formatConfiguredFee(settings?.hndApplicationFee)}</strong></div>
-                <div className="flex justify-between border-t border-amber-200 pt-1"><span>Acceptance Fee:</span><strong>{formatConfiguredFee(settings?.acceptanceFee)}</strong></div>
-              </div>
-              <p className="text-[11px] pt-1">
-                Bank: <strong>{settings?.bankName || 'Not configured'}</strong> · Acct: <strong className="font-mono">{settings?.bankAccountNumber || 'Not configured'}</strong>
-              </p>
-            </div>
-            )}
           </div>
 
           {/* Programme Directory (when form is collapsed and no submitted app yet) */}
-          {(!myApp || myApp.isUnlockedForEdit) && !showApplicationForm && (
-            <div className="lg:col-span-2 space-y-5">
+          {!applicationLoadError && !myApp && !showApplicationForm && (
+            <div className="w-full space-y-5">
               <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <span className="text-xs font-bold uppercase tracking-wider text-emerald-800">
@@ -2203,7 +2626,7 @@ export const AdmissionsPortal: React.FC<Props> = ({
                         Online Application Wizard ({cmsSession})
                       </span>
                       <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">
-                        Not Submitted Yet
+                        {myApp ? 'Editing Submitted Application' : 'Not Submitted Yet'}
                       </span>
                     </div>
                     <h2 className="text-lg font-bold text-slate-900 mt-0.5">
@@ -2776,27 +3199,156 @@ export const AdmissionsPortal: React.FC<Props> = ({
                     </div>
                   )}
 
-                  {/* STEP 6: PAYMENT */}
-                  {wizardStep === 6 && (
-                    <div className="space-y-4">
-                      <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 space-y-2">
-                        <div className="font-bold text-sm">Application Fee for {certLevel}: {formatConfiguredFee(applicationFeeAmount)}</div>
-                        <p className="text-[11px]">
-                          Application fees are paid through the secure Paystack checkout. The amount is read from the institution's CMS settings; bank-transfer references entered by applicants do not unlock the form.
-                        </p>
+                  {/* APPLICANT-DEFINED ADDITIONAL SUPPORTING DOCUMENTS */}
+                  <div className="mt-6 rounded-xl border border-dashed border-emerald-300 bg-emerald-50/50 p-4 sm:p-5 space-y-4">
+                    <div>
+                      <h3 className="text-sm font-black text-emerald-900">
+                        Additional Supporting Documents
+                      </h3>
+                      <p className="mt-1 text-xs text-slate-600">
+                        Upload other relevant documents requested for your application.
+                        Enter a document name and select the file.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3">
+                      <div className="space-y-1">
+                        <label className="block text-xs font-bold text-slate-700">
+                          Document Name
+                        </label>
+                        <input
+                          type="text"
+                          value={customDocumentLabel}
+                          maxLength={120}
+                          onChange={(e) => {
+                            setCustomDocumentLabel(e.target.value);
+                            setCustomDocumentError('');
+                          }}
+                          placeholder="e.g. Professional Certificate"
+                          disabled={customDocumentUploading}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+                        />
                       </div>
-                      <div className="rounded-xl border border-slate-200 p-4 space-y-2">
-                        <div className="flex items-center gap-2 text-sm font-bold">
-                          {applicationFeePaymentVerified ? <CheckCircle className="w-4 h-4 text-emerald-700" /> : <CreditCard className="w-4 h-4 text-amber-700" />}
-                          {applicationFeePaymentVerified ? 'Payment verified by EDOCASTI' : 'Payment verification required'}
-                        </div>
-                        {applicationFeePaymentVerified ? (
-                          <p className="text-xs text-slate-700">Reference: <span className="font-mono font-semibold">{appFeeRef}</span>. You may continue to preview and submit your application.</p>
-                        ) : (
-                          <p className="text-xs text-slate-600">Use the Pay Application Fee button to complete checkout. This step will become available after Paystack confirms successful payment.</p>
-                        )}
+
+                      <div className="flex items-end">
+                        <label
+                          className={`inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-bold text-white ${
+                            customDocumentUploading || !customDocumentLabel.trim()
+                              ? 'bg-slate-400 cursor-not-allowed'
+                              : 'bg-emerald-800 hover:bg-emerald-900 cursor-pointer'
+                          }`}
+                        >
+                          <Upload className="w-4 h-4" />
+                          {customDocumentUploading ? 'Uploading...' : 'Upload Document'}
+                          <input
+                            type="file"
+                            accept=".pdf,.jpg,.jpeg,.png"
+                            disabled={customDocumentUploading || !customDocumentLabel.trim()}
+                            onChange={(e) => {
+                              const selectedFile = e.target.files?.[0];
+                              e.target.value = '';
+                              void handleCustomDocumentUpload(selectedFile);
+                            }}
+                            className="hidden"
+                          />
+                        </label>
                       </div>
                     </div>
+
+                    <p className="text-[10px] text-slate-500">
+                      Accepted formats: PDF, JPG and PNG. Maximum file size: 5 MB.
+                    </p>
+
+                    {customDocumentError && (
+                      <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+                        {customDocumentError}
+                      </p>
+                    )}
+
+                    {customUploadedDocs.length === 0 ? (
+                      <p className="rounded-lg bg-white px-3 py-3 text-xs text-slate-500">
+                        No additional supporting documents uploaded.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        <p className="text-xs font-bold text-slate-700">
+                          Uploaded Additional Documents ({customUploadedDocs.length})
+                        </p>
+
+                        {customUploadedDocs.map((doc) => (
+                          <div
+                            key={doc.id}
+                            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-800">
+                                {doc.label}
+                              </p>
+                              <p className="break-all text-[10px] text-slate-500">
+                                {doc.fileName}
+                              </p>
+                              <span className="text-[10px] font-semibold text-amber-700">
+                                {doc.verificationStatus || 'PENDING'}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={docDownloadBusyId === doc.id}
+                                onClick={() => void handleProtectedDocAction(doc, 'view')}
+                                className="rounded-lg border border-slate-300 px-3 py-1.5 text-[11px] font-bold text-slate-700"
+                              >
+                                Preview
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveCustomDocument(doc.id)}
+                                className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-[11px] font-bold text-red-700"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* STEP 6: PAYMENT */}
+                  {wizardStep === 6 && (
+                    myApp ? (
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-5 space-y-2">
+                        <div className="flex items-center gap-2 text-emerald-800 font-bold text-sm">
+                          <CheckCircle className="w-5 h-5" />
+                          Application Fee Previously Paid
+                        </div>
+                        <p className="text-xs text-emerald-900">
+                          This application has already been submitted. Its original application-fee payment belongs to the existing application record. No additional application-fee payment is required to edit this unlocked application.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-4">
+                        <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 space-y-2">
+                          <div className="font-bold text-sm">Application Fee for {certLevel}: {formatConfiguredFee(applicationFeeAmount)}</div>
+                          <p className="text-[11px]">
+                            Application fees are paid through the secure Paystack checkout. The amount is read from the institution's CMS settings; bank-transfer references entered by applicants do not unlock the form.
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-slate-200 p-4 space-y-2">
+                          <div className="flex items-center gap-2 text-sm font-bold">
+                            {applicationFeePaymentVerified ? <CheckCircle className="w-4 h-4 text-emerald-700" /> : <CreditCard className="w-4 h-4 text-amber-700" />}
+                            {applicationFeePaymentVerified ? 'Payment verified by EDOCASTI' : 'Payment verification required'}
+                          </div>
+                          {applicationFeePaymentVerified ? (
+                            <p className="text-xs text-slate-700">Reference: <span className="font-mono font-semibold">{appFeeRef}</span>. You may continue to preview and submit your application.</p>
+                          ) : (
+                            <p className="text-xs text-slate-600">Use the Pay Application Fee button to complete checkout. This step will become available after Paystack confirms successful payment.</p>
+                          )}
+                        </div>
+                      </div>
+                    )
                   )}
 
                   {/* STEP 7: PREVIEW & SUBMIT */}
@@ -2886,8 +3438,8 @@ export const AdmissionsPortal: React.FC<Props> = ({
               </select>
             </div>
             {appFeeError && <p className="text-[11px] text-red-600 font-semibold">{appFeeError}</p>}
-            <button type="button" disabled={appFeeSubmitting} onClick={() => void handleSubmitApplicationFee()} className="w-full py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold disabled:opacity-60">
-              {appFeeSubmitting ? 'Connecting to Paystack...' : 'Continue to Secure Paystack Checkout'}
+            <button type="button" disabled={appFeeSubmitting || appFeeRecoveryRequired} onClick={() => void handleSubmitApplicationFee()} className="w-full py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold disabled:opacity-60">
+              {appFeeSubmitting ? 'Connecting to Paystack...' : appFeeRecoveryRequired ? 'Payment Review Required' : 'Continue to Secure Paystack Checkout'}
             </button>
           </div>
         </div>
