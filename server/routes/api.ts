@@ -3101,9 +3101,36 @@ apiRouter.post('/admissions/apply', async (req: AuthenticatedRequest, res: Respo
     return res.status(400).json({ success: false, message: 'Selected programme does not exist.' });
   }
 
-  const certLevel = String(
-    body.certificationLevel || programme.certificationLevel || programme.qualification || 'ND'
-  ) as 'Basic' | 'ND' | 'HND';
+  const certificationLevelByKey: Record<string, 'Basic' | 'ND' | 'HND'> = {
+    BASIC: 'Basic',
+    ND: 'ND',
+    HND: 'HND',
+  };
+  const programmeLevelKey = String(
+    programme.certificationLevel || programme.qualification || ''
+  ).trim().toUpperCase();
+  const certLevel = certificationLevelByKey[programmeLevelKey];
+
+  if (!certLevel) {
+    return res.status(400).json({
+      success: false,
+      message: 'The selected programme has no valid certification level configured. Please contact the institution.',
+    });
+  }
+
+  if (body.certificationLevel !== undefined &&
+      body.certificationLevel !== null &&
+      String(body.certificationLevel).trim() !== '') {
+    const submittedLevelKey = String(body.certificationLevel).trim().toUpperCase();
+
+    if (!certificationLevelByKey[submittedLevelKey] ||
+        submittedLevelKey !== programmeLevelKey) {
+      return res.status(400).json({
+        success: false,
+        message: 'The submitted certification level does not match the selected programme.',
+      });
+    }
+  }
   const entryMode = body.entryMode === 'Part-Time' ? 'Part-Time' : 'Full-Time';
 
   if (body.secondChoiceProgrammeId) {
@@ -3111,8 +3138,12 @@ apiRouter.post('/admissions/apply', async (req: AuthenticatedRequest, res: Respo
     if (!secondProg) {
       return res.status(400).json({ success: false, message: 'Selected second choice programme does not exist.' });
     }
-    const secondLevel = secondProg.certificationLevel || secondProg.qualification;
-    if (String(secondLevel).toLowerCase() !== String(certLevel).toLowerCase()) {
+    const secondLevelKey = String(
+      secondProg.certificationLevel || secondProg.qualification || ''
+    ).trim().toUpperCase();
+    const secondLevel = certificationLevelByKey[secondLevelKey];
+
+    if (!secondLevel || secondLevel !== certLevel) {
       return res.status(400).json({
         success: false,
         message: 'Second choice course must belong to the same certification level.',
