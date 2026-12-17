@@ -6,8 +6,8 @@ import {
   getStudentPaymentHistoryPg,
 } from './fees';
 import {
-  resolveMysqlDesignatedDocumentFee,
   getMysqlPaystackAttempt,
+  resolveMysqlAcceptanceFeeAndObligation,
 } from './mysqlFeeRepository';
 
 export type ClearanceStatus =
@@ -290,50 +290,19 @@ async function resolveRelationalAcceptanceFee(
 ): Promise<AcceptanceFeeResolution> {
   const adapter = db.getDatabaseAdapter();
   if (adapter === 'mysql') {
-    const catalog = await resolveMysqlDesignatedDocumentFee(
-      'ACCEPTANCE_FEE',
-      'Admission Acceptance Fee',
-      (code, status, message) =>
+    const resolved = await resolveMysqlAcceptanceFeeAndObligation({
+      studentId: String(student.id || ''),
+      programmeId: String(student.programmeId || ''),
+      session: String(student.sessionAdmitted || ''),
+      level: String(student.level || ''),
+      factory: (code, status, message) =>
         new ClearanceError(message, code, status)
-    );
-    if (
-      String(catalog.category || '').toUpperCase() !== 'COMPULSORY' ||
-      String(catalog.feeType || '').toUpperCase() !== 'ONE_TIME'
-    ) {
-      throw new ClearanceError(
-        'The ACCEPTANCE_FEE catalog item must be compulsory and one-time.',
-        'ACCEPTANCE_FEE_INVALID_CATALOG_TYPE',
-        409
-      );
-    }
-    const obligations = (await getStudentFeesPg(String(student.id))) as any[];
-    const matches = obligations.filter(
-      (row: any) =>
-        String(row.fee_code || '') === 'ACCEPTANCE_FEE' &&
-        String(row.source || '').toUpperCase() === 'ADMISSION' &&
-        String(row.fee_category_snapshot || '').toUpperCase() === 'COMPULSORY' &&
-        String(row.fee_type_snapshot || '').toUpperCase() === 'ONE_TIME'
-    );
-    if (matches.length !== 1) {
-      throw new ClearanceError(
-        matches.length === 0
-          ? 'No admission acceptance-fee obligation exists for this student.'
-          : 'Multiple admission acceptance-fee obligations exist for this student.',
-        matches.length === 0
-          ? 'ACCEPTANCE_FEE_OBLIGATION_MISSING'
-          : 'ACCEPTANCE_FEE_OBLIGATION_DUPLICATE',
-        409
-      );
-    }
-    const obligation = matches[0];
+    });
+
+    const catalog = resolved.catalog;
+    const obligation = resolved.obligation;
     const amountDue = money(obligation.amount_due);
-    if (Math.abs(amountDue - money(catalog.amount)) > 0.001) {
-      throw new ClearanceError(
-        'The acceptance-fee obligation does not match the authoritative catalog amount.',
-        'ACCEPTANCE_FEE_OBLIGATION_AMOUNT_MISMATCH',
-        409
-      );
-    }
+
     return {
       feeCatalogItemId: String(catalog.id),
       feeName: String(catalog.name),
@@ -347,7 +316,6 @@ async function resolveRelationalAcceptanceFee(
       source: String(obligation.source || '').toUpperCase(),
     };
   }
-
   if (adapter === 'postgres') {
     const client = await getPgClient();
     if (!client) {

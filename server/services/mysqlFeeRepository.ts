@@ -42,6 +42,269 @@ export async function updateMysqlFeeCatalogItem(actor:string,id:string,u:Record<
  return tx(async c=>{const [r]=await c.execute('SELECT '+cols+' FROM fee_catalog WHERE id=? FOR UPDATE',[id]);const row=(r as Row[])[0];if(!row)throw new Error('Fee catalog item was not found.');const old=map(row);if('feeCode'in u&&u.feeCode!==old.feeCode){const e:any=new Error('Designated fee identifiers cannot be changed or reassigned through ordinary fee editing.');e.statusCode=400;throw e;}const name='name'in u?String(u.name).trim():old.name,amount='amount'in u?Number(u.amount):old.amount,type='feeType'in u?u.feeType:old.feeType,category='category'in u?u.category:old.category,active='isActive'in u?u.isActive:old.isActive,description='description'in u?String(u.description??'').trim():old.description;await c.execute('UPDATE fee_catalog SET name=?,amount=?,fee_type=?,category=?,is_active=?,description=?,updated_at=CURRENT_TIMESTAMP(3) WHERE id=?',[name,amount,type,category,active,description,id]);const [out]=await c.execute('SELECT '+cols+' FROM fee_catalog WHERE id=?',[id]);const updated=(out as Row[])[0];if(!updated)throw new Error('Updated fee catalog item could not be read back.');await audit(c,actor,'FEE_CATALOG_UPDATED',id,{changedFields:['name','amount','feeType','category','isActive','description'].filter(k=>k in u),feeCode:old.feeCode},ip);return map(updated);});}
 export async function designateMysqlFeeCatalogItem(actor:string,id:string,code:string,ip:string|null){return tx(async c=>{const [r]=await c.execute('SELECT '+cols+' FROM fee_catalog WHERE id=? FOR UPDATE',[id]);const row=(r as Row[])[0];if(!row)throw new Error('Fee catalog item was not found.');if(row.fee_code){const e:any=new Error('This fee catalog item already carries permanent designation '+row.fee_code+' and cannot be reassigned.');e.statusCode=409;throw e;}try{await c.execute('UPDATE fee_catalog SET fee_code=?,updated_at=CURRENT_TIMESTAMP(3) WHERE id=?',[code,id]);}catch(e:any){if(e?.code==='ER_DUP_ENTRY'){const x:any=new Error('Another fee catalog item is already designated with code '+code+'.');x.statusCode=409;throw x;}throw e;}const [out]=await c.execute('SELECT '+cols+' FROM fee_catalog WHERE id=?',[id]);const updated=(out as Row[])[0];if(!updated)throw new Error('Designated fee catalog item could not be read back.');await audit(c,actor,'FEE_CATALOG_DESIGNATED',id,{name:updated.name,feeCode:code,amount:Number(updated.amount)},ip);return map(updated);});}
 export async function resolveMysqlDesignatedDocumentFee(code:string,label:string,factory:(code:string,status:number,message:string)=>Error){const c=await getConnection();try{const [r]=await c.execute('SELECT '+cols+' FROM fee_catalog WHERE fee_code=?',[code]);const rows=r as Row[];if(!rows.length)throw factory('DOCUMENT_FEE_NOT_DESIGNATED',409,label+' is not configured in the Bursary Fee Catalog.');if(rows.length!==1)throw factory('DOCUMENT_FEE_DUPLICATE_DESIGNATION',409,'Multiple Bursary Fee Catalog items are designated as '+code+'.');const row=rows[0];if(!row.is_active)throw factory('DOCUMENT_FEE_INACTIVE',409,label+' ('+code+') is currently inactive.');if(!Number.isFinite(Number(row.amount))||Number(row.amount)<=0)throw factory('DOCUMENT_FEE_INVALID_AMOUNT',409,label+' has an invalid monetary amount.');return map(row);}finally{c.release();}}
+export async function resolveMysqlAcceptanceFeeAndObligation(p:{
+ studentId:string;
+ programmeId:string;
+ session:string;
+ level:string;
+ factory:(code:string,status:number,message:string)=>Error;
+}){
+ const fail=p.factory;
+ if(!p.studentId.trim()||!p.programmeId.trim()||!p.session.trim()||!p.level.trim()){
+  throw fail('ACCEPTANCE_FEE_STUDENT_CONTEXT_MISSING',409,'The student identity, programme, admission session and level are required.');
+ }
+
+ return tx(async c=>{
+  const [scheduleResult]=await c.execute(
+   `SELECT id AS schedule_id,programme_id,session,level,status AS schedule_status,is_active AS schedule_is_active
+      FROM program_fee_schedule
+     WHERE programme_id=? AND session=? AND level=?
+       AND status='PUBLISHED' AND is_active=TRUE
+     FOR SHARE`,
+   [p.programmeId,p.session,p.level]
+  );
+  const scheduleRows=scheduleResult as Row[];
+  if(scheduleRows.length!==1){
+   throw fail(
+    scheduleRows.length===0?'ACCEPTANCE_FEE_SCHEDULE_NOT_CONFIGURED':'ACCEPTANCE_FEE_SCHEDULE_AMBIGUOUS',
+    409,
+    scheduleRows.length===0
+     ?'No active published admission schedule exists for this student.'
+     :'More than one active published admission schedule matches this student.'
+   );
+  }
+  const schedule=scheduleRows[0];
+
+  const [catalogResult]=await c.execute(
+   `SELECT id,name,amount,fee_type,category,is_active,fee_code
+      FROM fee_catalog
+     WHERE fee_code='ACCEPTANCE_FEE' AND is_active=TRUE
+     FOR SHARE`
+  );
+  const catalogRows=catalogResult as Row[];
+  if(catalogRows.length!==1){
+   throw fail(
+    catalogRows.length===0?'ACCEPTANCE_FEE_NOT_CONFIGURED':'ACCEPTANCE_FEE_CATALOG_AMBIGUOUS',
+    409,
+    catalogRows.length===0
+     ?'The active ACCEPTANCE_FEE catalogue item is not configured.'
+     :'Multiple active ACCEPTANCE_FEE catalogue items are configured.'
+   );
+  }
+  const catalog=catalogRows[0];
+  const catalogAmount=moneyValue(catalog.amount);
+
+  if(String(catalog.category||'').toUpperCase()!=='COMPULSORY'||
+     String(catalog.fee_type||'').toUpperCase()!=='ONE_TIME'){
+   throw fail('ACCEPTANCE_FEE_INVALID_CATALOG_TYPE',409,'The ACCEPTANCE_FEE catalog item must be compulsory and one-time.');
+  }
+  if(!Number.isFinite(catalogAmount)||catalogAmount<=0){
+   throw fail('ACCEPTANCE_FEE_INVALID_AMOUNT',409,'The acceptance-fee catalogue amount is invalid.');
+  }
+
+  const [itemResult]=await c.execute(
+   `SELECT si.fee_catalog_item_id,si.fee_category_snapshot,
+           si.fee_type_snapshot,si.amount_override,si.base_amount_snapshot,
+           fc.is_active AS catalog_is_active
+      FROM program_fee_schedule_items si
+      INNER JOIN fee_catalog fc ON fc.id=si.fee_catalog_item_id
+     WHERE si.schedule_id=? AND si.fee_catalog_item_id=?
+       AND fc.id=? AND fc.fee_code='ACCEPTANCE_FEE'
+       AND fc.is_active=TRUE
+       AND si.fee_category_snapshot='COMPULSORY'
+       AND si.fee_type_snapshot='ONE_TIME'
+     FOR SHARE`,
+   [schedule.schedule_id,catalog.id,catalog.id]
+  );
+  const itemRows=itemResult as Row[];
+  if(itemRows.length!==1){
+   throw fail(
+    itemRows.length===0?'ACCEPTANCE_FEE_SCHEDULE_NOT_CONFIGURED':'ACCEPTANCE_FEE_SCHEDULE_AMBIGUOUS',
+    409,
+    itemRows.length===0
+     ?'The active published admission schedule does not contain the required compulsory one-time ACCEPTANCE_FEE.'
+     :'The active published admission schedule contains multiple matching ACCEPTANCE_FEE items.'
+   );
+  }
+
+  const item=itemRows[0];
+  const scheduledAmount=moneyValue(
+   item.amount_override!==null&&item.amount_override!==undefined
+    ?item.amount_override:item.base_amount_snapshot
+  );
+
+  if(!Boolean(schedule.schedule_is_active)||
+     String(schedule.schedule_status)!=='PUBLISHED'||
+     !Boolean(item.catalog_is_active)||
+     String(item.fee_catalog_item_id)!==String(catalog.id)||
+     !Number.isFinite(scheduledAmount)||scheduledAmount<=0){
+   throw fail('ACCEPTANCE_FEE_SCHEDULE_AMOUNT_MISMATCH',409,'The published schedule or active acceptance-fee catalogue item is invalid.');
+  }
+
+  const [obligationResult]=await c.execute(
+   `SELECT o.id,o.student_id,o.programme_id,
+           CASE WHEN o.source='DOCUMENT_REQUEST' THEN 'DOCUMENT REQUEST' ELSE o.session END AS session,
+           o.level,o.fee_catalog_item_id,o.fee_name_snapshot,
+           o.fee_type_snapshot,o.fee_category_snapshot,
+           o.allocation_priority_snapshot,o.amount_due,o.amount_paid,
+           o.balance,o.status,o.due_date,o.source,o.generated_at,
+           fc.fee_code
+      FROM student_fee_obligations o
+      INNER JOIN fee_catalog fc ON fc.id=o.fee_catalog_item_id
+     WHERE o.student_id=? AND o.fee_catalog_item_id=?
+       AND fc.fee_code='ACCEPTANCE_FEE'
+       AND o.source='ADMISSION'
+       AND o.programme_id=? AND o.session=? AND o.level=?
+       AND o.fee_category_snapshot='COMPULSORY'
+       AND o.fee_type_snapshot='ONE_TIME'
+     FOR SHARE`,
+   [p.studentId,catalog.id,p.programmeId,p.session,p.level]
+  );
+
+  const obligationRows=obligationResult as Row[];
+  if(obligationRows.length!==1){
+   throw fail(
+    obligationRows.length===0?'ACCEPTANCE_FEE_OBLIGATION_MISSING':'ACCEPTANCE_FEE_OBLIGATION_DUPLICATE',
+    409,
+    obligationRows.length===0
+     ?'No admission acceptance-fee obligation exists for this student.'
+     :'Multiple admission acceptance-fee obligations exist for this student.'
+   );
+  }
+
+  const obligation=obligationRows[0];
+  const amountDue=moneyValue(obligation.amount_due);
+  if(Math.abs(amountDue-scheduledAmount)>0.001){
+   throw fail('ACCEPTANCE_FEE_OBLIGATION_AMOUNT_MISMATCH',409,'The acceptance-fee obligation does not match the effective published schedule amount.');
+  }
+
+  return {
+   catalog:{
+    id:String(catalog.id),name:String(catalog.name),amount:scheduledAmount,
+    category:String(catalog.category||''),feeType:String(catalog.fee_type||''),
+    feeCode:'ACCEPTANCE_FEE'
+   },
+   obligation
+  };
+ });
+}
+export async function resolveMysqlPublishedAcceptanceFeeSchedule(p:{
+ programmeId:string;
+ session:string;
+ level:string;
+ feeCatalogItemId:string;
+ catalogAmount:number;
+ factory:(code:string,status:number,message:string)=>Error;
+}){
+ const fail=p.factory;
+
+ if(!p.programmeId.trim()||!p.session.trim()||!p.level.trim()||!p.feeCatalogItemId.trim()){
+  throw fail('ACCEPTANCE_FEE_STUDENT_CONTEXT_MISSING',409,'The student programme, admission session, level and acceptance-fee catalogue identity are required.');
+ }
+ if(!Number.isFinite(p.catalogAmount)||p.catalogAmount<=0){
+  throw fail('ACCEPTANCE_FEE_INVALID_AMOUNT',409,'The acceptance-fee catalogue amount is invalid.');
+ }
+
+ const c=await getConnection();
+ try{
+  // Count matching schedule headers independently of their fee items.
+  const [scheduleResult]=await c.execute(
+   `SELECT id AS schedule_id,
+           programme_id,
+           session,
+           level,
+           status AS schedule_status,
+           is_active AS schedule_is_active
+      FROM program_fee_schedule
+     WHERE programme_id=?
+       AND session=?
+       AND level=?
+       AND status='PUBLISHED'
+       AND is_active=TRUE`,
+   [p.programmeId,p.session,p.level]
+  );
+
+  const scheduleRows=scheduleResult as Row[];
+  if(scheduleRows.length!==1){
+   throw fail(
+    scheduleRows.length===0?'ACCEPTANCE_FEE_SCHEDULE_NOT_CONFIGURED':'ACCEPTANCE_FEE_SCHEDULE_AMBIGUOUS',
+    409,
+    scheduleRows.length===0
+     ?'No active published admission schedule exists for this student.'
+     :'More than one active published admission schedule matches this student.'
+   );
+  }
+
+  const schedule=scheduleRows[0];
+
+  // Require exactly one qualifying acceptance-fee item in that schedule.
+  const [itemResult]=await c.execute(
+   `SELECT si.fee_catalog_item_id,
+           si.fee_category_snapshot,
+           si.fee_type_snapshot,
+           si.amount_override,
+           si.base_amount_snapshot,
+           fc.amount AS catalog_amount,
+           fc.is_active AS catalog_is_active
+      FROM program_fee_schedule_items si
+      INNER JOIN fee_catalog fc ON fc.id=si.fee_catalog_item_id
+     WHERE si.schedule_id=?
+       AND si.fee_catalog_item_id=?
+       AND fc.id=?
+       AND fc.fee_code='ACCEPTANCE_FEE'
+       AND fc.is_active=TRUE
+       AND si.fee_category_snapshot='COMPULSORY'
+       AND si.fee_type_snapshot='ONE_TIME'`,
+    [schedule.schedule_id,p.feeCatalogItemId,p.feeCatalogItemId]
+  );
+
+  const itemRows=itemResult as Row[];
+  if(itemRows.length!==1){
+   throw fail(
+    itemRows.length===0?'ACCEPTANCE_FEE_SCHEDULE_NOT_CONFIGURED':'ACCEPTANCE_FEE_SCHEDULE_AMBIGUOUS',
+    409,
+    itemRows.length===0
+     ?'The active published admission schedule does not contain the required compulsory one-time ACCEPTANCE_FEE.'
+     :'The active published admission schedule contains multiple matching ACCEPTANCE_FEE items.'
+   );
+  }
+
+  const item=itemRows[0];
+  const catalogAmount=moneyValue(item.catalog_amount);
+  const scheduledAmount=moneyValue(
+   item.amount_override!==null&&item.amount_override!==undefined
+    ?item.amount_override
+    :item.base_amount_snapshot
+  );
+
+  if(
+   !Boolean(schedule.schedule_is_active)||
+   String(schedule.schedule_status)!=='PUBLISHED'||
+   !Boolean(item.catalog_is_active)||
+   String(item.fee_catalog_item_id)!==p.feeCatalogItemId||
+   !Number.isFinite(scheduledAmount)||
+   scheduledAmount<=0||
+   Math.abs(catalogAmount-p.catalogAmount)>0.001||
+   Math.abs(scheduledAmount-p.catalogAmount)>0.001
+  ){
+   throw fail(
+    'ACCEPTANCE_FEE_SCHEDULE_AMOUNT_MISMATCH',
+    409,
+    'The published schedule, active catalogue item and acceptance-fee amount do not agree.'
+   );
+  }
+
+  return {
+   scheduleId:String(schedule.schedule_id),
+   programmeId:String(schedule.programme_id),
+   session:String(schedule.session),
+   level:String(schedule.level),
+   amount:scheduledAmount
+  };
+ }finally{
+  c.release();
+ }
+}
 export async function deleteMysqlFeeCatalogItem(id:string,actor:string,ip:string|null){return tx(async c=>{const [r]=await c.execute('SELECT id FROM fee_catalog WHERE id=? FOR UPDATE',[id]);if(!(r as Row[]).length)throw new Error('Fee catalog item was not found.');const [u]=await c.execute('SELECT (EXISTS(SELECT 1 FROM program_fee_schedule_items WHERE fee_catalog_item_id=?) OR EXISTS(SELECT 1 FROM student_fee_obligations WHERE fee_catalog_item_id=?)) AS is_used',[id,id]);if(Boolean((u as Row[])[0]?.is_used)){await c.execute('UPDATE fee_catalog SET is_active=FALSE,updated_at=CURRENT_TIMESTAMP(3) WHERE id=?',[id]);await audit(c,actor,'FEE_CATALOG_DEACTIVATED',id,{reason:'Item is referenced by a schedule or student obligation.'},ip);return{id,deleted:false,deactivated:true};}await c.execute('DELETE FROM fee_catalog WHERE id=?',[id]);await audit(c,actor,'FEE_CATALOG_DELETED',id,{},ip);return{id,deleted:true,deactivated:false};});}
 export async function closeMysqlFeeRepository(){if(pool){const p=pool;pool=null;expectedDatabase='';poolIdentity='';await p.end();}}
 
