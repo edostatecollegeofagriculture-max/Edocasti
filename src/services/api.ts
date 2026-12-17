@@ -1553,6 +1553,49 @@ class ApiService {
     }>(`/paystack/verify/${encodeURIComponent(reference)}`);
   }
 
+  getClearanceEligibility() {
+    return this.request<{ success: boolean; eligibility: any }>(
+      '/student/clearance/eligibility'
+    );
+  }
+
+  initiateClearance() {
+    return this.request<{ success: boolean; eligibility: any; clearance: any }>(
+      '/student/clearance/initiate',
+      { method: 'POST' }
+    );
+  }
+
+  initializeClearancePayment() {
+    const idempotencyKey =
+      globalThis.crypto?.randomUUID?.() ||
+      `clearance-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    return this.request<{
+      success: boolean;
+      authorizationUrl?: string;
+      reference: string;
+      amount: number;
+      currency: 'NGN';
+      mode: 'test' | 'live';
+      reusedPendingAttempt?: boolean;
+    }>('/student/clearance/paystack/initialize', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+    });
+  }
+
+  getClearanceFormData() {
+    return this.request<{ success: boolean; form: any }>(
+      '/student/clearance/eligibility-form'
+    );
+  }
+
+  fetchClearancePdfBlobUrl(download = false) {
+    return this.fetchProtectedDocumentBlobUrl(
+      `/student/clearance/eligibility-form/pdf${download ? '?download=1' : ''}`
+    );
+  }
+
   payInvoice(invoiceId: string, channel?: string) {
     return this.request<{ success: boolean; transaction: any; invoice: any }>('/finance/pay', {
       method: 'POST',

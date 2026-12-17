@@ -38,6 +38,7 @@ import {
   submitStudentCurriculumException,
   reviewStudentCurriculumException,
 } from '../services/progression';
+import { sendJsonAfterPersistence } from './persistenceResponse';
 
 const progressionRouter = Router();
 const utcNowIso = () => new Date().toISOString();
@@ -107,7 +108,7 @@ progressionRouter.get(
   '/students',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'REGISTRAR', 'RECTOR', 'DEAN', 'HOD'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     try {
       const state = db.getState();
       const actor = req.user!;
@@ -249,9 +250,9 @@ progressionRouter.get(
         certificatesIssued: graduates.filter((st) => st.certificateStatus !== 'NOT_ISSUED').length,
       };
 
-      return res.json({ success: true, students, summary, approvalHistory });
+      return await sendJsonAfterPersistence(res, { success: true, students, summary, approvalHistory });
     } catch {
-      return res.status(500).json({ success: false, message: 'Failed to load students.' });
+      res.status(500); return await sendJsonAfterPersistence(res, { success: false, message: 'Failed to load students.' });
     }
   }
 );
@@ -260,7 +261,7 @@ progressionRouter.post(
   '/reassess',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'DEAN', 'RECTOR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const actor = req.user!;
     const body = req.body || {};
     const studentId = typeof body.studentId === 'string' ? body.studentId.trim() : '';
@@ -271,10 +272,10 @@ progressionRouter.post(
     if (studentId) {
       const student = (state.students || []).find((s: any) => s.id === studentId);
       if (!student) {
-        return res.status(404).json({ success: false, message: 'Student record not found.' });
+        res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Student record not found.' });
       }
       if (actor.role === 'DEAN' && !canDeanAccessSchoolRecord(state, actor, student.schoolId, student.departmentId)) {
-        return res.status(403).json({ success: false, message: PERMISSION_DENIED_MESSAGE });
+        res.status(403); return await sendJsonAfterPersistence(res, { success: false, message: PERMISSION_DENIED_MESSAGE });
       }
       const outcome = reassessAndSyncNdGraduation(state, studentId, {
         actor: `${actor.fullName} (${actor.role})`,
@@ -295,7 +296,7 @@ progressionRouter.post(
         },
         ipAddress: clientIp(req),
       });
-      return res.json({ success: true, ...outcome });
+      return await sendJsonAfterPersistence(res, { success: true, ...outcome });
     }
 
     const batch = reassessAllNdStudentsGraduation(state, {
@@ -312,7 +313,7 @@ progressionRouter.post(
       details: batch,
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, ...batch });
+    return await sendJsonAfterPersistence(res, { success: true, ...batch });
   }
 );
 
@@ -348,22 +349,22 @@ progressionRouter.get(
 progressionRouter.get(
   '/students/:studentId/snapshot-eligibility',
   authenticateToken,
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const cleanId = String(req.params.studentId || '').trim();
     if (!cleanId || cleanId.length > 200) {
-      return res.status(400).json({ success: false, message: 'A valid student ID is required.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'A valid student ID is required.' });
     }
 
     const state = db.getState();
     const student = (state.students || []).find((s: any) => s.id === cleanId);
     if (!student) {
-      return res.status(404).json({ success: false, message: 'Student record not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Student record not found.' });
     }
 
     const actor = req.user!;
     if (actor.role === 'STUDENT') {
       if (student.userId !== actor.id) {
-        return res.status(403).json({
+        res.status(403); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'You can only inspect your own progression eligibility.',
         });
@@ -378,16 +379,16 @@ progressionRouter.get(
         'HOD',
       ]);
       if (!allowedStaff.has(actor.role)) {
-        return res.status(403).json({
+        res.status(403); return await sendJsonAfterPersistence(res, {
           success: false,
           message: PERMISSION_DENIED_MESSAGE,
         });
       }
       if (actor.role === 'DEAN' && !canDeanAccessSchoolRecord(state, actor, student.schoolId, student.departmentId)) {
-        return res.status(403).json({ success: false, message: PERMISSION_DENIED_MESSAGE });
+        res.status(403); return await sendJsonAfterPersistence(res, { success: false, message: PERMISSION_DENIED_MESSAGE });
       }
       if (actor.role === 'HOD' && actor.departmentId !== student.departmentId) {
-        return res.status(403).json({
+        res.status(403); return await sendJsonAfterPersistence(res, {
           success: false,
           message: PERMISSION_DENIED_MESSAGE,
         });
@@ -399,23 +400,23 @@ progressionRouter.get(
       trigger: 'SNAPSHOT_ELIGIBILITY_INSPECTION',
     });
     if (syncOutcome.changed) db.saveState();
-    return res.json({ success: true, eligibility: syncOutcome.eligibility });
+    return await sendJsonAfterPersistence(res, { success: true, eligibility: syncOutcome.eligibility });
   }
 );
 
 progressionRouter.get(
   '/students/:studentId/history',
   authenticateToken,
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const cleanId = String(req.params.studentId || '').trim();
     if (!cleanId || cleanId.length > 200) {
-      return res.status(400).json({ success: false, message: 'A valid student ID is required.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'A valid student ID is required.' });
     }
 
     const state = db.getState();
     const student = (state.students || []).find((s: any) => s.id === cleanId);
     if (!student) {
-      return res.status(404).json({ success: false, message: 'Student record not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Student record not found.' });
     }
 
     const user = req.user!;
@@ -434,13 +435,13 @@ progressionRouter.get(
       'HOD',
     ]);
     if (user.role !== 'STUDENT' && !allowedStaff.has(user.role)) {
-      return res.status(403).json({ success: false, message: PERMISSION_DENIED_MESSAGE });
+      res.status(403); return await sendJsonAfterPersistence(res, { success: false, message: PERMISSION_DENIED_MESSAGE });
     }
     if (user.role === 'DEAN' && !canDeanAccessSchoolRecord(state, user, student.schoolId, student.departmentId)) {
-      return res.status(403).json({ success: false, message: PERMISSION_DENIED_MESSAGE });
+      res.status(403); return await sendJsonAfterPersistence(res, { success: false, message: PERMISSION_DENIED_MESSAGE });
     }
     if (user.role === 'HOD' && user.departmentId !== student.departmentId) {
-      return res.status(403).json({ success: false, message: PERMISSION_DENIED_MESSAGE });
+      res.status(403); return await sendJsonAfterPersistence(res, { success: false, message: PERMISSION_DENIED_MESSAGE });
     }
 
     const syncOutcome = reassessAndSyncNdGraduation(state, cleanId, {
@@ -463,7 +464,7 @@ progressionRouter.get(
       .slice()
       .sort((a: any, b: any) => Number(a.sequence || 0) - Number(b.sequence || 0));
 
-    return res.json({
+    return await sendJsonAfterPersistence(res, {
       success: true,
       studentId: cleanId,
       matricNumber: student.matricNumber,
@@ -488,25 +489,25 @@ progressionRouter.post(
   async (req: AuthenticatedRequest, res: Response) => {
     const cleanId = String(req.params.studentId || '').trim();
     if (!cleanId || cleanId.length > 200) {
-      return res.status(400).json({ success: false, message: 'A valid student ID is required.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'A valid student ID is required.' });
     }
 
     const state = db.getState();
     const student = (state.students || []).find((s: any) => s.id === cleanId);
     if (!student) {
-      return res.status(404).json({ success: false, message: 'Student record not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Student record not found.' });
     }
 
     const programme = (state.programmes || []).find((p: any) => p.id === student.programmeId);
     if (!programme || programme.qualification !== 'ND') {
-      return res.status(422).json({
+      res.status(422); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Automated curriculum assignment currently supports National Diploma students only.',
       });
     }
 
     if (!student.sessionAdmitted || !student.programmeId) {
-      return res.status(422).json({
+      res.status(422); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'The student programme and admission cohort must be complete before curriculum assignment.',
       });
@@ -539,7 +540,7 @@ progressionRouter.post(
         ipAddress: clientIp(req),
       });
       const statusCode = result.status === 'REVIEW_REQUIRED' ? 202 : 200;
-      return res.status(statusCode).json({ success: true, assignment: result });
+      res.status(statusCode); return await sendJsonAfterPersistence(res, { success: true, assignment: result });
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (
@@ -547,9 +548,9 @@ progressionRouter.post(
           msg
         )
       ) {
-        return res.status(409).json({ success: false, message: msg });
+        res.status(409); return await sendJsonAfterPersistence(res, { success: false, message: msg });
       }
-      return res.status(503).json({
+      res.status(503); return await sendJsonAfterPersistence(res, {
         success: false,
         message:
           'Curriculum assignment could not be completed. No partial assignment was committed; verify the temporary database and review the assignment constraints.',
@@ -655,12 +656,12 @@ progressionRouter.post(
     const state = db.getState();
     const student = (state.students || []).find((s: any) => s.id === cleanId);
     if (!student) {
-      return res.status(404).json({ success: false, message: 'Student record not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Student record not found.' });
     }
 
     const actor = req.user!;
     if (!canSubmitOwnStudentException(actor, student)) {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Students may submit exceptions only for their own academic record.',
       });
@@ -668,7 +669,7 @@ progressionRouter.post(
 
     const programme = (state.programmes || []).find((p: any) => p.id === student.programmeId);
     if (!programme || programme.qualification !== 'ND') {
-      return res.status(422).json({
+      res.status(422); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Curriculum exceptions currently support National Diploma students only.',
       });
@@ -679,7 +680,7 @@ progressionRouter.post(
     const courseId = typeof body.courseId === 'string' ? body.courseId.trim() : '';
     const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
     if ((action !== 'ADD_COURSE' && action !== 'EXCLUDE_COURSE') || !courseId || !reason) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Action, course ID and reason are required.',
       });
@@ -687,25 +688,25 @@ progressionRouter.post(
 
     const course = (state.courses || []).find((c: any) => c.id === courseId);
     if (!course) {
-      return res.status(404).json({
+      res.status(404); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Course was not found in the institutional catalogue.',
       });
     }
     if (!course.isCompulsory || (course.level !== 'ND I' && course.level !== 'ND II')) {
-      return res.status(422).json({
+      res.status(422); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Only compulsory ND I or ND II courses can be used for a curriculum exception.',
       });
     }
     if (course.programmeId && course.programmeId !== student.programmeId) {
-      return res.status(422).json({
+      res.status(422); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'The selected course belongs to a different programme.',
       });
     }
     if (!course.programmeId && course.departmentId !== student.departmentId) {
-      return res.status(422).json({
+      res.status(422); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'The selected course is not assigned to the student programme or department.',
       });
@@ -732,14 +733,14 @@ progressionRouter.post(
         details: { studentId: cleanId, exceptionId: result.id, action, courseId },
         ipAddress: clientIp(req),
       });
-      return res.status(201).json({ success: true, exception: result });
+      res.status(201); return await sendJsonAfterPersistence(res, { success: true, exception: result });
     } catch (err) {
       const msg =
         err instanceof Error && err.message
           ? err.message
           : 'Curriculum exception could not be submitted.';
       const conflict = /already|must have|not currently|not already|no longer current/i.test(msg);
-      return res.status(conflict ? 409 : 400).json({ success: false, message: msg });
+      res.status(conflict ? 409 : 400); return await sendJsonAfterPersistence(res, { success: false, message: msg });
     }
   }
 );
@@ -753,10 +754,10 @@ progressionRouter.post(
     const decision = body.decision;
     const reason = typeof body.reason === 'string' ? body.reason.trim() : null;
     if (decision !== 'APPROVE' && decision !== 'REJECT') {
-      return res.status(400).json({ success: false, message: 'Decision must be APPROVE or REJECT.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Decision must be APPROVE or REJECT.' });
     }
     if (decision === 'REJECT' && !reason) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'A reason is required when rejecting an exception.',
       });
@@ -787,7 +788,7 @@ progressionRouter.post(
         },
         ipAddress: clientIp(req),
       });
-      return res.json({ success: true, result });
+      return await sendJsonAfterPersistence(res, { success: true, result });
     } catch (err) {
       const msg =
         err instanceof Error && err.message
@@ -795,7 +796,7 @@ progressionRouter.post(
           : 'Curriculum exception review could not be completed.';
       const notFound = /not found/i.test(msg);
       const conflict = /only a |cannot |no longer current|could not be excluded/i.test(msg);
-      return res.status(notFound ? 404 : conflict ? 409 : 400).json({ success: false, message: msg });
+      res.status(notFound ? 404 : conflict ? 409 : 400); return await sendJsonAfterPersistence(res, { success: false, message: msg });
     }
   }
 );
@@ -810,7 +811,7 @@ progressionRouter.post(
     const academicSession =
       typeof body.academicSession === 'string' ? body.academicSession.trim() : '';
     if (!cleanId || !academicSession) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Student ID and academic session are required.',
       });
@@ -819,12 +820,12 @@ progressionRouter.post(
     const state = db.getState();
     const student = (state.students || []).find((s: any) => s.id === cleanId);
     if (!student) {
-      return res.status(404).json({ success: false, message: 'Student record not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Student record not found.' });
     }
 
     const programme = (state.programmes || []).find((p: any) => p.id === student.programmeId);
     if (!programme || programme.qualification !== 'ND') {
-      return res.status(422).json({
+      res.status(422); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Progression currently supports National Diploma students only.',
       });
@@ -848,12 +849,12 @@ progressionRouter.post(
         details: { studentId: cleanId, academicSession, created: result.created },
         ipAddress: clientIp(req),
       });
-      return res.status(result.created ? 201 : 200).json({ success: true, ...result });
+      res.status(result.created ? 201 : 200); return await sendJsonAfterPersistence(res, { success: true, ...result });
     } catch (err) {
       const msg =
         err instanceof Error && err.message ? err.message : 'Progression could not be initialized.';
       const status = /required|assignment|programme|snapshots/i.test(msg) ? 409 : 503;
-      return res.status(status).json({ success: false, message: msg });
+      res.status(status); return await sendJsonAfterPersistence(res, { success: false, message: msg });
     }
   }
 );
@@ -895,7 +896,7 @@ function switchActiveSemesterAfterAdvancement(
   return { currentSession: nextSess, currentSemester: nextSem, switched: true };
 }
 
-function handleLiveProgressionAdvance(req: AuthenticatedRequest, res: Response) {
+async function handleLiveProgressionAdvance(req: AuthenticatedRequest, res: Response) {
   const cleanId = String(req.params.studentId || '').trim();
   const body = req.body || {};
   const academicSession =
@@ -903,7 +904,7 @@ function handleLiveProgressionAdvance(req: AuthenticatedRequest, res: Response) 
       ? body.academicSession.trim()
       : String(db.getState().settings?.currentSession || '2026/2027');
   if (!cleanId || !academicSession) {
-    return res.status(400).json({
+    res.status(400); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'Student ID and academic session are required.',
     });
@@ -912,15 +913,15 @@ function handleLiveProgressionAdvance(req: AuthenticatedRequest, res: Response) 
   const state = db.getState();
   const student = (state.students || []).find((s: any) => s.id === cleanId);
   if (!student) {
-    return res.status(404).json({ success: false, message: 'Student record not found.' });
+    res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Student record not found.' });
   }
 
   const actor = req.user!;
   if (actor.role === 'DEAN' && !canDeanAccessSchoolRecord(state, actor, student.schoolId, student.departmentId)) {
-    return res.status(403).json({ success: false, message: PERMISSION_DENIED_MESSAGE });
+    res.status(403); return await sendJsonAfterPersistence(res, { success: false, message: PERMISSION_DENIED_MESSAGE });
   }
   if (actor.role === 'HOD' && actor.departmentId !== student.departmentId) {
-    return res.status(403).json({
+    res.status(403); return await sendJsonAfterPersistence(res, {
       success: false,
       message: PERMISSION_DENIED_MESSAGE,
     });
@@ -956,7 +957,7 @@ function handleLiveProgressionAdvance(req: AuthenticatedRequest, res: Response) 
       },
       ipAddress: clientIp(req),
     });
-    return res.json({
+    return await sendJsonAfterPersistence(res, {
       success: true,
       decision,
       progression: decision,
@@ -977,14 +978,18 @@ progressionRouter.post(
   '/students/:studentId/advance',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'DEAN', 'RECTOR'),
-  handleLiveProgressionAdvance
+  async (req: AuthenticatedRequest, res: Response) => {
+    await handleLiveProgressionAdvance(req, res);
+  }
 );
 
 progressionRouter.post(
   '/students/:studentId/progression/advance',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'DEAN', 'RECTOR'),
-  handleLiveProgressionAdvance
+  async (req: AuthenticatedRequest, res: Response) => {
+    await handleLiveProgressionAdvance(req, res);
+  }
 );
 
 const activeBulkAdvanceLocks = new Set<string>();
@@ -993,7 +998,7 @@ progressionRouter.post(
   '/bulk-advance',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'DEAN', 'RECTOR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const actor = req.user!;
     const body = req.body || {};
     const rawIds: unknown[] = Array.isArray(body.studentIds) ? body.studentIds : [];
@@ -1006,13 +1011,13 @@ progressionRouter.post(
         : String(db.getState().settings?.currentSession || '2026/2027');
 
     if (studentIds.length === 0) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Select at least one student for bulk advancement.',
       });
     }
     if (studentIds.length > 500) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Bulk advancement is limited to 500 students per batch.',
       });
@@ -1020,7 +1025,7 @@ progressionRouter.post(
 
     const lockKey = `${actor.id}:${academicSession}`;
     if (activeBulkAdvanceLocks.has(lockKey)) {
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'A bulk advancement batch is already in progress. Please wait for it to finish.',
       });
@@ -1175,7 +1180,7 @@ progressionRouter.post(
         ipAddress: clientIp(req),
       });
 
-      return res.json({
+      return await sendJsonAfterPersistence(res, {
         success: true,
         academicSession,
         totalRequested: studentIds.length,
@@ -1216,7 +1221,7 @@ progressionRouter.post(
   '/advancement-requests',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'DEAN', 'HOD'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const state = db.getState();
     const actor = req.user!;
     const body = req.body || {};
@@ -1226,7 +1231,7 @@ progressionRouter.post(
       ? [String(body.studentId).trim()]
       : [];
     if (studentIds.length === 0) {
-      return res.status(400).json({ success: false, message: 'Select at least one student to initiate advancement.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Select at least one student to initiate advancement.' });
     }
     const targetSession = String(body.targetSession || state.settings?.currentSession || '2026/2027').trim();
     if (!Array.isArray(state.advancementRequests)) state.advancementRequests = [];
@@ -1236,10 +1241,10 @@ progressionRouter.post(
       const student = (state.students || []).find((s: any) => s.id === sid);
       if (!student) continue;
       if (actor.role === 'HOD' && student.departmentId !== actor.departmentId) {
-        return res.status(403).json({ success: false, message: PERMISSION_DENIED_MESSAGE });
+        res.status(403); return await sendJsonAfterPersistence(res, { success: false, message: PERMISSION_DENIED_MESSAGE });
       }
       if (actor.role === 'DEAN' && !canDeanAccessSchoolRecord(state, actor, student.schoolId, student.departmentId)) {
-        return res.status(403).json({ success: false, message: PERMISSION_DENIED_MESSAGE });
+        res.status(403); return await sendJsonAfterPersistence(res, { success: false, message: PERMISSION_DENIED_MESSAGE });
       }
       const alreadyPending = state.advancementRequests.some(
         (r: any) => r.studentId === sid && r.targetSession === targetSession && r.status === 'PENDING'
@@ -1268,7 +1273,7 @@ progressionRouter.post(
     }
 
     db.saveState();
-    return res.status(201).json({ success: true, requests: created });
+    res.status(201); return await sendJsonAfterPersistence(res, { success: true, requests: created });
   }
 );
 
@@ -1276,23 +1281,23 @@ progressionRouter.patch(
   '/advancement-requests/:requestId/review',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'DEAN', 'RECTOR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const requestId = String(req.params.requestId || '').trim();
     const state = db.getState();
     const request = (state.advancementRequests || []).find((r: any) => r.id === requestId);
     if (!request) {
-      return res.status(404).json({ success: false, message: 'Advancement request not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Advancement request not found.' });
     }
     const actor = req.user!;
     if (actor.role === 'DEAN' && !canDeanAccessSchoolRecord(state, actor, request.schoolId, request.departmentId)) {
-      return res.status(403).json({ success: false, message: PERMISSION_DENIED_MESSAGE });
+      res.status(403); return await sendJsonAfterPersistence(res, { success: false, message: PERMISSION_DENIED_MESSAGE });
     }
     if (request.status !== 'PENDING') {
-      return res.status(409).json({ success: false, message: 'This advancement request has already been reviewed.' });
+      res.status(409); return await sendJsonAfterPersistence(res, { success: false, message: 'This advancement request has already been reviewed.' });
     }
     const decision = String(req.body?.decision || '').toUpperCase();
     if (decision !== 'APPROVE' && decision !== 'REJECT') {
-      return res.status(400).json({ success: false, message: 'Decision must be APPROVE or REJECT.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Decision must be APPROVE or REJECT.' });
     }
     request.reviewedByUserId = actor.id;
     request.reviewedByName = `${actor.fullName} (${actor.role})`;
@@ -1314,7 +1319,7 @@ progressionRouter.patch(
           activePeriod = switchActiveSemesterAfterAdvancement(state, actor, req);
         }
       } catch (err) {
-        return res.status(409).json({
+        res.status(409); return await sendJsonAfterPersistence(res, {
           success: false,
           message: err instanceof Error ? err.message : 'Unable to execute advancement.',
         });
@@ -1324,7 +1329,7 @@ progressionRouter.patch(
     }
 
     db.saveState();
-    return res.json({ success: true, request, progression: progressionOutcome, activePeriod });
+    return await sendJsonAfterPersistence(res, { success: true, request, progression: progressionOutcome, activePeriod });
   }
 );
 
@@ -1332,21 +1337,21 @@ progressionRouter.post(
   '/students/:studentId/approve-graduation',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'DEAN', 'RECTOR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const cleanId = String(req.params.studentId || '').trim();
     if (!cleanId) {
-      return res.status(400).json({ success: false, message: 'Student ID is required.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Student ID is required.' });
     }
 
     const state = db.getState();
     const student = (state.students || []).find((s: any) => s.id === cleanId);
     if (!student) {
-      return res.status(404).json({ success: false, message: 'Student record not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Student record not found.' });
     }
 
     const actor = req.user!;
     if (actor.role === 'DEAN' && !canDeanAccessSchoolRecord(state, actor, student.schoolId, student.departmentId)) {
-      return res.status(403).json({ success: false, message: PERMISSION_DENIED_MESSAGE });
+      res.status(403); return await sendJsonAfterPersistence(res, { success: false, message: PERMISSION_DENIED_MESSAGE });
     }
 
     const body = req.body || {};
@@ -1386,7 +1391,7 @@ progressionRouter.post(
       });
 
       const linkedUser = (state.users || []).find((u: any) => u.id === student.userId);
-      return res.json({
+      return await sendJsonAfterPersistence(res, {
         success: true,
         decision: outcome.decision,
         progression: outcome.decision,
@@ -1406,7 +1411,7 @@ progressionRouter.post(
         : /already|withdrawn|not yet eligible|must be published|must advance|only|configured|outstanding|blocked|failed|minimum|passed|required/i.test(msg)
         ? 409
         : 400;
-      return res.status(status).json({ success: false, message: msg });
+      res.status(status); return await sendJsonAfterPersistence(res, { success: false, message: msg });
     }
   }
 );
@@ -1415,7 +1420,7 @@ progressionRouter.post(
   '/bulk-approve-graduation',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'DEAN', 'RECTOR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const actor = req.user!;
     const actorLabel = `${actor.fullName} (${actor.role})`;
     const body = req.body || {};
@@ -1430,13 +1435,13 @@ progressionRouter.post(
     const notes = typeof body.notes === 'string' && body.notes.trim() ? body.notes.trim() : undefined;
 
     if (studentIds.length === 0) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Select at least one eligible student for graduation approval.',
       });
     }
     if (studentIds.length > 500) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Batch graduation approval is limited to 500 students per batch.',
       });
@@ -1539,7 +1544,7 @@ progressionRouter.post(
       ipAddress: clientIp(req),
     });
 
-    return res.json({
+    return await sendJsonAfterPersistence(res, {
       success: true,
       totalRequested: studentIds.length,
       approvedCount,
@@ -1556,7 +1561,7 @@ progressionRouter.post(
   async (req: AuthenticatedRequest, res: Response) => {
     const actor = req.user!;
     if (!canApproveExtensionYearThreeManagementPass(actor)) {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Only the Rector or SUPER_ADMIN may approve an Extension Year 3 management pass.',
       });
@@ -1568,7 +1573,7 @@ progressionRouter.post(
       typeof body.academicSession === 'string' ? body.academicSession.trim() : '';
     const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
     if (!cleanId || !academicSession || !reason) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Student ID, academic session and approval reason are required.',
       });
@@ -1577,12 +1582,12 @@ progressionRouter.post(
     const state = db.getState();
     const student = (state.students || []).find((s: any) => s.id === cleanId);
     if (!student) {
-      return res.status(404).json({ success: false, message: 'Student record not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Student record not found.' });
     }
 
     const prog = (state.programmes || []).find((p: any) => p.id === student.programmeId);
     if (!prog || prog.qualification !== 'ND') {
-      return res.status(422).json({
+      res.status(422); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Management pass currently supports National Diploma students only.',
       });
@@ -1603,7 +1608,7 @@ progressionRouter.post(
       }
 
       if (reqRows.length === 0) {
-        return res.status(409).json({
+        res.status(409); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'No effective required-course snapshots exist for this student.',
         });
@@ -1637,7 +1642,7 @@ progressionRouter.post(
       }
 
       if (outstandingCourseIds.length === 0) {
-        return res.status(409).json({
+        res.status(409); return await sendJsonAfterPersistence(res, {
           success: false,
           message:
             'All effective required courses have published passing results; use normal academic clearance instead.',
@@ -1667,7 +1672,7 @@ progressionRouter.post(
         },
         ipAddress: clientIp(req),
       });
-      return res.json({ success: true, progression: result });
+      return await sendJsonAfterPersistence(res, { success: true, progression: result });
     } catch (err) {
       const msg =
         err instanceof Error && err.message ? err.message : 'Management pass could not be approved.';
@@ -1675,7 +1680,7 @@ progressionRouter.post(
         /not found|programme|only to students|only be available|Extension Year 3|outstanding course/i.test(
           msg
         );
-      return res.status(conflict ? 409 : 503).json({ success: false, message: msg });
+      res.status(conflict ? 409 : 503); return await sendJsonAfterPersistence(res, { success: false, message: msg });
     }
   }
 );
@@ -1762,7 +1767,7 @@ progressionRouter.post(
     const programmeId = typeof body.programmeId === 'string' ? body.programmeId.trim() : '';
     const cohortSession = typeof body.cohortSession === 'string' ? body.cohortSession.trim() : '';
     if (!programmeId || !cohortSession) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Programme ID and cohort session are required.',
       });
@@ -1771,13 +1776,13 @@ progressionRouter.post(
     const state = db.getState();
     const programme = (state.programmes || []).find((p: any) => p.id === programmeId);
     if (!programme) {
-      return res.status(404).json({
+      res.status(404); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Programme not found in the institutional catalogue.',
       });
     }
     if (!hasProgrammeScope(req.user, programmeId)) {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'You do not have academic authority over this programme.',
       });
@@ -1799,7 +1804,7 @@ progressionRouter.post(
         },
         ipAddress: clientIp(req),
       });
-      return res.status(201).json({ success: true, mapping });
+      res.status(201); return await sendJsonAfterPersistence(res, { success: true, mapping });
     } catch (err) {
       return sendMappingError(res, err);
     }
@@ -1815,22 +1820,22 @@ progressionRouter.post(
     const body = req.body || {};
     const courseId = typeof body.courseId === 'string' ? body.courseId.trim() : '';
     if (!courseId) {
-      return res.status(400).json({ success: false, message: 'Course ID is required.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Course ID is required.' });
     }
 
     try {
       const mapping = await getCurriculumMapping(mappingId);
       if (!mapping) {
-        return res.status(404).json({ success: false, message: 'Curriculum mapping not found.' });
+        res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Curriculum mapping not found.' });
       }
       if (!hasProgrammeScope(req.user, mapping.programmeId)) {
-        return res.status(403).json({
+        res.status(403); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'You do not have academic authority over this programme.',
         });
       }
       if (mapping.status !== 'DRAFT') {
-        return res.status(409).json({
+        res.status(409); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'Courses can only be changed while a mapping is in DRAFT status.',
         });
@@ -1840,7 +1845,7 @@ progressionRouter.post(
       const programme = (state.programmes || []).find((p: any) => p.id === mapping.programmeId);
       const course = (state.courses || []).find((c: any) => c.id === courseId);
       if (!programme || !course) {
-        return res.status(404).json({
+        res.status(404); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'Programme or course was not found in the institutional catalogue.',
         });
@@ -1848,7 +1853,7 @@ progressionRouter.post(
 
       const structure = programme.academicStructure;
       if (!structure || typeof structure !== 'object' || !Array.isArray(structure.stages) || structure.stages.length === 0) {
-        return res.status(422).json({
+        res.status(422); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'Configure the programme academic stages and periods before creating curriculum mappings.',
         });
@@ -1859,13 +1864,13 @@ progressionRouter.post(
       const classification =
         typeof body.classification === 'string' ? body.classification.trim().toUpperCase() : '';
       if (!stageCode || !periodCode) {
-        return res.status(400).json({
+        res.status(400); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'Stage code and period code are required.',
         });
       }
       if (!['COMPULSORY', 'ELECTIVE', 'OPTIONAL'].includes(classification)) {
-        return res.status(400).json({
+        res.status(400); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'Classification must be COMPULSORY, ELECTIVE or OPTIONAL.',
         });
@@ -1873,27 +1878,27 @@ progressionRouter.post(
 
       const stage = structure.stages.find((st: any) => st.code === stageCode);
       if (!stage) {
-        return res.status(422).json({
+        res.status(422); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'The selected stage is not configured for this programme.',
         });
       }
       const period = (stage.periods || []).find((pr: any) => pr.code === periodCode);
       if (!period) {
-        return res.status(422).json({
+        res.status(422); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'The selected period is not configured within the selected stage.',
         });
       }
 
       if (course.programmeId && course.programmeId !== programme.id) {
-        return res.status(422).json({
+        res.status(422); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'The selected course belongs to a different programme.',
         });
       }
       if (!course.programmeId && course.departmentId !== programme.departmentId) {
-        return res.status(422).json({
+        res.status(422); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'The selected course is not assigned to this programme or its department.',
         });
@@ -1931,7 +1936,7 @@ progressionRouter.post(
         details: { mappingId: mapping.id, courseId: course.id, courseCode: course.code },
         ipAddress: clientIp(req),
       });
-      return res.status(201).json({ success: true, course: result });
+      res.status(201); return await sendJsonAfterPersistence(res, { success: true, course: result });
     } catch (err) {
       return sendMappingError(res, err);
     }
@@ -1948,10 +1953,10 @@ progressionRouter.delete(
     try {
       const mapping = await getCurriculumMapping(mappingId);
       if (!mapping) {
-        return res.status(404).json({ success: false, message: 'Curriculum mapping not found.' });
+        res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Curriculum mapping not found.' });
       }
       if (!hasProgrammeScope(req.user, mapping.programmeId)) {
-        return res.status(403).json({
+        res.status(403); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'You do not have academic authority over this programme.',
         });
@@ -1966,7 +1971,7 @@ progressionRouter.delete(
         details: { mappingId, courseId },
         ipAddress: clientIp(req),
       });
-      return res.json({ success: true, result });
+      return await sendJsonAfterPersistence(res, { success: true, result });
     } catch (err) {
       return sendMappingError(res, err);
     }
@@ -1982,10 +1987,10 @@ progressionRouter.post(
     try {
       const mapping = await getCurriculumMapping(mappingId);
       if (!mapping) {
-        return res.status(404).json({ success: false, message: 'Curriculum mapping not found.' });
+        res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Curriculum mapping not found.' });
       }
       if (!hasProgrammeScope(req.user, mapping.programmeId)) {
-        return res.status(403).json({
+        res.status(403); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'You do not have academic authority over this programme.',
         });
@@ -2000,7 +2005,7 @@ progressionRouter.post(
         details: { mappingId },
         ipAddress: clientIp(req),
       });
-      return res.json({ success: true, result });
+      return await sendJsonAfterPersistence(res, { success: true, result });
     } catch (err) {
       return sendMappingError(res, err);
     }
@@ -2017,10 +2022,10 @@ progressionRouter.post(
     const decision = body.decision;
     const reason = typeof body.reason === 'string' ? body.reason.trim() : null;
     if (decision !== 'APPROVE' && decision !== 'REJECT') {
-      return res.status(400).json({ success: false, message: 'Decision must be APPROVE or REJECT.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Decision must be APPROVE or REJECT.' });
     }
     if (decision === 'REJECT' && !reason) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'A reason is required when rejecting a mapping.',
       });
@@ -2045,7 +2050,7 @@ progressionRouter.post(
         },
         ipAddress: clientIp(req),
       });
-      return res.json({ success: true, result });
+      return await sendJsonAfterPersistence(res, { success: true, result });
     } catch (err) {
       return sendMappingError(res, err);
     }

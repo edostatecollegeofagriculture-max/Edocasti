@@ -68,6 +68,8 @@ import {
   reassessAllNdStudentsGraduation,
   reassessAndSyncNdGraduation,
 } from '../services/progression';
+import { resetApplicationAdmissionState } from '../services/admissionReset';
+import { sendJsonAfterPersistence } from './persistenceResponse';
 
 const apiRouter = Router();
 
@@ -259,12 +261,12 @@ apiRouter.post(
   '/staging/demo-data/seed',
   authenticateToken,
   requireExactSuperAdmin,
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     try {
       const actor = req.user!;
-      return res.json(seedDemoAcademicData({ id: actor.id, email: actor.email }));
+      return await sendJsonAfterPersistence(res, seedDemoAcademicData({ id: actor.id, email: actor.email }));
     } catch (err: any) {
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: err?.message || 'Unable to seed demo data.',
       });
@@ -276,12 +278,12 @@ apiRouter.post(
   '/staging/demo-data/unseed',
   authenticateToken,
   requireExactSuperAdmin,
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     try {
       const actor = req.user!;
-      return res.json(unseedDemoAcademicData({ id: actor.id, email: actor.email }));
+      return await sendJsonAfterPersistence(res, unseedDemoAcademicData({ id: actor.id, email: actor.email }));
     } catch (err: any) {
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: err?.message || 'Unable to unseed demo data.',
       });
@@ -293,12 +295,12 @@ apiRouter.post(
   '/staging/demo-data/preserve-student-cleanup',
   authenticateToken,
   requireExactSuperAdmin,
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     try {
       const actor = req.user!;
-      return res.json(preserveEditedDemoStudentAndClean({ id: actor.id, email: actor.email }));
+      return await sendJsonAfterPersistence(res, preserveEditedDemoStudentAndClean({ id: actor.id, email: actor.email }));
     } catch (err: any) {
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: err?.message || 'Unable to safely clean demo data.',
       });
@@ -310,12 +312,12 @@ apiRouter.post(
   '/staging/demo-data/empty-except-users',
   authenticateToken,
   requireExactSuperAdmin,
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     try {
       const actor = req.user!;
-      return res.json(emptyDatabaseExceptUsers({ id: actor.id, email: actor.email }));
+      return await sendJsonAfterPersistence(res, emptyDatabaseExceptUsers({ id: actor.id, email: actor.email }));
     } catch (err: any) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: err?.message || 'Unable to empty database.',
       });
@@ -327,12 +329,12 @@ apiRouter.post(
   '/staging/demo-data/reseed-defaults',
   authenticateToken,
   requireExactSuperAdmin,
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     try {
       const actor = req.user!;
-      return res.json(reseedDatabaseDefaultsPreservingUsers({ id: actor.id, email: actor.email }));
+      return await sendJsonAfterPersistence(res, reseedDatabaseDefaultsPreservingUsers({ id: actor.id, email: actor.email }));
     } catch (err: any) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: err?.message || 'Unable to reseed default data.',
       });
@@ -344,12 +346,12 @@ apiRouter.post(
   '/staging/demo-data/seed-general-agric',
   authenticateToken,
   requireExactSuperAdmin,
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     try {
       const actor = req.user!;
-      return res.json(seedGeneralAgricDepartmentAndProgramme({ id: actor.id, email: actor.email }));
+      return await sendJsonAfterPersistence(res, seedGeneralAgricDepartmentAndProgramme({ id: actor.id, email: actor.email }));
     } catch (err: any) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: err?.message || 'Unable to seed General Agriculture programme data.',
       });
@@ -528,11 +530,11 @@ apiRouter.get(
 
 // ==================== AUTHENTICATION ====================
 
-apiRouter.post('/auth/login', (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post('/auth/login', async (req: AuthenticatedRequest, res: Response) => {
   const { email, username, identifier, password } = req.body || {};
   const loginRaw = String(identifier || email || username || '').trim();
   if (!loginRaw || !password) {
-    return res.status(400).json({ success: false, message: 'Email/username and password are required.' });
+    res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Email/username and password are required.' });
   }
 
   const state = db.getState();
@@ -556,7 +558,7 @@ apiRouter.post('/auth/login', (req: AuthenticatedRequest, res: Response) => {
       details: { email, reason: 'User not found' },
       ipAddress: ip,
     });
-    return res.status(401).json({ success: false, message: 'Invalid email or password.' });
+    res.status(401); return await sendJsonAfterPersistence(res, { success: false, message: 'Invalid email or password.' }, undefined, { persistOnError: true });
   }
 
   if (user.isLocked) {
@@ -568,14 +570,14 @@ apiRouter.post('/auth/login', (req: AuthenticatedRequest, res: Response) => {
       details: { email },
       ipAddress: ip,
     });
-    return res.status(403).json({
+    res.status(403); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'Account is locked. Please contact the ICT Administrator.',
-    });
+    }, undefined, { persistOnError: true });
   }
 
   if (user.isActive === false) {
-    return res.status(403).json({ success: false, message: 'Account is deactivated.' });
+    res.status(403); return await sendJsonAfterPersistence(res, { success: false, message: 'Account is deactivated.' });
   }
 
   if (!verifyPassword(String(password), String(user.passwordHash || ''))) {
@@ -592,10 +594,10 @@ apiRouter.post('/auth/login', (req: AuthenticatedRequest, res: Response) => {
       details: { email, attempts: user.failedLoginAttempts },
       ipAddress: ip,
     });
-    return res.status(401).json({
+    res.status(401); return await sendJsonAfterPersistence(res, {
       success: false,
       message: user.isLocked ? 'Account locked after 5 failed attempts.' : 'Invalid email or password.',
-    });
+    }, undefined, { persistOnError: true });
   }
 
   user.failedLoginAttempts = 0;
@@ -611,17 +613,17 @@ apiRouter.post('/auth/login', (req: AuthenticatedRequest, res: Response) => {
     ipAddress: ip,
   });
 
-  return res.json({
+  return await sendJsonAfterPersistence(res, {
     success: true,
     token,
     user: serializeAuthUser(state, user),
   });
 });
 
-apiRouter.post('/auth/register-applicant', (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post('/auth/register-applicant', async (req: AuthenticatedRequest, res: Response) => {
   const { email, password, fullName, phone, photoUrl, username } = req.body || {};
   if (!email || !password || !fullName) {
-    return res.status(400).json({
+    res.status(400); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'Email, password, and full name are required.',
     });
@@ -631,13 +633,13 @@ apiRouter.post('/auth/register-applicant', (req: AuthenticatedRequest, res: Resp
   const cleanEmail = String(email).toLowerCase().trim();
   const cleanUsername = String(username || cleanEmail.split('@')[0] || '').toLowerCase().trim();
   if ((state.users || []).some((u: any) => String(u.email || '').toLowerCase() === cleanEmail)) {
-    return res.status(409).json({
+    res.status(409); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'An account with this email address already exists.',
     });
   }
   if (cleanUsername && (state.users || []).some((u: any) => String(u.username || '').toLowerCase() === cleanUsername)) {
-    return res.status(409).json({
+    res.status(409); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'This username is already taken.',
     });
@@ -669,7 +671,7 @@ apiRouter.post('/auth/register-applicant', (req: AuthenticatedRequest, res: Resp
     ipAddress: clientIp(req),
   });
   const token = generateToken(newUser);
-  return res.status(201).json({
+  res.status(201); return await sendJsonAfterPersistence(res, {
     success: true,
     token,
     user: serializeAuthUser(state, newUser),
@@ -684,11 +686,11 @@ apiRouter.get('/auth/me', authenticateToken, (req: AuthenticatedRequest, res: Re
   });
 });
 
-apiRouter.put('/auth/profile', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+apiRouter.put('/auth/profile', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   const state = db.getState();
   const user = (state.users || []).find((u: any) => u.id === req.user!.id);
   if (!user) {
-    return res.status(404).json({ success: false, message: 'User not found.' });
+    res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'User not found.' });
   }
 
   const body = req.body || {};
@@ -706,7 +708,7 @@ apiRouter.put('/auth/profile', authenticateToken, (req: AuthenticatedRequest, re
       isProfilePhotoLocked(state, user) &&
       (!existingPhotos.has(photoUrl) || photoUrl !== String(user.photoUrl || ''))
     ) {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Profile picture cannot be modified after admission has been offered.',
       });
@@ -732,20 +734,20 @@ apiRouter.put('/auth/profile', authenticateToken, (req: AuthenticatedRequest, re
   }
 
   db.saveState();
-  return res.json({
+  return await sendJsonAfterPersistence(res, {
     success: true,
     user: serializeAuthUser(state, user),
   });
 });
 
-apiRouter.post('/auth/change-password', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post('/auth/change-password', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   const { currentPassword = '', newPassword = '' } = req.body || {};
   const user = req.user!;
   if (!verifyPassword(String(currentPassword), String(user.passwordHash || ''))) {
-    return res.status(400).json({ success: false, message: 'Incorrect current password.' });
+    res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Incorrect current password.' });
   }
   if (!newPassword || String(newPassword).length < 6) {
-    return res.status(400).json({
+    res.status(400); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'New password must be at least 6 characters.',
     });
@@ -761,13 +763,13 @@ apiRouter.post('/auth/change-password', authenticateToken, (req: AuthenticatedRe
     details: {},
     ipAddress: clientIp(req),
   });
-  return res.json({ success: true, message: 'Password updated successfully.' });
+  return await sendJsonAfterPersistence(res, { success: true, message: 'Password updated successfully.' });
 });
 
-apiRouter.post('/auth/forgot-password', (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post('/auth/forgot-password', async (req: AuthenticatedRequest, res: Response) => {
   const cleanEmail = String((req.body || {}).email || '').toLowerCase().trim();
   if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-    return res.status(400).json({
+    res.status(400); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'Please enter a valid email address.',
     });
@@ -824,7 +826,7 @@ apiRouter.post('/auth/forgot-password', (req: AuthenticatedRequest, res: Respons
     db.saveState();
   }
 
-  return res.json({
+  return await sendJsonAfterPersistence(res, {
     success: true,
     message:
       'If an active account matches that email address, a time-limited reset token has been generated (15-minute expiry). In environments without an outbound email relay, contact the ICT/Registry Helpdesk for your reset token.',
@@ -838,19 +840,19 @@ apiRouter.post('/auth/forgot-password', (req: AuthenticatedRequest, res: Respons
   });
 });
 
-apiRouter.post('/auth/reset-password', (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post('/auth/reset-password', async (req: AuthenticatedRequest, res: Response) => {
   const { token = '', newPassword = '' } = req.body || {};
   const cleanToken = String(token || '').trim();
   const cleanPassword = String(newPassword || '');
 
   if (!cleanToken || cleanToken.length < 16) {
-    return res.status(400).json({
+    res.status(400); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'A valid password reset token is required.',
     });
   }
   if (cleanPassword.length < 6) {
-    return res.status(400).json({
+    res.status(400); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'New password must be at least 6 characters long.',
     });
@@ -864,13 +866,13 @@ apiRouter.post('/auth/reset-password', (req: AuthenticatedRequest, res: Response
   const record = state.passwordResetTokens.find((t: any) => t.tokenHash === tokenHash);
 
   if (!record || record.usedAt) {
-    return res.status(400).json({
+    res.status(400); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'This password reset token is invalid or has already been used.',
     });
   }
   if (new Date(record.expiresAt).getTime() <= Date.now()) {
-    return res.status(400).json({
+    res.status(400); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'This password reset token has expired. Please request a new reset token.',
     });
@@ -878,7 +880,7 @@ apiRouter.post('/auth/reset-password', (req: AuthenticatedRequest, res: Response
 
   const user = (state.users || []).find((u: any) => u.id === record.userId);
   if (!user || user.isActive === false) {
-    return res.status(404).json({
+    res.status(404); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'Account associated with this reset token was not found or is inactive.',
     });
@@ -902,7 +904,7 @@ apiRouter.post('/auth/reset-password', (req: AuthenticatedRequest, res: Response
     details: { tokenId: record.id },
     ipAddress: clientIp(req),
   });
-  return res.json({
+  return await sendJsonAfterPersistence(res, {
     success: true,
     message: 'Your password has been reset successfully. You can now sign in with your new password.',
   });
@@ -918,11 +920,11 @@ apiRouter.put(
   '/settings',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const incoming = req.body;
 
     if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Settings must be submitted as an object.',
       });
@@ -999,7 +1001,7 @@ apiRouter.put(
         const maxLength = largeFields.has(key) ? 5000000 : 50000;
 
         if (typeof value !== 'string' || value.length > maxLength) {
-          return res.status(400).json({
+          res.status(400); return await sendJsonAfterPersistence(res, {
             success: false,
             message: `${key} must be a valid string within the allowed length.`,
           });
@@ -1011,7 +1013,7 @@ apiRouter.put(
 
       if (booleanFields.has(key)) {
         if (typeof value !== 'boolean') {
-          return res.status(400).json({
+          res.status(400); return await sendJsonAfterPersistence(res, {
             success: false,
             message: `${key} must be a boolean.`,
           });
@@ -1027,7 +1029,7 @@ apiRouter.put(
           !Number.isFinite(value) ||
           value < 0
         ) {
-          return res.status(400).json({
+          res.status(400); return await sendJsonAfterPersistence(res, {
             success: false,
             message: `${key} must be a valid non-negative number.`,
           });
@@ -1037,14 +1039,14 @@ apiRouter.put(
           (key === 'minJambScore' || key === 'minOLevelCredits') &&
           !Number.isInteger(value)
         ) {
-          return res.status(400).json({
+          res.status(400); return await sendJsonAfterPersistence(res, {
             success: false,
             message: `${key} must be a whole number.`,
           });
         }
 
         if (key === 'logoWatermarkOpacity' && value > 1) {
-          return res.status(400).json({
+          res.status(400); return await sendJsonAfterPersistence(res, {
             success: false,
             message: 'Logo watermark opacity must be between 0 and 1.',
           });
@@ -1054,7 +1056,7 @@ apiRouter.put(
         continue;
       }
 
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: `Unsupported settings field: ${key}.`,
       });
@@ -1081,7 +1083,7 @@ apiRouter.put(
       ipAddress: clientIp(req),
     });
 
-    return res.json({ success: true, settings: state.settings });
+    return await sendJsonAfterPersistence(res, { success: true, settings: state.settings });
   }
 );
 
@@ -1089,7 +1091,7 @@ apiRouter.put(
   '/academics/current-period',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'DEAN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     const currentSession =
       typeof body.currentSession === 'string' ? body.currentSession.trim() : '';
@@ -1097,13 +1099,13 @@ apiRouter.put(
       typeof body.currentSemester === 'string' ? body.currentSemester.trim() : '';
 
     if (!currentSession || currentSession.length > 40) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'A valid academic session (e.g. 2025/2026) is required.',
       });
     }
     if (currentSemester !== 'First Semester' && currentSemester !== 'Second Semester') {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Academic semester must be First Semester or Second Semester.',
       });
@@ -1134,7 +1136,7 @@ apiRouter.put(
       },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, settings: state.settings });
+    return await sendJsonAfterPersistence(res, { success: true, settings: state.settings });
   }
 );
 
@@ -1182,25 +1184,25 @@ apiRouter.post(
   '/users',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     const { email, password, fullName, role } = body;
     if (!email || !password || !fullName || !role) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'All required fields must be provided.',
       });
     }
     const cleanRole = String(role).trim();
     if (!ALLOWED_USER_ROLES.has(cleanRole)) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Invalid user role specified.',
       });
     }
     const actor = req.user!;
     if (cleanRole === 'SUPER_ADMIN' && actor.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Only a SUPER_ADMIN may create or assign the SUPER_ADMIN role.',
       });
@@ -1210,7 +1212,7 @@ apiRouter.post(
     const cleanEmail = String(email).toLowerCase().trim();
     const cleanUsername = body.username ? String(body.username).toLowerCase().trim() : undefined;
     if ((state.users || []).some((u: any) => String(u.email || '').toLowerCase() === cleanEmail)) {
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'User with this email already exists.',
       });
@@ -1242,7 +1244,7 @@ apiRouter.post(
       details: { newUserId: newUser.id, role: newUser.role, email: newUser.email },
       ipAddress: clientIp(req),
     });
-    return res.status(201).json({
+    res.status(201); return await sendJsonAfterPersistence(res, {
       success: true,
       user: {
         id: newUser.id,
@@ -1261,17 +1263,17 @@ apiRouter.patch(
   '/users/:userId/status',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const userId = String(req.params.userId || '');
     const body = req.body || {};
     const state = db.getState();
     const user = (state.users || []).find((u: any) => u.id === userId);
     if (!user) {
-      return res.status(404).json({ success: false, message: 'User not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'User not found.' });
     }
     const actor = req.user!;
     if (user.role === 'SUPER_ADMIN' && actor.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Only a SUPER_ADMIN may modify a SUPER_ADMIN account.',
       });
@@ -1280,13 +1282,13 @@ apiRouter.patch(
       const willDeactivate = body.isActive === false;
       const willLock = body.isLocked === true;
       if ((willDeactivate || willLock) && user.id === actor.id) {
-        return res.status(400).json({
+        res.status(400); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'You cannot deactivate or lock your own SUPER_ADMIN account.',
         });
       }
       if ((willDeactivate || willLock) && countActiveSuperAdmins(state) <= 1) {
-        return res.status(409).json({
+        res.status(409); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'The last active SUPER_ADMIN account cannot be deactivated or locked.',
         });
@@ -1312,7 +1314,7 @@ apiRouter.patch(
       details: { targetUserId: user.id, isActive: user.isActive, isLocked: user.isLocked },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, message: 'User status updated successfully.' });
+    return await sendJsonAfterPersistence(res, { success: true, message: 'User status updated successfully.' });
   }
 );
 
@@ -1320,12 +1322,12 @@ apiRouter.put(
   '/users/:userId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const userId = String(req.params.userId || '');
     const state = db.getState();
     const user = (state.users || []).find((u: any) => u.id === userId);
     if (!user) {
-      return res.status(404).json({ success: false, message: 'User not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'User not found.' });
     }
 
     const actor = req.user!;
@@ -1335,7 +1337,7 @@ apiRouter.put(
       body.role !== undefined && body.role !== null ? String(body.role).trim() : user.role;
 
     if (!ALLOWED_USER_ROLES.has(requestedRole)) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Invalid target role specified.',
       });
@@ -1344,13 +1346,13 @@ apiRouter.put(
       (previousRole === 'SUPER_ADMIN' || requestedRole === 'SUPER_ADMIN') &&
       actor.role !== 'SUPER_ADMIN'
     ) {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Only a SUPER_ADMIN may assign or modify the SUPER_ADMIN role.',
       });
     }
     if (user.id === actor.id && requestedRole !== previousRole) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'You cannot change or demote your own role while signed in.',
       });
@@ -1360,7 +1362,7 @@ apiRouter.put(
       (requestedRole !== 'SUPER_ADMIN' || body.isActive === false || body.isLocked === true) &&
       countActiveSuperAdmins(state) <= 1
     ) {
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Cannot demote or deactivate the last active SUPER_ADMIN account.',
       });
@@ -1426,7 +1428,7 @@ apiRouter.put(
       details: { targetUserId: user.id, fullName: user.fullName, role: user.role },
       ipAddress: clientIp(req),
     });
-    return res.json({
+    return await sendJsonAfterPersistence(res, {
       success: true,
       user: {
         id: user.id,
@@ -1449,19 +1451,19 @@ apiRouter.post(
   '/users/:userId/impersonate',
   authenticateToken,
   requireExactSuperAdmin,
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const userId = String(req.params.userId || '');
     const actor = req.user!;
     const state = db.getState();
     const target = (state.users || []).find((u: any) => u.id === userId);
     if (!target) {
-      return res.status(404).json({ success: false, message: 'Target user not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Target user not found.' });
     }
     if (target.isActive === false) {
-      return res.status(400).json({ success: false, message: 'Cannot act as a deactivated user account.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Cannot act as a deactivated user account.' });
     }
     if (target.isLocked) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Cannot act as a locked user account. Unlock the account first.',
       });
@@ -1481,7 +1483,7 @@ apiRouter.post(
       },
       ipAddress: clientIp(req),
     });
-    return res.json({
+    return await sendJsonAfterPersistence(res, {
       success: true,
       token,
       user: serializeAuthUser(state, target),
@@ -1493,11 +1495,11 @@ apiRouter.delete(
   '/users/:userId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const userId = String(req.params.userId || '');
     const actor = req.user!;
     if (userId === actor.id) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'You cannot delete your own currently active account.',
       });
@@ -1506,17 +1508,17 @@ apiRouter.delete(
     const users = state.users || [];
     const idx = users.findIndex((u: any) => u.id === userId);
     if (idx === -1) {
-      return res.status(404).json({ success: false, message: 'User not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'User not found.' });
     }
     const target = users[idx];
     if (target.role === 'SUPER_ADMIN' && actor.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Only a SUPER_ADMIN may delete a SUPER_ADMIN account.',
       });
     }
     if (target.role === 'SUPER_ADMIN' && countActiveSuperAdmins(state) <= 1) {
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Cannot delete the last active SUPER_ADMIN account.',
       });
@@ -1531,7 +1533,7 @@ apiRouter.delete(
       details: { targetUserId: userId, email: removed?.email },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, message: 'User account deleted.' });
+    return await sendJsonAfterPersistence(res, { success: true, message: 'User account deleted.' });
   }
 );
 
@@ -1545,11 +1547,11 @@ apiRouter.post(
   '/academics/schools',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     const { code, name } = body;
     if (!code || !name) {
-      return res.status(400).json({ success: false, message: 'School code and name are required.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'School code and name are required.' });
     }
     const state = db.getState();
     if (!Array.isArray(state.schools)) state.schools = [];
@@ -1564,7 +1566,7 @@ apiRouter.post(
     };
     state.schools.push(newSchool);
     db.saveState();
-    return res.status(201).json({ success: true, school: newSchool });
+    res.status(201); return await sendJsonAfterPersistence(res, { success: true, school: newSchool });
   }
 );
 
@@ -1572,11 +1574,14 @@ apiRouter.put(
   '/academics/schools/:schoolId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const schoolId = String(req.params.schoolId || '');
     const state = db.getState();
     const school = (state.schools || []).find((s: any) => s.id === schoolId);
-    if (!school) return res.status(404).json({ success: false, message: 'School not found.' });
+    if (!school) {
+      res.status(404);
+      return await sendJsonAfterPersistence(res, { success: false, message: 'School not found.' });
+    }
     const body = req.body || {};
     if (body.code !== undefined) school.code = String(body.code).toUpperCase().trim();
     if (body.name !== undefined) school.name = String(body.name).trim();
@@ -1588,7 +1593,7 @@ apiRouter.put(
     }
     if (typeof body.isActive === 'boolean') school.isActive = body.isActive;
     db.saveState();
-    return res.json({ success: true, school });
+    return await sendJsonAfterPersistence(res, { success: true, school });
   }
 );
 
@@ -1596,14 +1601,17 @@ apiRouter.delete(
   '/academics/schools/:schoolId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const schoolId = String(req.params.schoolId || '');
     const schools = db.getState().schools || [];
     const idx = schools.findIndex((s: any) => s.id === schoolId);
-    if (idx === -1) return res.status(404).json({ success: false, message: 'School not found.' });
+    if (idx === -1) {
+      res.status(404);
+      return await sendJsonAfterPersistence(res, { success: false, message: 'School not found.' });
+    }
     schools.splice(idx, 1);
     db.saveState();
-    return res.json({ success: true, message: 'School deleted.' });
+    return await sendJsonAfterPersistence(res, { success: true, message: 'School deleted.' });
   }
 );
 
@@ -1814,7 +1822,7 @@ apiRouter.post(
   '/academics/courses',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR', 'HOD'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     const actor = req.user!;
     const deptId = body.departmentId || (actor.role === 'HOD' ? actor.departmentId : '');
@@ -1822,18 +1830,18 @@ apiRouter.post(
 
     if (actor.role === 'HOD') {
       if (!actor.departmentId || deptId !== actor.departmentId) {
-        return res.status(403).json({ success: false, message: PERMISSION_DENIED_MESSAGE });
+        res.status(403); return await sendJsonAfterPersistence(res, { success: false, message: PERMISSION_DENIED_MESSAGE });
       }
     }
 
     if (!deptId || !progId || !code || !title || !creditUnits) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Department, programme, course code, title, and credit units are required.',
       });
     }
     if (isPlaceholderCourseTitle(title)) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Please provide the full official course title instead of an abbreviation or placeholder code.',
       });
@@ -1842,14 +1850,14 @@ apiRouter.post(
     const state = db.getState();
     const dept = (state.departments || []).find((d: any) => d.id === deptId);
     if (!dept) {
-      return res.status(400).json({ success: false, message: 'Selected department does not exist.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Selected department does not exist.' });
     }
     const prog = (state.programmes || []).find((p: any) => p.id === progId);
     if (!prog) {
-      return res.status(400).json({ success: false, message: 'Selected programme does not exist.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Selected programme does not exist.' });
     }
     if (prog.departmentId !== deptId) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Selected programme does not belong to the selected department.',
       });
@@ -1863,7 +1871,7 @@ apiRouter.post(
         (u: any) => u.id === reqLecturerId && u.role === 'LECTURER' && u.isActive !== false
       );
       if (!lecturerUser) {
-        return res.status(400).json({ success: false, message: 'Select an active lecturer account.' });
+        res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Select an active lecturer account.' });
       }
       lecturerId = lecturerUser.id;
       lecturerName = lecturerUser.fullName;
@@ -1901,7 +1909,7 @@ apiRouter.post(
       },
       ipAddress: clientIp(req),
     });
-    return res.status(201).json({ success: true, course: newCourse });
+    res.status(201); return await sendJsonAfterPersistence(res, { success: true, course: newCourse });
   }
 );
 
@@ -1909,12 +1917,12 @@ apiRouter.put(
   '/academics/courses/:courseId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR', 'HOD'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const courseId = String(req.params.courseId || '');
     const state = db.getState();
     const course = (state.courses || []).find((c: any) => c.id === courseId);
     if (!course) {
-      return res.status(404).json({ success: false, message: 'Course not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Course not found.' });
     }
 
     const actor = req.user!;
@@ -1930,26 +1938,26 @@ apiRouter.put(
 
     if (actor.role === 'HOD') {
       if (!actor.departmentId || course.departmentId !== actor.departmentId || nextDeptId !== actor.departmentId) {
-        return res.status(403).json({ success: false, message: PERMISSION_DENIED_MESSAGE });
+        res.status(403); return await sendJsonAfterPersistence(res, { success: false, message: PERMISSION_DENIED_MESSAGE });
       }
     }
 
     if (!nextDeptId || !nextProgId) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Course must be linked to both a department and a programme.',
       });
     }
     const dept = (state.departments || []).find((d: any) => d.id === nextDeptId);
     if (!dept) {
-      return res.status(400).json({ success: false, message: 'Selected department does not exist.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Selected department does not exist.' });
     }
     const prog = (state.programmes || []).find((p: any) => p.id === nextProgId);
     if (!prog) {
-      return res.status(400).json({ success: false, message: 'Selected programme does not exist.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Selected programme does not exist.' });
     }
     if (prog.departmentId !== nextDeptId) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Selected programme does not belong to the selected department.',
       });
@@ -1963,7 +1971,7 @@ apiRouter.put(
             (u: any) => u.id === reqLecturerId && u.role === 'LECTURER' && u.isActive !== false
           );
           if (!lecturerUser) {
-            return res.status(400).json({ success: false, message: 'Select an active lecturer account.' });
+            res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Select an active lecturer account.' });
           }
           course.lecturerId = lecturerUser.id;
           course.lecturerName = lecturerUser.fullName;
@@ -1980,7 +1988,7 @@ apiRouter.put(
     if (body.code !== undefined && body.code !== null) course.code = String(body.code).toUpperCase().trim();
     if (body.title !== undefined && body.title !== null) {
       if (isPlaceholderCourseTitle(body.title)) {
-        return res.status(400).json({
+        res.status(400); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'Please provide the full official course title instead of an abbreviation or placeholder code.',
         });
@@ -2000,7 +2008,7 @@ apiRouter.put(
       trigger: 'CURRICULUM_COURSE_UPDATED',
     });
     db.saveState();
-    return res.json({ success: true, course });
+    return await sendJsonAfterPersistence(res, { success: true, course });
   }
 );
 
@@ -2008,16 +2016,16 @@ apiRouter.patch(
   '/academics/courses/:courseId/publish',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR', 'HOD'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const courseId = String(req.params.courseId || '');
     const state = db.getState();
     const course = (state.courses || []).find((c: any) => c.id === courseId);
     if (!course) {
-      return res.status(404).json({ success: false, message: 'Course not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Course not found.' });
     }
     const actor = req.user!;
     if (actor.role === 'HOD' && (!actor.departmentId || course.departmentId !== actor.departmentId)) {
-      return res.status(403).json({ success: false, message: PERMISSION_DENIED_MESSAGE });
+      res.status(403); return await sendJsonAfterPersistence(res, { success: false, message: PERMISSION_DENIED_MESSAGE });
     }
     const nextPublished =
       typeof (req.body || {}).isPublished === 'boolean'
@@ -2033,7 +2041,7 @@ apiRouter.patch(
       details: { courseId: course.id, code: course.code, isPublished: course.isPublished },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, course });
+    return await sendJsonAfterPersistence(res, { success: true, course });
   }
 );
 
@@ -2041,13 +2049,13 @@ apiRouter.patch(
   '/academics/courses/:courseId/assign-lecturer',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR', 'HOD'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const courseId = String(req.params.courseId || '');
     const lecturerId = (req.body || {}).lecturerId;
     const state = db.getState();
     const course = (state.courses || []).find((c: any) => c.id === courseId);
     if (!course) {
-      return res.status(404).json({ success: false, message: 'Course not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Course not found.' });
     }
 
     const actor = req.user!;
@@ -2055,7 +2063,7 @@ apiRouter.patch(
       const actorDept = actor.departmentId;
       const deptExists = Boolean(actorDept && (state.departments || []).some((d: any) => d.id === actorDept));
       if (deptExists && course.departmentId !== actorDept) {
-        return res.status(403).json({
+        res.status(403); return await sendJsonAfterPersistence(res, {
           success: false,
           message: PERMISSION_DENIED_MESSAGE,
         });
@@ -2068,7 +2076,7 @@ apiRouter.patch(
         )
       : null;
     if (lecturerId && !lecturerUser) {
-      return res.status(400).json({ success: false, message: 'Select an active lecturer account.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Select an active lecturer account.' });
     }
 
     course.lecturerId = lecturerUser ? lecturerUser.id : null;
@@ -2082,7 +2090,7 @@ apiRouter.patch(
       details: { courseId: course.id, code: course.code, lecturerName: course.lecturerName },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, course });
+    return await sendJsonAfterPersistence(res, { success: true, course });
   }
 );
 
@@ -2090,17 +2098,17 @@ apiRouter.delete(
   '/academics/courses/:courseId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR', 'HOD'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const courseId = String(req.params.courseId || '');
     const state = db.getState();
     const courses = state.courses || [];
     const idx = courses.findIndex((c: any) => c.id === courseId);
     if (idx === -1) {
-      return res.status(404).json({ success: false, message: 'Course not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Course not found.' });
     }
     const actor = req.user!;
     if (actor.role === 'HOD' && (!actor.departmentId || courses[idx].departmentId !== actor.departmentId)) {
-      return res.status(403).json({ success: false, message: PERMISSION_DENIED_MESSAGE });
+      res.status(403); return await sendJsonAfterPersistence(res, { success: false, message: PERMISSION_DENIED_MESSAGE });
     }
     courses.splice(idx, 1);
     reassessAllNdStudentsGraduation(state, {
@@ -2108,7 +2116,7 @@ apiRouter.delete(
       trigger: 'CURRICULUM_COURSE_DELETED',
     });
     db.saveState();
-    return res.json({ success: true, message: 'Course deleted.' });
+    return await sendJsonAfterPersistence(res, { success: true, message: 'Course deleted.' });
   }
 );
 
@@ -2116,11 +2124,11 @@ apiRouter.post(
   '/academics/departments',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     const { code, name, description, schoolId, hodId } = body;
     if (!code || !name) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Department code and name are required.',
       });
@@ -2148,7 +2156,7 @@ apiRouter.post(
       details: { code: newDept.code, name: newDept.name, schoolId: newDept.schoolId },
       ipAddress: clientIp(req),
     });
-    return res.status(201).json({ success: true, department: newDept });
+    res.status(201); return await sendJsonAfterPersistence(res, { success: true, department: newDept });
   }
 );
 
@@ -2156,11 +2164,11 @@ apiRouter.put(
   '/academics/departments/:deptId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const deptId = String(req.params.deptId || '');
     const dept = (db.getState().departments || []).find((d: any) => d.id === deptId);
     if (!dept) {
-      return res.status(404).json({ success: false, message: 'Department not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Department not found.' });
     }
     const body = req.body || {};
     if (body.schoolId !== undefined && body.schoolId !== null) dept.schoolId = String(body.schoolId);
@@ -2171,7 +2179,7 @@ apiRouter.put(
       dept.description = String(body.description).trim();
     }
     db.saveState();
-    return res.json({ success: true, department: dept });
+    return await sendJsonAfterPersistence(res, { success: true, department: dept });
   }
 );
 
@@ -2179,16 +2187,16 @@ apiRouter.delete(
   '/academics/departments/:deptId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const deptId = String(req.params.deptId || '');
     const depts = db.getState().departments || [];
     const idx = depts.findIndex((d: any) => d.id === deptId);
     if (idx === -1) {
-      return res.status(404).json({ success: false, message: 'Department not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Department not found.' });
     }
     depts.splice(idx, 1);
     db.saveState();
-    return res.json({ success: true, message: 'Department deleted.' });
+    return await sendJsonAfterPersistence(res, { success: true, message: 'Department deleted.' });
   }
 );
 
@@ -2222,11 +2230,11 @@ apiRouter.post(
   '/academics/programmes',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     const { departmentId: deptId, code, name } = body;
     if (!deptId || !code || !name) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Department, code, and name are required.',
       });
@@ -2235,7 +2243,7 @@ apiRouter.post(
     const state = db.getState();
     const dept = (state.departments || []).find((d: any) => d.id === deptId);
     if (!dept) {
-      return res.status(400).json({ success: false, message: 'Selected department does not exist.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Selected department does not exist.' });
     }
     const academicStructure = body.academicStructure;
     if (
@@ -2244,7 +2252,7 @@ apiRouter.post(
       academicStructure !== null &&
       !isValidProgrammeAcademicStructure(academicStructure)
     ) {
-      return res.status(400).json({ success: false, message: 'Invalid academic structure.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Invalid academic structure.' });
     }
 
     const qual = body.qualification || body.certificationLevel || 'ND';
@@ -2280,7 +2288,7 @@ apiRouter.post(
       details: { code: newProg.code, name: newProg.name, departmentId: deptId },
       ipAddress: clientIp(req),
     });
-    return res.status(201).json({ success: true, programme: newProg });
+    res.status(201); return await sendJsonAfterPersistence(res, { success: true, programme: newProg });
   }
 );
 
@@ -2288,12 +2296,12 @@ apiRouter.put(
   '/academics/programmes/:progId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const progId = String(req.params.progId || '');
     const state = db.getState();
     const prog = (state.programmes || []).find((p: any) => p.id === progId);
     if (!prog) {
-      return res.status(404).json({ success: false, message: 'Programme not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Programme not found.' });
     }
 
     const body = req.body || {};
@@ -2303,13 +2311,13 @@ apiRouter.put(
       body.academicStructure !== null &&
       !isValidProgrammeAcademicStructure(body.academicStructure)
     ) {
-      return res.status(400).json({ success: false, message: 'Invalid academic structure.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Invalid academic structure.' });
     }
 
     if (body.departmentId !== undefined && body.departmentId !== null) {
       const dept = (state.departments || []).find((d: any) => d.id === body.departmentId);
       if (!dept) {
-        return res.status(400).json({ success: false, message: 'Selected department does not exist.' });
+        res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Selected department does not exist.' });
       }
       prog.departmentId = body.departmentId;
       prog.schoolId = body.schoolId || dept.schoolId || prog.schoolId;
@@ -2343,7 +2351,7 @@ apiRouter.put(
     }
 
     db.saveState();
-    return res.json({ success: true, programme: prog });
+    return await sendJsonAfterPersistence(res, { success: true, programme: prog });
   }
 );
 
@@ -2351,16 +2359,16 @@ apiRouter.delete(
   '/academics/programmes/:progId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const progId = String(req.params.progId || '');
     const progs = db.getState().programmes || [];
     const idx = progs.findIndex((p: any) => p.id === progId);
     if (idx === -1) {
-      return res.status(404).json({ success: false, message: 'Programme not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Programme not found.' });
     }
     progs.splice(idx, 1);
     db.saveState();
-    return res.json({ success: true, message: 'Programme deleted.' });
+    return await sendJsonAfterPersistence(res, { success: true, message: 'Programme deleted.' });
   }
 );
 
@@ -2386,11 +2394,11 @@ apiRouter.post(
   '/cms/supporting-documents',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     const name = String(body.name || '').trim();
     if (!name) {
-      return res.status(400).json({ success: false, message: 'Document name is required.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Document name is required.' });
     }
     const state = db.getState();
     if (!Array.isArray(state.supportingDocumentConfigs)) state.supportingDocumentConfigs = [];
@@ -2413,7 +2421,7 @@ apiRouter.post(
     };
     state.supportingDocumentConfigs.push(cfg);
     db.saveState();
-    return res.status(201).json({ success: true, config: cfg });
+    res.status(201); return await sendJsonAfterPersistence(res, { success: true, config: cfg });
   }
 );
 
@@ -2421,11 +2429,14 @@ apiRouter.put(
   '/cms/supporting-documents/:docConfigId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const id = String(req.params.docConfigId || '');
     const state = db.getState();
     const cfg = (state.supportingDocumentConfigs || []).find((c: any) => c.id === id);
-    if (!cfg) return res.status(404).json({ success: false, message: 'Document configuration not found.' });
+    if (!cfg) {
+      res.status(404);
+      return await sendJsonAfterPersistence(res, { success: false, message: 'Document configuration not found.' });
+    }
     const body = req.body || {};
     if (body.name !== undefined) cfg.name = String(body.name).trim();
     if (body.description !== undefined) cfg.description = String(body.description).trim();
@@ -2439,7 +2450,7 @@ apiRouter.put(
     if (typeof body.isActive === 'boolean') cfg.isActive = body.isActive;
     if (body.notes !== undefined) cfg.notes = String(body.notes).trim();
     db.saveState();
-    return res.json({ success: true, config: cfg });
+    return await sendJsonAfterPersistence(res, { success: true, config: cfg });
   }
 );
 
@@ -2447,14 +2458,17 @@ apiRouter.delete(
   '/cms/supporting-documents/:docConfigId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const id = String(req.params.docConfigId || '');
     const list = db.getState().supportingDocumentConfigs || [];
     const idx = list.findIndex((c: any) => c.id === id);
-    if (idx === -1) return res.status(404).json({ success: false, message: 'Document configuration not found.' });
+    if (idx === -1) {
+      res.status(404);
+      return await sendJsonAfterPersistence(res, { success: false, message: 'Document configuration not found.' });
+    }
     list.splice(idx, 1);
     db.saveState();
-    return res.json({ success: true, message: 'Supporting document rule deleted.' });
+    return await sendJsonAfterPersistence(res, { success: true, message: 'Supporting document rule deleted.' });
   }
 );
 
@@ -2905,17 +2919,17 @@ function handleDocumentUploadPayload(
   };
 }
 
-apiRouter.post('/admissions/upload-guest-document', (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post('/admissions/upload-guest-document', async (req: AuthenticatedRequest, res: Response) => {
   const state = db.getState();
   const actor = resolveOptionalUserFromReq(req);
   const result = handleDocumentUploadPayload(state, req.body || {}, actor ? actor.id : 'guest');
-  return res.status(result.status).json(result.payload);
+  res.status(result.status); return await sendJsonAfterPersistence(res, result.payload);
 });
 
 apiRouter.post(
   '/admissions/upload-document',
   authenticateToken,
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const state = db.getState();
     const result = handleDocumentUploadPayload(state, req.body || {}, req.user!.id);
     if (result.status === 201) {
@@ -2929,7 +2943,7 @@ apiRouter.post(
         ipAddress: clientIp(req),
       });
     }
-    return res.status(result.status).json(result.payload);
+    res.status(result.status); return await sendJsonAfterPersistence(res, result.payload);
   }
 );
 
@@ -3101,9 +3115,36 @@ apiRouter.post('/admissions/apply', async (req: AuthenticatedRequest, res: Respo
     return res.status(400).json({ success: false, message: 'Selected programme does not exist.' });
   }
 
-  const certLevel = String(
-    body.certificationLevel || programme.certificationLevel || programme.qualification || 'ND'
-  ) as 'Basic' | 'ND' | 'HND';
+  const certificationLevelByKey: Record<string, 'Basic' | 'ND' | 'HND'> = {
+    BASIC: 'Basic',
+    ND: 'ND',
+    HND: 'HND',
+  };
+  const programmeLevelKey = String(
+    programme.certificationLevel || programme.qualification || ''
+  ).trim().toUpperCase();
+  const certLevel = certificationLevelByKey[programmeLevelKey];
+
+  if (!certLevel) {
+    return res.status(400).json({
+      success: false,
+      message: 'The selected programme has no valid certification level configured. Please contact the institution.',
+    });
+  }
+
+  if (body.certificationLevel !== undefined &&
+      body.certificationLevel !== null &&
+      String(body.certificationLevel).trim() !== '') {
+    const submittedLevelKey = String(body.certificationLevel).trim().toUpperCase();
+
+    if (!certificationLevelByKey[submittedLevelKey] ||
+        submittedLevelKey !== programmeLevelKey) {
+      return res.status(400).json({
+        success: false,
+        message: 'The submitted certification level does not match the selected programme.',
+      });
+    }
+  }
   const entryMode = body.entryMode === 'Part-Time' ? 'Part-Time' : 'Full-Time';
 
   if (body.secondChoiceProgrammeId) {
@@ -3111,8 +3152,12 @@ apiRouter.post('/admissions/apply', async (req: AuthenticatedRequest, res: Respo
     if (!secondProg) {
       return res.status(400).json({ success: false, message: 'Selected second choice programme does not exist.' });
     }
-    const secondLevel = secondProg.certificationLevel || secondProg.qualification;
-    if (String(secondLevel).toLowerCase() !== String(certLevel).toLowerCase()) {
+    const secondLevelKey = String(
+      secondProg.certificationLevel || secondProg.qualification || ''
+    ).trim().toUpperCase();
+    const secondLevel = certificationLevelByKey[secondLevelKey];
+
+    if (!secondLevel || secondLevel !== certLevel) {
       return res.status(400).json({
         success: false,
         message: 'Second choice course must belong to the same certification level.',
@@ -3478,42 +3523,51 @@ apiRouter.patch(
   '/admissions/:appId/documents/:docId/verify',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR', 'REGISTRAR', 'ADMISSIONS_OFFICER'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const appId = String(req.params.appId || '');
     const docId = String(req.params.docId || '');
     const state = db.getState();
     const app = (state.applications || []).find((a: any) => a.id === appId);
-    if (!app) return res.status(404).json({ success: false, message: 'Application not found.' });
+    if (!app) {
+      res.status(404);
+      return await sendJsonAfterPersistence(res, { success: false, message: 'Application not found.' });
+    }
     const doc = (app.uploadedDocuments || []).find((d: any) => d.id === docId);
-    if (!doc) return res.status(404).json({ success: false, message: 'Document not found on application.' });
+    if (!doc) {
+      res.status(404);
+      return await sendJsonAfterPersistence(res, { success: false, message: 'Document not found on application.' });
+    }
     const status = String((req.body || {}).verificationStatus || '').toUpperCase();
     if (!['VERIFIED', 'REJECTED', 'PENDING'].includes(status)) {
-      return res.status(400).json({ success: false, message: 'Status must be VERIFIED, REJECTED, or PENDING.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Status must be VERIFIED, REJECTED, or PENDING.' });
     }
     const reason = String((req.body || {}).rejectionReason || '').trim();
     if (status === 'REJECTED' && reason.length < 3) {
-      return res.status(400).json({ success: false, message: 'Provide a clear reason when rejecting a document.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Provide a clear reason when rejecting a document.' });
     }
     doc.verificationStatus = status;
     doc.rejectionReason = status === 'REJECTED' ? reason : undefined;
     doc.verifiedBy = `${req.user!.fullName} (${req.user!.role})`;
     doc.verifiedAt = utcNowIso();
     db.saveState();
-    return res.json({ success: true, application: app, document: doc });
+    return await sendJsonAfterPersistence(res, { success: true, application: app, document: doc });
   }
 );
 
 apiRouter.post(
   '/admissions/:appId/reupload-document',
   authenticateToken,
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const appId = String(req.params.appId || '');
     const state = db.getState();
     const app = (state.applications || []).find((a: any) => a.id === appId && a.userId === req.user!.id);
-    if (!app) return res.status(404).json({ success: false, message: 'Application not found or unauthorized.' });
+    if (!app) {
+      res.status(404);
+      return await sendJsonAfterPersistence(res, { success: false, message: 'Application not found or unauthorized.' });
+    }
     const { replaceDocId, newDocument } = req.body || {};
     if (!newDocument || !newDocument.id || !newDocument.url) {
-      return res.status(400).json({ success: false, message: 'A replacement document payload is required.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'A replacement document payload is required.' });
     }
     if (!Array.isArray(app.uploadedDocuments)) app.uploadedDocuments = [];
     const idx = app.uploadedDocuments.findIndex((d: any) => d.id === replaceDocId);
@@ -3529,7 +3583,7 @@ apiRouter.post(
       app.uploadedDocuments.push(updatedEntry);
     }
     db.saveState();
-    return res.json({ success: true, application: app });
+    return await sendJsonAfterPersistence(res, { success: true, application: app });
   }
 );
 
@@ -3537,11 +3591,14 @@ apiRouter.patch(
   '/admissions/:appId/unlock',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'REGISTRAR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const appId = String(req.params.appId || '');
     const state = db.getState();
     const app = (state.applications || []).find((a: any) => a.id === appId);
-    if (!app) return res.status(404).json({ success: false, message: 'Application not found.' });
+    if (!app) {
+      res.status(404);
+      return await sendJsonAfterPersistence(res, { success: false, message: 'Application not found.' });
+    }
     app.isUnlockedForEdit = Boolean((req.body || {}).unlocked ?? true);
     db.saveState();
     db.logAudit({
@@ -3552,7 +3609,7 @@ apiRouter.patch(
       details: { applicationId: app.id, applicationNumber: app.applicationNumber },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, application: app });
+    return await sendJsonAfterPersistence(res, { success: true, application: app });
   }
 );
 
@@ -3560,17 +3617,17 @@ apiRouter.put(
   '/admissions/:appId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'ADMISSIONS_OFFICER'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const appId = String(req.params.appId || '');
     const app = (db.getState().applications || []).find((a: any) => a.id === appId);
     if (!app) {
-      return res.status(404).json({ success: false, message: 'Application not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Application not found.' });
     }
     const body = req.body || {};
     if ('uploadedDocuments' in body) {
       const parsedDocs = sanitizeUploadedDocumentList(body.uploadedDocuments);
       if (parsedDocs.error) {
-        return res.status(400).json({ success: false, message: parsedDocs.error });
+        res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: parsedDocs.error });
       }
       body.uploadedDocuments = parsedDocs.docs;
     }
@@ -3578,7 +3635,7 @@ apiRouter.put(
     Object.assign(app, body);
     app.id = savedId;
     db.saveState();
-    return res.json({ success: true, application: app });
+    return await sendJsonAfterPersistence(res, { success: true, application: app });
   }
 );
 
@@ -3586,16 +3643,16 @@ apiRouter.delete(
   '/admissions/:appId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const appId = String(req.params.appId || '');
     const apps = db.getState().applications || [];
     const idx = apps.findIndex((a: any) => a.id === appId);
     if (idx === -1) {
-      return res.status(404).json({ success: false, message: 'Application not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Application not found.' });
     }
     apps.splice(idx, 1);
     db.saveState();
-    return res.json({ success: true, message: 'Application deleted.' });
+    return await sendJsonAfterPersistence(res, { success: true, message: 'Application deleted.' });
   }
 );
 
@@ -3657,12 +3714,12 @@ apiRouter.patch(
   '/admissions/:appId/decision',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR', 'REGISTRAR', 'ADMISSIONS_OFFICER', 'EXAM_OFFICER'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const appId = String(req.params.appId || '');
     const { status, screeningNotes } = req.body || {};
     const validStatuses = new Set(['PENDING', 'UNDER_REVIEW', 'WAITLISTED', 'ADMITTED', 'OFFERED', 'NOT_ADMITTED', 'REJECTED']);
     if (!validStatuses.has(String(status || ''))) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Decision status must be PENDING, UNDER_REVIEW, WAITLISTED, ADMITTED, OFFERED, NOT_ADMITTED, or REJECTED.',
       });
@@ -3670,7 +3727,7 @@ apiRouter.patch(
 
     const cleanNotes = typeof screeningNotes === 'string' ? screeningNotes.trim() : '';
     if ((status === 'REJECTED' || status === 'NOT_ADMITTED') && cleanNotes.length < 3) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'A clear reason / comment is required before declining an application.',
       });
@@ -3679,10 +3736,10 @@ apiRouter.patch(
     const state = db.getState();
     const app = (state.applications || []).find((a: any) => a.id === appId);
     if (!app) {
-      return res.status(404).json({ success: false, message: 'Application not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Application not found.' });
     }
     if (app.status === 'ACCEPTED' && !['PENDING', 'UNDER_REVIEW'].includes(String(status))) {
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'An accepted admission offer cannot be rejected.',
       });
@@ -3691,9 +3748,8 @@ apiRouter.patch(
     const actor = req.user!;
     const now = utcNowIso();
 
-    // Application workflow and official admission decision are independent.
     if (status === 'PENDING' || status === 'UNDER_REVIEW') {
-      app.status = status;
+      resetApplicationAdmissionState(state, app, status);
     } else if (status === 'ADMITTED' || status === 'OFFERED') {
       app.admissionDecisionStatus = 'ADMITTED';
       app.admissionDecisionAt = now;
@@ -3781,28 +3837,31 @@ apiRouter.patch(
       },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, application: app });
+    return await sendJsonAfterPersistence(res, { success: true, application: app });
   }
 );
 
-apiRouter.post('/admissions/:appId/decline-offer', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post('/admissions/:appId/decline-offer', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   const appId = String(req.params.appId || '');
   const state = db.getState();
   const app = (state.applications || []).find((a: any) => a.id === appId && a.userId === req.user!.id);
-  if (!app) return res.status(404).json({ success: false, message: 'Application not found or unauthorized.' });
+  if (!app) {
+    res.status(404);
+    return await sendJsonAfterPersistence(res, { success: false, message: 'Application not found or unauthorized.' });
+  }
   if (app.status === 'ACCEPTED' || app.offerResponse === 'ACCEPTED') {
-    return res.status(409).json({
+    res.status(409); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'An accepted admission offer cannot be declined.',
     });
   }
   if (app.admissionDecisionStatus !== 'ADMITTED') {
-    return res.status(400).json({ success: false, message: 'An official admission offer is required before it can be declined.' });
+    res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'An official admission offer is required before it can be declined.' });
   }
   app.offerResponse = 'DECLINED';
   app.offerRespondedAt = utcNowIso();
   db.saveState();
-  return res.json({ success: true, application: app, message: 'Admission offer declined.' });
+  return await sendJsonAfterPersistence(res, { success: true, application: app, message: 'Admission offer declined.' });
 });
 
 // Applicant-supplied references are not proof of payment. This endpoint remains fail-closed
@@ -3819,16 +3878,16 @@ apiRouter.post('/admissions/:appId/accept-offer', authenticateToken, async (req:
   const state = db.getState();
   const app = (state.applications || []).find((a: any) => a.id === appId && a.userId === user.id);
   if (!app) {
-    return res.status(404).json({ success: false, message: 'Application not found or unauthorized.' });
+    res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Application not found or unauthorized.' });
   }
   if (app.offerResponse === 'DECLINED') {
-    return res.status(409).json({
+    res.status(409); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'This offer was declined. An authorised admissions officer must reissue the offer before it can be accepted.',
     });
   }
   if (app.admissionDecisionStatus !== 'ADMITTED') {
-    return res.status(400).json({ success: false, message: 'An official admission offer is required before it can be accepted.' });
+    res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'An official admission offer is required before it can be accepted.' });
   }
   if (!String(app.session || '').trim()) {
     app.session = state.settings?.currentSession || requireSetting(state, 'currentSession', 'Academic Session');
@@ -3875,7 +3934,7 @@ apiRouter.post('/admissions/:appId/accept-offer', authenticateToken, async (req:
       ? 'Admission accepted, but its audit entry could not be saved. Please notify an administrator.'
       : 'Admission offer accepted successfully! Account migrated to Student.';
 
-    return res.status(activationPending ? 202 : 200).json({
+    res.status(activationPending ? 202 : 200); return await sendJsonAfterPersistence(res, {
       success: true,
       feeActivationPending: activationPending,
       message: msg,
@@ -3885,7 +3944,7 @@ apiRouter.post('/admissions/:appId/accept-offer', authenticateToken, async (req:
       user: serializeAuthUser(state, applicantUser),
     });
   } catch {
-    return res.status(500).json({
+    res.status(500); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'Admission processing could not be completed. Please contact the admissions office.',
     });
@@ -3901,27 +3960,27 @@ apiRouter.post(
     const state = db.getState();
     const app = (state.applications || []).find((a: any) => a.id === appId);
     if (!app) {
-      return res.status(404).json({ success: false, message: 'Application not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Application not found.' });
     }
 
     const applicantUser = (state.users || []).find((u: any) => u.id === app.userId);
     if (!applicantUser) {
-      return res.status(404).json({ success: false, message: 'Linked applicant user account not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Linked applicant user account not found.' });
     }
     if (app.offerResponse === 'DECLINED') {
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'This offer was declined. An authorised admissions officer must reissue the offer before student migration.',
       });
     }
     if (app.admissionDecisionStatus !== 'ADMITTED') {
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'An official admission decision is required before an applicant can be migrated.',
       });
     }
     if (!String(app.session || '').trim()) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'The application admission session is missing.',
       });
@@ -3936,7 +3995,7 @@ apiRouter.post(
       const total = calculateAdmissionFeeTotal(state, app.programmeId, admissionLevel, app.session);
       if (total === null) {
         const progCode = programme?.code || 'this programme';
-        return res.status(400).json({
+        res.status(400); return await sendJsonAfterPersistence(res, {
           success: false,
           message: `No applicable legacy fee schedule is configured for ${progCode} (${admissionLevel}) for ${app.session}.`,
         });
@@ -3979,7 +4038,7 @@ apiRouter.post(
         ? 'Student migration completed, but its audit entry could not be saved. Please notify an administrator.'
         : 'Applicant migrated successfully.';
 
-      return res.status(activationPending ? 202 : 200).json({
+      res.status(activationPending ? 202 : 200); return await sendJsonAfterPersistence(res, {
         success: true,
         feeActivationPending: activationPending,
         message: msg,
@@ -3988,7 +4047,7 @@ apiRouter.post(
         application: app,
       });
     } catch {
-      return res.status(500).json({
+      res.status(500); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Student migration could not be completed. Please try again or contact support.',
       });
@@ -4053,7 +4112,7 @@ apiRouter.get('/students/me', authenticateToken, async (req: AuthenticatedReques
   const state = db.getState();
   const student = (state.students || []).find((s: any) => s.userId === user.id);
   if (!student) {
-    return res.status(404).json({ success: false, message: 'Student profile not found.' });
+    res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Student profile not found.' });
   }
 
   const gradSync = reassessAndSyncNdGraduation(state, student.id, {
@@ -4079,7 +4138,7 @@ apiRouter.get('/students/me', authenticateToken, async (req: AuthenticatedReques
       };
     }catch(error){
       console.error('[EDOCASTI] Relational student profile fee gate failed:',error instanceof Error?error.message:'Unknown error');
-      return res.status(503).json({success:false,code:'RELATIONAL_FEE_GATE_UNAVAILABLE',message:'Student financial eligibility cannot be verified right now.'});
+      res.status(503); return await sendJsonAfterPersistence(res, {success:false,code:'RELATIONAL_FEE_GATE_UNAVAILABLE',message:'Student financial eligibility cannot be verified right now.'});
     }
     if(gradSync.changed)db.saveState();
   }else{
@@ -4093,7 +4152,7 @@ apiRouter.get('/students/me', authenticateToken, async (req: AuthenticatedReques
   const dept = (state.departments || []).find((d: any) => d.id === student.departmentId);
   const app = (state.applications || []).find((a: any) => a.userId === user.id);
 
-  return res.json({
+  return await sendJsonAfterPersistence(res, {
     success: true,
     student: {
       ...student,
@@ -4224,15 +4283,15 @@ apiRouter.get('/students/me/documents', authenticateToken, (req: AuthenticatedRe
   return res.json({ success: true, documents: docs });
 });
 
-apiRouter.post('/students/me/documents', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post('/students/me/documents', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   const state = db.getState();
   const student = (state.students || []).find((s: any) => s.userId === req.user!.id);
   if (!student) {
-    return res.status(404).json({ success: false, message: 'Student profile not found.' });
+    res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Student profile not found.' });
   }
   const result = handleDocumentUploadPayload(state, req.body || {}, req.user!.id);
   if (result.status !== 201) {
-    return res.status(result.status).json(result.payload);
+    res.status(result.status); return await sendJsonAfterPersistence(res, result.payload);
   }
   if (!Array.isArray(student.postAdmissionDocuments)) {
     const app = (state.applications || []).find((a: any) => a.userId === req.user!.id);
@@ -4248,14 +4307,14 @@ apiRouter.post('/students/me/documents', authenticateToken, (req: AuthenticatedR
     student.postAdmissionDocuments.push(doc);
   }
   db.saveState();
-  return res.status(201).json({ success: true, document: doc, documents: student.postAdmissionDocuments });
+  res.status(201); return await sendJsonAfterPersistence(res, { success: true, document: doc, documents: student.postAdmissionDocuments });
 });
 
 apiRouter.get(
   '/students',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR', 'DEAN', 'REGISTRAR', 'BURSAR', 'LECTURER', 'HOD'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const deptId = req.query.departmentId as string | undefined;
     const progId = req.query.programmeId as string | undefined;
     const level = req.query.level as string | undefined;
@@ -4350,7 +4409,7 @@ apiRouter.get(
       }));
     }
 
-    return res.json({ success: true, students });
+    return await sendJsonAfterPersistence(res, { success: true, students });
   }
 );
 
@@ -4358,11 +4417,11 @@ apiRouter.post(
   '/students',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'REGISTRAR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     const { fullName, email, programmeId } = body;
     if (!fullName || !email || !programmeId) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Full name, email, and programme are required.',
       });
@@ -4422,7 +4481,7 @@ apiRouter.post(
     if (!Array.isArray(state.students)) state.students = [];
     state.students.push(student);
     db.saveState();
-    return res.status(201).json({ success: true, student });
+    res.status(201); return await sendJsonAfterPersistence(res, { success: true, student });
   }
 );
 
@@ -4430,12 +4489,12 @@ apiRouter.put(
   '/students/:studentId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'REGISTRAR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const studentId = String(req.params.studentId || '');
     const state = db.getState();
     const student = (state.students || []).find((s: any) => s.id === studentId);
     if (!student) {
-      return res.status(404).json({ success: false, message: 'Student not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Student not found.' });
     }
 
     const body = req.body || {};
@@ -4466,7 +4525,7 @@ apiRouter.put(
     }
 
     db.saveState();
-    return res.json({ success: true, student });
+    return await sendJsonAfterPersistence(res, { success: true, student });
   }
 );
 
@@ -4474,16 +4533,16 @@ apiRouter.delete(
   '/students/:studentId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const studentId = String(req.params.studentId || '');
     const students = db.getState().students || [];
     const idx = students.findIndex((s: any) => s.id === studentId);
     if (idx === -1) {
-      return res.status(404).json({ success: false, message: 'Student not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Student not found.' });
     }
     students.splice(idx, 1);
     db.saveState();
-    return res.json({ success: true, message: 'Student record deleted.' });
+    return await sendJsonAfterPersistence(res, { success: true, message: 'Student record deleted.' });
   }
 );
 
@@ -4695,7 +4754,7 @@ apiRouter.post('/registrations/register', authenticateToken, async (req: Authent
   const state = db.getState();
   const student = (state.students || []).find((s: any) => s.userId === req.user!.id);
   if (!student) {
-    return res.status(403).json({
+    res.status(403); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'Only active students can register courses.',
     });
@@ -4716,7 +4775,7 @@ apiRouter.post('/registrations/register', authenticateToken, async (req: Authent
     }
 
     if (!acceptanceFeePaid) {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         code: 'ACCEPTANCE_FEE_REQUIRED',
         message: 'Pay your admission acceptance fee before registering courses.',
@@ -4728,7 +4787,7 @@ apiRouter.post('/registrations/register', authenticateToken, async (req: Authent
       error instanceof Error ? error.message : 'Unknown error'
     );
 
-    return res.status(503).json({
+    res.status(503); return await sendJsonAfterPersistence(res, {
       success: false,
       code: 'ACCEPTANCE_FEE_STATUS_UNAVAILABLE',
       message: 'Acceptance-fee status cannot be verified right now. Please try again later.',
@@ -4736,7 +4795,7 @@ apiRouter.post('/registrations/register', authenticateToken, async (req: Authent
   }
 
   if (student.progressionStatus === 'GRADUATED' || student.progressionStage === 'GRADUATED' || student.academicStatus === 'Graduated') {
-    return res.status(403).json({
+    res.status(403); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'Graduated students cannot register for new courses.',
     });
@@ -4747,7 +4806,7 @@ apiRouter.post('/registrations/register', authenticateToken, async (req: Authent
   if (deadline) {
     const todayStr = new Date().toISOString().slice(0, 10);
     if (todayStr > deadline) {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         code: 'REGISTRATION_CLOSED',
         message: 'Registration Closed',
@@ -4759,7 +4818,7 @@ apiRouter.post('/registrations/register', authenticateToken, async (req: Authent
   const courseIds = body.courseIds;
   const activeSemester = settings.currentSemester || requireSetting(state, 'currentSemester', 'Current Semester');
   if (body.semester && String(body.semester).trim() !== activeSemester) {
-    return res.status(400).json({
+    res.status(400); return await sendJsonAfterPersistence(res, {
       success: false,
       message: `Course registration is locked to the institution's single active semester: ${activeSemester}.`,
     });
@@ -4767,13 +4826,13 @@ apiRouter.post('/registrations/register', authenticateToken, async (req: Authent
   const targetSemester = activeSemester;
 
   if (!Array.isArray(courseIds) || courseIds.length === 0) {
-    return res.status(400).json({ success: false, message: 'Must select at least one course.' });
+    res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Must select at least one course.' });
   }
 
   const uniqueIds = Array.from(new Set(courseIds.map((cid) => String(cid))));
   const courses = (state.courses || []).filter((c: any) => uniqueIds.includes(c.id));
   if (courses.length !== uniqueIds.length) {
-    return res.status(400).json({
+    res.status(400); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'One or more selected courses are invalid.',
     });
@@ -4781,7 +4840,7 @@ apiRouter.post('/registrations/register', authenticateToken, async (req: Authent
 
   const unpublishedCourse = courses.find((c: any) => c.isPublished === false);
   if (unpublishedCourse) {
-    return res.status(400).json({
+    res.status(400); return await sendJsonAfterPersistence(res, {
       success: false,
       message: `Course ${unpublishedCourse.code} is not currently published for registration.`,
     });
@@ -4789,7 +4848,7 @@ apiRouter.post('/registrations/register', authenticateToken, async (req: Authent
 
   const wrongProg = courses.find((c: any) => c.programmeId && c.programmeId !== student.programmeId);
   if (wrongProg && !body.crossProgrammeOverride) {
-    return res.status(400).json({
+    res.status(400); return await sendJsonAfterPersistence(res, {
       success: false,
       message: `Course ${wrongProg.code} does not belong to your programme.`,
     });
@@ -4797,7 +4856,7 @@ apiRouter.post('/registrations/register', authenticateToken, async (req: Authent
 
   const wrongSem = courses.find((c: any) => c.semester !== targetSemester);
   if (wrongSem) {
-    return res.status(400).json({
+    res.status(400); return await sendJsonAfterPersistence(res, {
       success: false,
       message: `Course ${wrongSem.code} belongs to ${wrongSem.semester}, not ${targetSemester}.`,
     });
@@ -4811,7 +4870,7 @@ apiRouter.post('/registrations/register', authenticateToken, async (req: Authent
       (c: any) => c.level && String(c.level).trim() !== String(student.level || '').trim()
     );
     if (wrongLevel) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: `Course ${wrongLevel.code} (${wrongLevel.level}) does not match your current academic level (${student.level}).`,
       });
@@ -4831,7 +4890,7 @@ apiRouter.post('/registrations/register', authenticateToken, async (req: Authent
       r.semester === targetSemester
   );
   if (existing && existing.status !== 'REJECTED') {
-    return res.status(409).json({
+    res.status(409); return await sendJsonAfterPersistence(res, {
       success: false,
       message: `Your ${activeLevel} ${targetSemester} course registration has already been submitted. It cannot be changed unless rejected by your HOD.`,
       registration: existing,
@@ -4879,18 +4938,18 @@ apiRouter.post('/registrations/register', authenticateToken, async (req: Authent
     details: { level: activeLevel, session: currentSession, semester: targetSemester, totalCredits, coursesCount: uniqueIds.length },
     ipAddress: clientIp(req),
   });
-  return res.json({ success: true, registration: regData });
+  return await sendJsonAfterPersistence(res, { success: true, registration: regData });
 });
 
 apiRouter.post(
   '/registrations/approve-bulk',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'HOD'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     const { registrationIds: regIds, session, semester } = body;
     if (!Array.isArray(regIds) && !session && !semester) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Provide registrationIds or a session/semester filter.',
       });
@@ -4931,7 +4990,7 @@ apiRouter.post(
       },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, approvedCount });
+    return await sendJsonAfterPersistence(res, { success: true, approvedCount });
   }
 );
 
@@ -4939,29 +4998,29 @@ apiRouter.patch(
   '/registrations/:regId/approve',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'HOD'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const regId = String(req.params.regId || '');
     const state = db.getState();
     const reg = (state.registrations || []).find((r: any) => r.id === regId);
     if (!reg) {
-      return res.status(404).json({ success: false, message: 'Registration not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Registration not found.' });
     }
 
     const actor = req.user!;
     if (actor.role === 'HOD' && !hodCanAccessReg(state, actor, reg)) {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'You can only approve registrations for your department.',
       });
     }
     if (reg.status === 'APPROVED_BY_HOD') {
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'This registration has already been approved.',
       });
     }
     if (reg.status !== 'SUBMITTED') {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Only submitted registrations can be approved.',
       });
@@ -4979,7 +5038,7 @@ apiRouter.patch(
       details: { registrationId: regId, approvedBy: reg.approvedBy },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, registration: reg });
+    return await sendJsonAfterPersistence(res, { success: true, registration: reg });
   }
 );
 
@@ -4987,28 +5046,28 @@ apiRouter.patch(
   '/registrations/:regId/reject',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'HOD'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const regId = String(req.params.regId || '');
     const state = db.getState();
     const reg = (state.registrations || []).find((r: any) => r.id === regId);
     if (!reg) {
-      return res.status(404).json({ success: false, message: 'Registration not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Registration not found.' });
     }
     const actor = req.user!;
     if (actor.role === 'HOD' && !hodCanAccessReg(state, actor, reg)) {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'You can only reject registrations for your department.',
       });
     }
     if (reg.status === 'REJECTED') {
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'This course registration has already been rejected.',
       });
     }
     if (reg.status !== 'SUBMITTED') {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Only submitted registrations can be rejected.',
       });
@@ -5018,7 +5077,7 @@ apiRouter.patch(
     const rawComment = typeof body.comment === 'string' ? body.comment : typeof body.reason === 'string' ? body.reason : '';
     const comment = rawComment.trim();
     if (comment.length < 3) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'A clear rejection comment is required when rejecting a course registration.',
       });
@@ -5058,7 +5117,7 @@ apiRouter.patch(
       },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, registration: reg });
+    return await sendJsonAfterPersistence(res, { success: true, registration: reg });
   }
 );
 
@@ -5066,22 +5125,22 @@ apiRouter.put(
   '/registrations/:regId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'HOD'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const regId = String(req.params.regId || '');
     const state = db.getState();
     const reg = (state.registrations || []).find((r: any) => r.id === regId);
     if (!reg) {
-      return res.status(404).json({ success: false, message: 'Registration not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Registration not found.' });
     }
     const actor = req.user!;
     if (actor.role === 'HOD' && !hodCanAccessReg(state, actor, reg)) {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'You can only edit registrations for your department.',
       });
     }
     if (reg.status === 'APPROVED_BY_HOD') {
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Approved registrations are locked against changes.',
       });
@@ -5091,14 +5150,14 @@ apiRouter.put(
     if ('courseIds' in body) {
       const cids = body.courseIds;
       if (!Array.isArray(cids) || cids.length === 0) {
-        return res.status(400).json({
+        res.status(400); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'At least one course must be selected.',
         });
       }
       const courses = (state.courses || []).filter((c: any) => cids.includes(c.id));
       if (courses.length !== new Set(cids).size) {
-        return res.status(400).json({
+        res.status(400); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'One or more selected courses are invalid.',
         });
@@ -5110,7 +5169,7 @@ apiRouter.put(
       );
     }
     db.saveState();
-    return res.json({ success: true, registration: reg });
+    return await sendJsonAfterPersistence(res, { success: true, registration: reg });
   }
 );
 
@@ -5118,16 +5177,16 @@ apiRouter.delete(
   '/registrations/:regId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const regId = String(req.params.regId || '');
     const regs = db.getState().registrations || [];
     const idx = regs.findIndex((r: any) => r.id === regId);
     if (idx === -1) {
-      return res.status(404).json({ success: false, message: 'Registration not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Registration not found.' });
     }
     regs.splice(idx, 1);
     db.saveState();
-    return res.json({ success: true, message: 'Registration deleted.' });
+    return await sendJsonAfterPersistence(res, { success: true, message: 'Registration deleted.' });
   }
 );
 
@@ -5308,19 +5367,19 @@ apiRouter.post(
     const cleanId = String(req.params.attemptId || '').trim();
     const { eventType, idempotencyKey: idem, reason } = req.body || {};
     if (!cleanId || cleanId.length > 200) {
-      return res.status(400).json({ success: false, message: 'A valid result attempt ID is required.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'A valid result attempt ID is required.' });
     }
     if (eventType !== 'VERIFIED' && eventType !== 'APPROVED' && eventType !== 'PUBLISHED') {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Only VERIFIED, APPROVED, or PUBLISHED events may be recorded here.',
       });
     }
     if (typeof idem !== 'string' || !idem.trim() || idem.trim().length > 200) {
-      return res.status(400).json({ success: false, message: 'A valid idempotency key is required.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'A valid idempotency key is required.' });
     }
     if (reason !== undefined && reason !== null && (typeof reason !== 'string' || reason.length > 1000)) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'The reason must be text no longer than 1000 characters.',
       });
@@ -5345,12 +5404,20 @@ apiRouter.post(
             details: { resultAttemptId: cleanId, eventId: outcome.event.id },
             ipAddress: clientIp(req),
           });
-        } catch {
-          // ignore audit log failure
+        } catch (auditError) {
+          console.error(
+            '[EDOCASTI] Result-event audit persistence failed:',
+            auditError instanceof Error ? auditError.message : 'Unknown audit error'
+          );
+          res.status(503); return await sendJsonAfterPersistence(res, {
+            success: false,
+            message:
+              'The result event was recorded, but its audit entry could not be persisted.',
+          });
         }
       }
       const ev = outcome.event;
-      return res.status(outcome.created ? 201 : 200).json({
+      res.status(outcome.created ? 201 : 200); return await sendJsonAfterPersistence(res, {
         success: true,
         created: outcome.created,
         event: {
@@ -5363,9 +5430,9 @@ apiRouter.post(
       });
     } catch (err: any) {
       if (err?.message === 'Academic result attempt not found.') {
-        return res.status(404).json({ success: false, message: 'Academic result attempt not found.' });
+        res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Academic result attempt not found.' });
       }
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message:
           'The result workflow transition was rejected. Check the current stage and use a new idempotency key only for a new action.',
@@ -5419,12 +5486,12 @@ apiRouter.get('/complaints', authenticateToken, (req: AuthenticatedRequest, res:
   return res.json({ success: true, complaints });
 });
 
-apiRouter.post('/complaints', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post('/complaints', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   const state = db.getState();
   const actor = req.user!;
   const student = (state.students || []).find((s: any) => s.userId === actor.id);
   if (actor.role !== 'STUDENT' || !student) {
-    return res.status(403).json({
+    res.status(403); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'Only students may submit result complaints.',
     });
@@ -5438,7 +5505,7 @@ apiRouter.post('/complaints', authenticateToken, (req: AuthenticatedRequest, res
   const semester = String(body.semester || state.settings?.currentSemester || requireSetting(state, 'currentSemester', 'Current Semester')).trim();
 
   if (!courseId || !complaintType || details.length < 5) {
-    return res.status(400).json({
+    res.status(400); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'Course, complaint type, and detailed description (min 5 characters) are required.',
     });
@@ -5446,7 +5513,7 @@ apiRouter.post('/complaints', authenticateToken, (req: AuthenticatedRequest, res
 
   const course = (state.courses || []).find((c: any) => c.id === courseId);
   if (!course) {
-    return res.status(404).json({ success: false, message: 'Course not found.' });
+    res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Course not found.' });
   }
 
   if (!Array.isArray(state.resultComplaints)) state.resultComplaints = [];
@@ -5459,7 +5526,7 @@ apiRouter.post('/complaints', authenticateToken, (req: AuthenticatedRequest, res
       (c.status === 'SUBMITTED' || c.status === 'UNDER_REVIEW')
   );
   if (duplicate) {
-    return res.status(409).json({
+    res.status(409); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'An active complaint for this course and session is already under review.',
     });
@@ -5493,41 +5560,44 @@ apiRouter.post('/complaints', authenticateToken, (req: AuthenticatedRequest, res
     details: { complaintId: complaint.id, courseCode: course.code, complaintType, session, semester },
     ipAddress: clientIp(req),
   });
-  return res.status(201).json({ success: true, complaint });
+  res.status(201); return await sendJsonAfterPersistence(res, { success: true, complaint });
 });
 
 apiRouter.patch(
   '/complaints/:complaintId/status',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR', 'DEAN', 'HOD', 'EXAM_OFFICER', 'LECTURER'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const complaintId = String(req.params.complaintId || '');
     const state = db.getState();
     const complaint = (state.resultComplaints || []).find((c: any) => c.id === complaintId);
-    if (!complaint) return res.status(404).json({ success: false, message: 'Complaint not found.' });
+    if (!complaint) {
+      res.status(404);
+      return await sendJsonAfterPersistence(res, { success: false, message: 'Complaint not found.' });
+    }
 
     const actor = req.user!;
     if (actor.role === 'HOD' && complaint.departmentId !== actor.departmentId) {
-      return res.status(403).json({ success: false, message: PERMISSION_DENIED_MESSAGE });
+      res.status(403); return await sendJsonAfterPersistence(res, { success: false, message: PERMISSION_DENIED_MESSAGE });
     }
     if (actor.role === 'DEAN' && !canDeanAccessSchoolRecord(state, actor, complaint.schoolId, complaint.departmentId)) {
-      return res.status(403).json({ success: false, message: PERMISSION_DENIED_MESSAGE });
+      res.status(403); return await sendJsonAfterPersistence(res, { success: false, message: PERMISSION_DENIED_MESSAGE });
     }
     if (actor.role === 'LECTURER') {
       const course = (state.courses || []).find((c: any) => c.id === complaint.courseId);
       if (!course || course.lecturerId !== actor.id) {
-        return res.status(403).json({ success: false, message: PERMISSION_DENIED_MESSAGE });
+        res.status(403); return await sendJsonAfterPersistence(res, { success: false, message: PERMISSION_DENIED_MESSAGE });
       }
     }
 
     const body = req.body || {};
     const nextStatus = String(body.status || '').toUpperCase();
     if (!['UNDER_REVIEW', 'RESOLVED', 'REJECTED'].includes(nextStatus)) {
-      return res.status(400).json({ success: false, message: 'Status must be UNDER_REVIEW, RESOLVED, or REJECTED.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Status must be UNDER_REVIEW, RESOLVED, or REJECTED.' });
     }
     const resolutionNotes = String(body.resolutionNotes || '').trim();
     if ((nextStatus === 'RESOLVED' || nextStatus === 'REJECTED') && resolutionNotes.length < 3) {
-      return res.status(400).json({ success: false, message: 'Provide resolution notes when resolving or rejecting a complaint.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Provide resolution notes when resolving or rejecting a complaint.' });
     }
 
     complaint.status = nextStatus;
@@ -5545,7 +5615,7 @@ apiRouter.patch(
       details: { complaintId: complaint.id, status: nextStatus, resolvedBy: complaint.resolvedBy },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, complaint });
+    return await sendJsonAfterPersistence(res, { success: true, complaint });
   }
 );
 
@@ -5553,11 +5623,11 @@ apiRouter.post(
   '/results/score-entry',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'LECTURER'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     const { courseId, studentId } = body;
     if (!courseId || !studentId) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Course and student must be specified.',
       });
@@ -5566,11 +5636,11 @@ apiRouter.post(
     const state = db.getState();
     const targetCourse = (state.courses || []).find((c: any) => c.id === courseId);
     if (!targetCourse) {
-      return res.status(404).json({ success: false, message: 'Course not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Course not found.' });
     }
     const actor = req.user!;
     if (actor.role === 'LECTURER' && targetCourse.lecturerId !== actor.id) {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'You can only enter scores for courses assigned to you.',
       });
@@ -5655,7 +5725,7 @@ apiRouter.post(
       details: { courseId, studentId, ca, exam: ex, total, grade: gpInfo.grade },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, result: enrichResultWithCourse(state, resultRecord) });
+    return await sendJsonAfterPersistence(res, { success: true, result: enrichResultWithCourse(state, resultRecord) });
   }
 );
 
@@ -5663,7 +5733,7 @@ apiRouter.post(
   '/results/hod-approve-bulk',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR', 'HOD'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     const { resultIds, courseId } = body;
     if (
@@ -5671,7 +5741,7 @@ apiRouter.post(
       resultIds !== null &&
       (!Array.isArray(resultIds) || resultIds.some((i) => typeof i !== 'string'))
     ) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Result IDs must be an array of valid IDs.',
       });
@@ -5679,7 +5749,7 @@ apiRouter.post(
     const requestedIds = new Set<string>(resultIds || []);
     const hasCourse = typeof courseId === 'string' && courseId.trim().length > 0;
     if (requestedIds.size === 0 && !hasCourse) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Select submitted results or specify a course.',
       });
@@ -5689,7 +5759,7 @@ apiRouter.post(
     const isAdminOverride = ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR'].includes(actor.role);
     const deptId = actor.departmentId;
     if (!isAdminOverride && !deptId) {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Your account has no assigned department.',
       });
@@ -5702,7 +5772,7 @@ apiRouter.post(
         .map((c: any) => c.id)
     );
     if (!isAdminOverride && hasCourse && !deptCourseIds.has(courseId)) {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'You can only approve results for courses in your department.',
       });
@@ -5736,7 +5806,7 @@ apiRouter.post(
       details: { count: eligible.length, resultIds: eligible.map((r) => r.id) },
       ipAddress: clientIp(req),
     });
-    return res.json({
+    return await sendJsonAfterPersistence(res, {
       success: true,
       approvedCount: eligible.length,
       skippedCount: Math.max(0, requestedIds.size - eligible.length),
@@ -5748,7 +5818,7 @@ apiRouter.post(
   '/results/approve-bulk',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'EXAM_OFFICER'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     const { resultIds, courseId } = body;
     if (
@@ -5756,7 +5826,7 @@ apiRouter.post(
       resultIds !== null &&
       (!Array.isArray(resultIds) || resultIds.some((i) => typeof i !== 'string'))
     ) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Result IDs must be an array of valid IDs.',
       });
@@ -5764,7 +5834,7 @@ apiRouter.post(
     const requestedIds = new Set<string>(resultIds || []);
     const hasCourse = typeof courseId === 'string' && courseId.trim().length > 0;
     if (requestedIds.size === 0 && !hasCourse) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Select submitted results or specify a course.',
       });
@@ -5815,7 +5885,7 @@ apiRouter.post(
       },
       ipAddress: clientIp(req),
     });
-    return res.json({
+    return await sendJsonAfterPersistence(res, {
       success: true,
       approvedCount: eligible.length,
       skippedCount: Math.max(0, requestedIds.size - eligible.length),
@@ -5827,12 +5897,12 @@ apiRouter.delete(
   '/results/student/:studentId',
   authenticateToken,
   requireRoles('SUPER_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const studentId = String(req.params.studentId || '');
     const state = db.getState();
     const student = (state.students || []).find((s: any) => s.id === studentId);
     if (!student) {
-      return res.status(404).json({ success: false, message: 'Student not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Student not found.' });
     }
 
     const originalCount = (state.results || []).length;
@@ -5859,7 +5929,7 @@ apiRouter.delete(
       },
       ipAddress: clientIp(req),
     });
-    return res.json({
+    return await sendJsonAfterPersistence(res, {
       success: true,
       message:
         deletedCount > 0
@@ -5874,18 +5944,18 @@ apiRouter.patch(
   '/results/:resId/hod-approve',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR', 'HOD'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const resId = String(req.params.resId || '');
     const state = db.getState();
     const result = (state.results || []).find((r: any) => r.id === resId);
     if (!result) {
-      return res.status(404).json({ success: false, message: 'Result not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Result not found.' });
     }
 
     const actor = req.user!;
     const course = (state.courses || []).find((c: any) => c.id === result.courseId);
     if (!canHodApproveResult(actor, course, result)) {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'You can only approve submitted results for courses in your department.',
       });
@@ -5925,7 +5995,7 @@ apiRouter.patch(
       details: { resultId: result.id, courseId: result.courseId, studentId: result.studentId },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, result: enrichResultWithCourse(state, result) });
+    return await sendJsonAfterPersistence(res, { success: true, result: enrichResultWithCourse(state, result) });
   }
 );
 
@@ -5933,12 +6003,12 @@ apiRouter.patch(
   '/results/:resId/reject',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR', 'HOD', 'EXAM_OFFICER'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const resId = String(req.params.resId || '');
     const state = db.getState();
     const result = (state.results || []).find((r: any) => r.id === resId);
     if (!result) {
-      return res.status(404).json({ success: false, message: 'Result not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Result not found.' });
     }
 
     const actor = req.user!;
@@ -5946,26 +6016,26 @@ apiRouter.patch(
 
     if (actor.role === 'HOD') {
       if (!canHodApproveResult(actor, course, result)) {
-        return res.status(403).json({
+        res.status(403); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'HODs can only reject SUBMITTED results for courses in their department.',
         });
       }
     } else if (actor.role === 'EXAM_OFFICER') {
       if (!isHodApprovedForPublication(result)) {
-        return res.status(409).json({
+        res.status(409); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'Exam Officers can only reject HOD-approved results pending moderation.',
         });
       }
       if (!canExamOfficerModerateResult(actor, course, result)) {
-        return res.status(403).json({
+        res.status(403); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'You do not have moderation permission for this result.',
         });
       }
     } else if (!['SUBMITTED', 'HOD_APPROVED'].includes(result.status)) {
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Only submitted or HOD-approved results can be rejected.',
       });
@@ -5975,7 +6045,7 @@ apiRouter.patch(
     const rawComment = typeof body.comment === 'string' ? body.comment : typeof body.reason === 'string' ? body.reason : '';
     const comment = rawComment.trim();
     if (comment.length < 3) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'A clear rejection comment is required.',
       });
@@ -6016,7 +6086,7 @@ apiRouter.patch(
       },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, result: enrichResultWithCourse(state, result) });
+    return await sendJsonAfterPersistence(res, { success: true, result: enrichResultWithCourse(state, result) });
   }
 );
 
@@ -6024,15 +6094,15 @@ apiRouter.patch(
   '/results/:resId/return',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR', 'EXAM_OFFICER'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const resId = String(req.params.resId || '');
     const state = db.getState();
     const result = (state.results || []).find((r: any) => r.id === resId);
     if (!result) {
-      return res.status(404).json({ success: false, message: 'Result not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Result not found.' });
     }
     if (!isHodApprovedForPublication(result)) {
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Only HOD-approved results pending moderation can be returned for correction.',
       });
@@ -6041,7 +6111,7 @@ apiRouter.patch(
     const actor = req.user!;
     const course = (state.courses || []).find((c: any) => c.id === result.courseId);
     if (actor.role === 'EXAM_OFFICER' && !canExamOfficerModerateResult(actor, course, result)) {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'You do not have permission to moderate this result.',
       });
@@ -6051,7 +6121,7 @@ apiRouter.patch(
     const rawComment = typeof body.comment === 'string' ? body.comment : typeof body.reason === 'string' ? body.reason : '';
     const comment = rawComment.trim();
     if (comment.length < 3) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'A clear correction note is required when returning a result for correction.',
       });
@@ -6091,7 +6161,7 @@ apiRouter.patch(
       },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, result: enrichResultWithCourse(state, result) });
+    return await sendJsonAfterPersistence(res, { success: true, result: enrichResultWithCourse(state, result) });
   }
 );
 
@@ -6099,15 +6169,15 @@ apiRouter.patch(
   '/results/:resId/moderate',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'EXAM_OFFICER'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const resId = String(req.params.resId || '');
     const state = db.getState();
     const resItem = (state.results || []).find((r: any) => r.id === resId);
     if (!resItem) {
-      return res.status(404).json({ success: false, message: 'Result not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Result not found.' });
     }
     if (!isHodApprovedForPublication(resItem)) {
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Only HOD-approved results can be moderated here.',
       });
@@ -6116,7 +6186,7 @@ apiRouter.patch(
     const actor = req.user!;
     const course = (state.courses || []).find((c: any) => c.id === resItem.courseId);
     if (actor.role === 'EXAM_OFFICER' && !canExamOfficerModerateResult(actor, course, resItem)) {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'You do not have permission to moderate this result.',
       });
@@ -6146,7 +6216,7 @@ apiRouter.patch(
     const scoresChanged = nextCa !== prevScores.caScore || nextExam !== prevScores.examScore;
     const comment = typeof body.moderationComment === 'string' ? body.moderationComment.trim() : '';
     if (scoresChanged && comment.length < 3) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'A moderation comment explaining the score adjustment is required.',
       });
@@ -6216,7 +6286,7 @@ apiRouter.patch(
       },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, result: enrichResultWithCourse(state, resItem) });
+    return await sendJsonAfterPersistence(res, { success: true, result: enrichResultWithCourse(state, resItem) });
   }
 );
 
@@ -6224,15 +6294,15 @@ apiRouter.patch(
   '/results/:resId/publish',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'EXAM_OFFICER'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const resId = String(req.params.resId || '');
     const state = db.getState();
     const resItem = (state.results || []).find((r: any) => r.id === resId);
     if (!resItem) {
-      return res.status(404).json({ success: false, message: 'Result not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Result not found.' });
     }
     if (!isHodApprovedForPublication(resItem)) {
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Results must be approved by the HOD before Exam Officer moderation and publication.',
       });
@@ -6242,7 +6312,7 @@ apiRouter.patch(
     if (actor.role === 'EXAM_OFFICER') {
       const course = (state.courses || []).find((c: any) => c.id === resItem.courseId);
       if (!canExamOfficerModerateResult(actor, course, resItem)) {
-        return res.status(403).json({
+        res.status(403); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'You can only moderate HOD-approved results for your department.',
         });
@@ -6280,7 +6350,7 @@ apiRouter.patch(
       details: { resultId: resId, courseId: resItem.courseId, studentId: resItem.studentId },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, result: enrichResultWithCourse(state, resItem) });
+    return await sendJsonAfterPersistence(res, { success: true, result: enrichResultWithCourse(state, resItem) });
   }
 );
 
@@ -6288,18 +6358,18 @@ apiRouter.put(
   '/results/:resId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'LECTURER'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const resId = String(req.params.resId || '');
     const state = db.getState();
     const resItem = (state.results || []).find((r: any) => r.id === resId);
     if (!resItem) {
-      return res.status(404).json({ success: false, message: 'Result not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Result not found.' });
     }
 
     const actor = req.user!;
     const course = (state.courses || []).find((c: any) => c.id === resItem.courseId);
     if (actor.role === 'LECTURER' && (!course || course.lecturerId !== actor.id)) {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'You can only update results for courses assigned to you.',
       });
@@ -6308,12 +6378,12 @@ apiRouter.put(
     const body = req.body || {};
     if (body.status !== undefined && body.status !== null) {
       if (actor.role === 'LECTURER') {
-        return res.status(403).json({
+        res.status(403); return await sendJsonAfterPersistence(res, {
           success: false,
           message: 'Lecturers cannot approve or publish results.',
         });
       }
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Result status can only be changed through the approval workflow.',
       });
@@ -6391,14 +6461,14 @@ apiRouter.put(
       },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, result: enrichResultWithCourse(state, resItem) });
+    return await sendJsonAfterPersistence(res, { success: true, result: enrichResultWithCourse(state, resItem) });
   }
 );
 
 apiRouter.patch(
   '/results/:resId/superadmin-override',
   authenticateToken,
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const actor = req.user!;
     const resId = String(req.params.resId || '').trim();
     if (actor.role !== 'SUPER_ADMIN') {
@@ -6410,7 +6480,7 @@ apiRouter.patch(
         details: { resultId: resId, attemptedRole: actor.role },
         ipAddress: clientIp(req),
       });
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Only SUPER_ADMIN may override scores on published or moderated results.',
       });
@@ -6419,7 +6489,7 @@ apiRouter.patch(
     const state = db.getState();
     const resItem = (state.results || []).find((r: any) => r.id === resId);
     if (!resItem) {
-      return res.status(404).json({ success: false, message: 'Result record not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Result record not found.' });
     }
 
     const body = req.body || {};
@@ -6447,26 +6517,26 @@ apiRouter.patch(
     const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
 
     if (!Number.isFinite(rawCa) || rawCa < 0 || rawCa > caMax) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: `CA score must be a valid number between 0 and ${caMax}.`,
       });
     }
     if (!Number.isFinite(rawExam) || rawExam < 0 || rawExam > exMax) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: `Exam score must be a valid number between 0 and ${exMax}.`,
       });
     }
     if (reason.length < 5) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'A clear override reason (at least 5 characters) is required.',
       });
     }
     const isPublished = String(resItem.status || '').trim().toUpperCase() === 'PUBLISHED';
     if (isPublished && body.confirmPublished !== true) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Explicit confirmation is required before overriding a PUBLISHED result record.',
       });
@@ -6547,7 +6617,7 @@ apiRouter.patch(
       },
       ipAddress: clientIp(req),
     });
-    return res.json({
+    return await sendJsonAfterPersistence(res, {
       success: true,
       result: enrichResultWithCourse(state, resItem),
       studentProgression: {
@@ -6564,13 +6634,13 @@ apiRouter.delete(
   '/results/:resId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'EXAM_OFFICER'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const resId = String(req.params.resId || '');
     const state = db.getState();
     const results = state.results || [];
     const idx = results.findIndex((r: any) => r.id === resId);
     if (idx === -1) {
-      return res.status(404).json({ success: false, message: 'Result not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Result not found.' });
     }
     const deleted = results[idx];
     results.splice(idx, 1);
@@ -6583,7 +6653,7 @@ apiRouter.delete(
       });
     }
     db.saveState();
-    return res.json({ success: true, message: 'Result record deleted.' });
+    return await sendJsonAfterPersistence(res, { success: true, message: 'Result record deleted.' });
   }
 );
 
@@ -6716,7 +6786,7 @@ apiRouter.post(
         },
         ipAddress: clientIp(req),
       });
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         code: 'DOCUMENT_FEE_OVERRIDE_FORBIDDEN',
         message:
@@ -6725,7 +6795,7 @@ apiRouter.post(
     }
 
     if (!studentId || (docType !== 'TRANSCRIPT' && docType !== 'FINAL_CERTIFICATE')) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Valid studentId and document type (TRANSCRIPT or FINAL_CERTIFICATE) are required.',
       });
@@ -6734,7 +6804,7 @@ apiRouter.post(
     const state = db.getState();
     const student = (state.students || []).find((s: any) => s.id === studentId);
     if (!student) {
-      return res.status(404).json({ success: false, message: 'Student not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Student not found.' });
     }
 
     const existing = (state.issuedDocuments || []).find(
@@ -6742,7 +6812,7 @@ apiRouter.post(
     );
     if (existing) {
       const label = docType === 'TRANSCRIPT' ? 'Transcript' : 'Final Certificate';
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: `${label} has already been generated for this student.`,
       });
@@ -6760,7 +6830,7 @@ apiRouter.post(
     if (docType === 'FINAL_CERTIFICATE') {
       const eligibility = gradSync.eligibility;
       if (eligibility.currentStage !== 'GRADUATED') {
-        return res.status(409).json({
+        res.status(409); return await sendJsonAfterPersistence(res, {
           success: false,
           message: eligibility.eligible
             ? 'Final certificate can only be issued to graduated students. Student has met all academic graduation requirements Ã¢â‚¬â€ approve graduation in Registrar: Academic Progression Ã¢â€ â€™ Graduation Review first.'
@@ -6790,7 +6860,7 @@ apiRouter.post(
         },
         ipAddress: clientIp(req),
       });
-      return res.status(catalogResolution.statusCode).json({
+      res.status(catalogResolution.statusCode); return await sendJsonAfterPersistence(res, {
         success: false,
         code: catalogResolution.errorCode,
         feeCode: catalogResolution.feeCode,
@@ -6804,7 +6874,7 @@ apiRouter.post(
       const detailText = gate.blockingItems
         .map((b) => `${b.title}: â‚¦${b.balanceRemaining.toLocaleString('en-NG')}`)
         .join('; ');
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: `Cannot generate ${docLabel}: ${gate.blockingItems.length} unpaid fee item(s) Ã¢â‚¬â€ ${detailText}.`,
         blockingItems: gate.blockingItems,
@@ -6906,7 +6976,7 @@ apiRouter.post(
       },
       ipAddress: clientIp(req),
     });
-    return res.status(201).json({
+    res.status(201); return await sendJsonAfterPersistence(res, {
       success: true,
       document: doc,
       invoice: inv,
@@ -6918,12 +6988,12 @@ apiRouter.put(
   '/documents/:docId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'REGISTRAR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const docId = String(req.params.docId || '');
     const state = db.getState();
     const doc = (state.issuedDocuments || []).find((d: any) => d.id === docId);
     if (!doc) {
-      return res.status(404).json({ success: false, message: 'Document not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Document not found.' });
     }
     const body = req.body || {};
     const actor = req.user!;
@@ -6941,7 +7011,7 @@ apiRouter.put(
         },
         ipAddress: clientIp(req),
       });
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         code: 'DOCUMENT_FEE_OVERRIDE_FORBIDDEN',
         message:
@@ -6955,7 +7025,7 @@ apiRouter.put(
       doc.remarks = body.remarks;
     }
     db.saveState();
-    return res.json({ success: true, document: doc });
+    return await sendJsonAfterPersistence(res, { success: true, document: doc });
   }
 );
 
@@ -6963,16 +7033,16 @@ apiRouter.delete(
   '/documents/:docId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'REGISTRAR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const docId = String(req.params.docId || '');
     const docs = db.getState().issuedDocuments || [];
     const idx = docs.findIndex((d: any) => d.id === docId);
     if (idx === -1) {
-      return res.status(404).json({ success: false, message: 'Document not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Document not found.' });
     }
     docs.splice(idx, 1);
     db.saveState();
-    return res.json({ success: true, message: 'Issued document deleted.' });
+    return await sendJsonAfterPersistence(res, { success: true, message: 'Issued document deleted.' });
   }
 );
 
@@ -6989,7 +7059,7 @@ apiRouter.post(
   '/finance/fee-schedules',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     const state = db.getState();
     const cleanTitle = String(body.title || '').trim();
@@ -7000,32 +7070,32 @@ apiRouter.post(
     const programmeId = body.programmeId;
 
     if (!cleanTitle || !cleanCategory || amount === undefined || amount === null || !cleanSession) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Fee title, category, amount, and academic session are required.',
       });
     }
     if (!ALLOWED_FEE_CATS.has(cleanCategory)) {
-      return res.status(400).json({ success: false, message: 'Select a valid fee category.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Select a valid fee category.' });
     }
     const numAmount = Number(amount);
     if (!Number.isFinite(numAmount) || numAmount < 0) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Fee amount must be a valid non-negative number.',
       });
     }
     if (!ALLOWED_FEE_LEVELS.has(cleanLevel)) {
-      return res.status(400).json({ success: false, message: 'Select a valid fee level.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Select a valid fee level.' });
     }
     if (cleanCategory === 'Tuition' && !programmeId) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Tuition fee schedules must be linked to a specific academic programme.',
       });
     }
     if (programmeId && !(state.programmes || []).some((p: any) => p.id === String(programmeId))) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'The selected programme does not exist.',
       });
@@ -7043,7 +7113,7 @@ apiRouter.post(
     if (!Array.isArray(state.feeSchedules)) state.feeSchedules = [];
     state.feeSchedules.push(newFee);
     db.saveState();
-    return res.status(201).json({ success: true, feeSchedule: newFee });
+    res.status(201); return await sendJsonAfterPersistence(res, { success: true, feeSchedule: newFee });
   }
 );
 
@@ -7051,12 +7121,12 @@ apiRouter.put(
   '/finance/fee-schedules/:feeId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const feeId = String(req.params.feeId || '');
     const state = db.getState();
     const fee = (state.feeSchedules || []).find((f: any) => f.id === feeId);
     if (!fee) {
-      return res.status(404).json({ success: false, message: 'Fee schedule item not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Fee schedule item not found.' });
     }
 
     const body = req.body || {};
@@ -7068,7 +7138,7 @@ apiRouter.put(
     if ('category' in body && body.category !== undefined && body.category !== null) {
       const cat = String(body.category).trim();
       if (!ALLOWED_FEE_CATS.has(cat)) {
-        return res.status(400).json({ success: false, message: 'Select a valid fee category.' });
+        res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Select a valid fee category.' });
       }
       updated.category = cat;
     }
@@ -7086,27 +7156,27 @@ apiRouter.put(
     }
 
     if (!updated.title) {
-      return res.status(400).json({ success: false, message: 'Fee title cannot be empty.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Fee title cannot be empty.' });
     }
     if (!updated.category) {
-      return res.status(400).json({ success: false, message: 'Fee category cannot be empty.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Fee category cannot be empty.' });
     }
     if (!updated.session) {
-      return res.status(400).json({ success: false, message: 'Academic session cannot be empty.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Academic session cannot be empty.' });
     }
     if (!ALLOWED_FEE_LEVELS.has(String(updated.level || 'All'))) {
-      return res.status(400).json({ success: false, message: 'Select a valid fee level.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Select a valid fee level.' });
     }
     const amt = Number(updated.amount);
     if (!Number.isFinite(amt) || amt < 0) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Fee amount must be a valid non-negative number.',
       });
     }
     updated.amount = amt;
     if (updated.category === 'Tuition' && !updated.programmeId) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Tuition fee schedules must be linked to a specific academic programme.',
       });
@@ -7115,7 +7185,7 @@ apiRouter.put(
       updated.programmeId &&
       !(state.programmes || []).some((p: any) => p.id === updated.programmeId)
     ) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'The selected programme does not exist.',
       });
@@ -7123,7 +7193,7 @@ apiRouter.put(
 
     Object.assign(fee, updated);
     db.saveState();
-    return res.json({ success: true, feeSchedule: fee });
+    return await sendJsonAfterPersistence(res, { success: true, feeSchedule: fee });
   }
 );
 
@@ -7131,16 +7201,16 @@ apiRouter.delete(
   '/finance/fee-schedules/:feeId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const feeId = String(req.params.feeId || '');
     const schedules = db.getState().feeSchedules || [];
     const idx = schedules.findIndex((f: any) => f.id === feeId);
     if (idx === -1) {
-      return res.status(404).json({ success: false, message: 'Fee schedule item not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Fee schedule item not found.' });
     }
     schedules.splice(idx, 1);
     db.saveState();
-    return res.json({ success: true, message: 'Fee item deleted.' });
+    return await sendJsonAfterPersistence(res, { success: true, message: 'Fee item deleted.' });
   }
 );
 
@@ -7176,7 +7246,10 @@ apiRouter.get('/finance/my-fee-summary', authenticateToken, async (req: Authenti
   const user = req.user!;
   const state = db.getState();
   const student = (state.students || []).find((s: any) => s.userId === user.id);
-  if (!student) return res.status(404).json({ success: false, message: 'Student profile not found.' });
+  if (!student) {
+    res.status(404);
+    return await sendJsonAfterPersistence(res, { success: false, message: 'Student profile not found.' });
+  }
 
   if (db.getDatabaseAdapter() === 'mysql') {
     try {
@@ -7228,34 +7301,34 @@ apiRouter.get('/finance/my-fee-summary', authenticateToken, async (req: Authenti
         acceptanceFeePaid,acceptanceFeeAmount,idCardEligible:acceptanceFeePaid&&totalOutstandingCompulsory<=0,
         payments,pendingPayments:[],totalPendingVerification:0,waivers:[],reconciliationNotes:[],
       };
-      return res.json({success:true,summary});
+      return await sendJsonAfterPersistence(res, {success:true,summary});
     } catch(error) {
       console.error('[EDOCASTI] Relational student fee summary failed:',error instanceof Error?error.message:'Unknown error');
-      return res.status(503).json({success:false,code:'RELATIONAL_FEE_SUMMARY_UNAVAILABLE',message:'Your relational fee ledger is temporarily unavailable. No payment status was changed.'});
+      res.status(503); return await sendJsonAfterPersistence(res, {success:false,code:'RELATIONAL_FEE_SUMMARY_UNAVAILABLE',message:'Your relational fee ledger is temporarily unavailable. No payment status was changed.'});
     }
   }
 
   const rec = reconcileStudentInvoicesAndPayments(state, student);
   if (rec.changed) db.saveState();
   const summary = buildStudentFeeSummary(state, student);
-  return res.json({ success: true, summary });
+  return await sendJsonAfterPersistence(res, { success: true, summary });
 });
 
 apiRouter.get(
   '/finance/students/:studentId/fee-summary',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR', 'REGISTRAR', 'BURSAR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const studentId = String(req.params.studentId || '');
     const state = db.getState();
     const student = (state.students || []).find((s: any) => s.id === studentId);
     if (!student) {
-      return res.status(404).json({ success: false, message: 'Student not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Student not found.' });
     }
     const rec = reconcileStudentInvoicesAndPayments(state, student);
     if (rec.changed) db.saveState();
     const summary = buildStudentFeeSummary(state, student);
-    return res.json({ success: true, summary });
+    return await sendJsonAfterPersistence(res, { success: true, summary });
   }
 );
 
@@ -7280,7 +7353,7 @@ apiRouter.post(
   '/finance/waivers',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     const studentId = String(body.studentId || '').trim();
     const feeItemId = String(body.feeItemId || '').trim();
@@ -7288,7 +7361,7 @@ apiRouter.post(
     const amount = Number(body.amount);
 
     if (!studentId || !feeItemId || !Number.isFinite(amount) || amount <= 0 || reason.length < 3) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Student, fee item, positive waiver amount, and reason are required.',
       });
@@ -7297,15 +7370,15 @@ apiRouter.post(
     const state = db.getState();
     const student = (state.students || []).find((s: any) => s.id === studentId);
     if (!student) {
-      return res.status(404).json({ success: false, message: 'Student not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Student not found.' });
     }
     const summary = buildStudentFeeSummary(state, student);
     const targetItem = summary.items.find((i) => i.id === feeItemId);
     if (!targetItem) {
-      return res.status(404).json({ success: false, message: 'Fee item not found on this student ledger.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Fee item not found on this student ledger.' });
     }
     if (targetItem.balanceRemaining <= 0) {
-      return res.status(409).json({ success: false, message: 'Fee item already has zero remaining balance.' });
+      res.status(409); return await sendJsonAfterPersistence(res, { success: false, message: 'Fee item already has zero remaining balance.' });
     }
 
     const actor = req.user!;
@@ -7332,7 +7405,7 @@ apiRouter.post(
       details: { waiverId: waiver.id, studentId, feeItemId, amount: waiverAmount, reason },
       ipAddress: clientIp(req),
     });
-    return res.status(201).json({
+    res.status(201); return await sendJsonAfterPersistence(res, {
       success: true,
       waiver,
       summary: buildStudentFeeSummary(state, student),
@@ -7344,13 +7417,13 @@ apiRouter.delete(
   '/finance/waivers/:waiverId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const waiverId = String(req.params.waiverId || '');
     const state = db.getState();
     const waivers = syncFeeWaiverCollection(state);
     const waiver = waivers.find((w: any) => w.id === waiverId);
     if (!waiver) {
-      return res.status(404).json({ success: false, message: 'Waiver record not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Waiver record not found.' });
     }
     const actor = req.user!;
     waiver.isActive = false;
@@ -7365,7 +7438,7 @@ apiRouter.delete(
       details: { waiverId, studentId: waiver.studentId, feeItemId: waiver.feeItemId },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, message: 'Fee waiver revoked.' });
+    return await sendJsonAfterPersistence(res, { success: true, message: 'Fee waiver revoked.' });
   }
 );
 
@@ -7392,11 +7465,11 @@ apiRouter.post(
   '/finance/invoices',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     const { studentId, title, amount } = body;
     if (!studentId || !title || amount === undefined || amount === null) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Student, title, and amount are required.',
       });
@@ -7420,7 +7493,7 @@ apiRouter.post(
     if (!Array.isArray(state.invoices)) state.invoices = [];
     state.invoices.unshift(inv);
     db.saveState();
-    return res.status(201).json({ success: true, invoice: inv });
+    res.status(201); return await sendJsonAfterPersistence(res, { success: true, invoice: inv });
   }
 );
 
@@ -7428,11 +7501,11 @@ apiRouter.put(
   '/finance/invoices/:invId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const invId = String(req.params.invId || '');
     const inv = (db.getState().invoices || []).find((i: any) => i.id === invId);
     if (!inv) {
-      return res.status(404).json({ success: false, message: 'Invoice not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Invoice not found.' });
     }
     const body = req.body || {};
     if (body.title !== undefined && body.title !== null) inv.title = String(body.title).trim();
@@ -7442,7 +7515,7 @@ apiRouter.put(
     if (body.dueDate !== undefined && body.dueDate !== null) inv.dueDate = body.dueDate;
     if (body.session !== undefined && body.session !== null) inv.session = body.session;
     db.saveState();
-    return res.json({ success: true, invoice: inv });
+    return await sendJsonAfterPersistence(res, { success: true, invoice: inv });
   }
 );
 
@@ -7450,16 +7523,16 @@ apiRouter.delete(
   '/finance/invoices/:invId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const invId = String(req.params.invId || '');
     const invoices = db.getState().invoices || [];
     const idx = invoices.findIndex((item: any) => item.id === invId);
     if (idx === -1) {
-      return res.status(404).json({ success: false, message: 'Invoice not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Invoice not found.' });
     }
     invoices.splice(idx, 1);
     db.saveState();
-    return res.json({ success: true, message: 'Invoice deleted.' });
+    return await sendJsonAfterPersistence(res, { success: true, message: 'Invoice deleted.' });
   }
 );
 
@@ -7467,16 +7540,16 @@ apiRouter.delete(
   '/finance/payments/:payId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const payId = String(req.params.payId || '');
     const payments = db.getState().payments || [];
     const idx = payments.findIndex((p: any) => p.id === payId);
     if (idx === -1) {
-      return res.status(404).json({ success: false, message: 'Payment not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Payment not found.' });
     }
     payments.splice(idx, 1);
     db.saveState();
-    return res.json({ success: true, message: 'Payment record deleted.' });
+    return await sendJsonAfterPersistence(res, { success: true, message: 'Payment record deleted.' });
   }
 );
 
@@ -7507,21 +7580,21 @@ apiRouter.post(
   '/attendance',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'LECTURER'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     const { courseId, topic } = body;
     if (!courseId || !topic) {
-      return res.status(400).json({ success: false, message: 'Course and topic are required.' });
+      res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Course and topic are required.' });
     }
 
     const state = db.getState();
     const course = (state.courses || []).find((c: any) => c.id === courseId);
     if (!course) {
-      return res.status(404).json({ success: false, message: 'Course not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Course not found.' });
     }
     const actor = req.user!;
     if (actor.role === 'LECTURER' && course.lecturerId !== actor.id) {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'You can only record attendance for courses assigned to you.',
       });
@@ -7548,7 +7621,7 @@ apiRouter.post(
       details: { courseId, topic, attendeesCount: records.length },
       ipAddress: clientIp(req),
     });
-    return res.status(201).json({ success: true, session: newSession });
+    res.status(201); return await sendJsonAfterPersistence(res, { success: true, session: newSession });
   }
 );
 
@@ -7556,14 +7629,14 @@ apiRouter.put(
   '/attendance/:attId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'LECTURER', 'HOD'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const attId = String(req.params.attId || '');
     const session = (db.getState().attendance || []).find((a: any) => a.id === attId);
     if (!session) {
-      return res.status(404).json({ success: false, message: 'Attendance session not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Attendance session not found.' });
     }
     if (req.user!.role === 'LECTURER' && session.lecturerId !== req.user!.id) {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'You can only update attendance sessions you recorded.',
       });
@@ -7573,7 +7646,7 @@ apiRouter.put(
     if (body.type !== undefined && body.type !== null) session.type = body.type;
     if (body.date !== undefined && body.date !== null) session.date = body.date;
     db.saveState();
-    return res.json({ success: true, session });
+    return await sendJsonAfterPersistence(res, { success: true, session });
   }
 );
 
@@ -7581,16 +7654,16 @@ apiRouter.delete(
   '/attendance/:attId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const attId = String(req.params.attId || '');
     const attendance = db.getState().attendance || [];
     const idx = attendance.findIndex((a: any) => a.id === attId);
     if (idx === -1) {
-      return res.status(404).json({ success: false, message: 'Attendance session not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Attendance session not found.' });
     }
     attendance.splice(idx, 1);
     db.saveState();
-    return res.json({ success: true, message: 'Attendance session deleted.' });
+    return await sendJsonAfterPersistence(res, { success: true, message: 'Attendance session deleted.' });
   }
 );
 
@@ -7619,12 +7692,12 @@ apiRouter.get('/support', authenticateToken, (req: AuthenticatedRequest, res: Re
   return res.json({ success: true, tickets });
 });
 
-apiRouter.post('/support', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post('/support', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   const body = req.body || {};
   const { subject, message } = body;
   if (!subject || !message) {
-    return res.status(400).json({
+    res.status(400); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'Subject and message are required.',
     });
@@ -7665,16 +7738,16 @@ apiRouter.post('/support', authenticateToken, (req: AuthenticatedRequest, res: R
     details: { ticketNumber, category, subject },
     ipAddress: clientIp(req),
   });
-  return res.status(201).json({ success: true, ticket });
+  res.status(201); return await sendJsonAfterPersistence(res, { success: true, ticket });
 });
 
-apiRouter.post('/support/:ticketId/reply', authenticateToken, (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post('/support/:ticketId/reply', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   const ticketId = String(req.params.ticketId || '');
   const message = String((req.body || {}).message || '');
   const user = req.user!;
   const ticket = (db.getState().supportTickets || []).find((t: any) => t.id === ticketId);
   if (!ticket) {
-    return res.status(404).json({ success: false, message: 'Ticket not found.' });
+    res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Ticket not found.' });
   }
 
   const supportRoles = new Set([
@@ -7686,19 +7759,19 @@ apiRouter.post('/support/:ticketId/reply', authenticateToken, (req: Authenticate
     'BURSAR',
   ]);
   if (ticket.userId !== user.id && !supportRoles.has(user.role)) {
-    return res.status(403).json({
+    res.status(403); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'You can only reply to your own ticket or an authorized support queue.',
     });
   }
   if (ticket.userId !== user.id && user.role === 'BURSAR' && ticket.category !== 'Bursary & Payments') {
-    return res.status(403).json({
+    res.status(403); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'This ticket is outside the Bursar support queue.',
     });
   }
   if (ticket.userId !== user.id && user.role === 'ADMISSIONS_OFFICER' && ticket.category !== 'Admissions') {
-    return res.status(403).json({
+    res.status(403); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'This ticket is outside the Admissions support queue.',
     });
@@ -7709,7 +7782,7 @@ apiRouter.post('/support/:ticketId/reply', authenticateToken, (req: Authenticate
     ticket.category !== 'Course Registration' &&
     ticket.category !== 'Results'
   ) {
-    return res.status(403).json({
+    res.status(403); return await sendJsonAfterPersistence(res, {
       success: false,
       message: 'This ticket is outside the Registry support queue.',
     });
@@ -7726,28 +7799,28 @@ apiRouter.post('/support/:ticketId/reply', authenticateToken, (req: Authenticate
     ticket.status = 'IN_PROGRESS';
   }
   db.saveState();
-  return res.json({ success: true, ticket });
+  return await sendJsonAfterPersistence(res, { success: true, ticket });
 });
 
 apiRouter.patch(
   '/support/:ticketId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'REGISTRAR', 'ADMISSIONS_OFFICER', 'BURSAR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const ticketId = String(req.params.ticketId || '');
     const ticket = (db.getState().supportTickets || []).find((t: any) => t.id === ticketId);
     if (!ticket) {
-      return res.status(404).json({ success: false, message: 'Ticket not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Ticket not found.' });
     }
     const role = req.user!.role;
     if (role === 'BURSAR' && ticket.category !== 'Bursary & Payments') {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'This ticket is outside the Bursar support queue.',
       });
     }
     if (role === 'ADMISSIONS_OFFICER' && ticket.category !== 'Admissions') {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'This ticket is outside the Admissions support queue.',
       });
@@ -7757,7 +7830,7 @@ apiRouter.patch(
       ticket.category !== 'Course Registration' &&
       ticket.category !== 'Results'
     ) {
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'This ticket is outside the Registry support queue.',
       });
@@ -7769,7 +7842,7 @@ apiRouter.patch(
     if (body.subject !== undefined && body.subject !== null) ticket.subject = String(body.subject).trim();
     if (body.category !== undefined && body.category !== null) ticket.category = body.category;
     db.saveState();
-    return res.json({ success: true, ticket });
+    return await sendJsonAfterPersistence(res, { success: true, ticket });
   }
 );
 
@@ -7777,16 +7850,16 @@ apiRouter.delete(
   '/support/:ticketId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const ticketId = String(req.params.ticketId || '');
     const tickets = db.getState().supportTickets || [];
     const idx = tickets.findIndex((t: any) => t.id === ticketId);
     if (idx === -1) {
-      return res.status(404).json({ success: false, message: 'Ticket not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Ticket not found.' });
     }
     tickets.splice(idx, 1);
     db.saveState();
-    return res.json({ success: true, message: 'Support ticket deleted.' });
+    return await sendJsonAfterPersistence(res, { success: true, message: 'Support ticket deleted.' });
   }
 );
 
@@ -7887,28 +7960,28 @@ apiRouter.get('/cms/news', (req: AuthenticatedRequest, res: Response) => {
   return res.json({ success: true, articles });
 });
 
-apiRouter.get('/cms/news/:newsId', (req: AuthenticatedRequest, res: Response) => {
+apiRouter.get('/cms/news/:newsId', async (req: AuthenticatedRequest, res: Response) => {
   const newsId = String(req.params.newsId || '');
   const article = (db.getState().newsArticles || []).find(
     (a: any) => a.id === newsId || a.slug === newsId
   );
   if (!article) {
-    return res.status(404).json({ success: false, message: 'Article not found.' });
+    res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Article not found.' });
   }
   article.views = Number(article.views || 0) + 1;
   db.saveState();
-  return res.json({ success: true, article });
+  return await sendJsonAfterPersistence(res, { success: true, article });
 });
 
 apiRouter.post(
   '/cms/news',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     const { title, summary, content } = body;
     if (!title || !summary || !content) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Title, summary, and content are required.',
       });
@@ -7946,7 +8019,7 @@ apiRouter.post(
       details: { articleId: newArticle.id, title: newArticle.title, status: newArticle.status },
       ipAddress: clientIp(req),
     });
-    return res.status(201).json({ success: true, article: newArticle });
+    res.status(201); return await sendJsonAfterPersistence(res, { success: true, article: newArticle });
   }
 );
 
@@ -7954,11 +8027,11 @@ apiRouter.put(
   '/cms/news/:newsId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const newsId = String(req.params.newsId || '');
     const article = (db.getState().newsArticles || []).find((a: any) => a.id === newsId);
     if (!article) {
-      return res.status(404).json({ success: false, message: 'Article not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Article not found.' });
     }
     const body = req.body || {};
     if (body.title) article.title = String(body.title).trim();
@@ -7988,7 +8061,7 @@ apiRouter.put(
       details: { articleId: article.id, title: article.title },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, article });
+    return await sendJsonAfterPersistence(res, { success: true, article });
   }
 );
 
@@ -7996,12 +8069,12 @@ apiRouter.delete(
   '/cms/news/:newsId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const newsId = String(req.params.newsId || '');
     const articles = db.getState().newsArticles || [];
     const idx = articles.findIndex((a: any) => a.id === newsId);
     if (idx === -1) {
-      return res.status(404).json({ success: false, message: 'Article not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Article not found.' });
     }
     const [removed] = articles.splice(idx, 1);
     db.saveState();
@@ -8014,7 +8087,7 @@ apiRouter.delete(
       details: { articleId: newsId, title: removed?.title },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, message: 'Article deleted successfully.' });
+    return await sendJsonAfterPersistence(res, { success: true, message: 'Article deleted successfully.' });
   }
 );
 
@@ -8022,15 +8095,15 @@ apiRouter.patch(
   '/cms/news/:newsId/toggle-slider',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const newsId = String(req.params.newsId || '');
     const article = (db.getState().newsArticles || []).find((a: any) => a.id === newsId);
     if (!article) {
-      return res.status(404).json({ success: false, message: 'Article not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Article not found.' });
     }
     article.isFeaturedInSlider = !Boolean(article.isFeaturedInSlider);
     db.saveState();
-    return res.json({ success: true, isFeaturedInSlider: article.isFeaturedInSlider });
+    return await sendJsonAfterPersistence(res, { success: true, isFeaturedInSlider: article.isFeaturedInSlider });
   }
 );
 
@@ -8047,11 +8120,11 @@ apiRouter.post(
   '/cms/slides',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     const { title, subtitle } = body;
     if (!title || !subtitle) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Title and subtitle are required.',
       });
@@ -8096,7 +8169,7 @@ apiRouter.post(
       details: { slideId: newSlide.id, title: newSlide.title },
       ipAddress: clientIp(req),
     });
-    return res.status(201).json({ success: true, slide: newSlide });
+    res.status(201); return await sendJsonAfterPersistence(res, { success: true, slide: newSlide });
   }
 );
 
@@ -8104,11 +8177,11 @@ apiRouter.put(
   '/cms/slides/:slideId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const slideId = String(req.params.slideId || '');
     const slide = (db.getState().sliderSlides || []).find((s: any) => s.id === slideId);
     if (!slide) {
-      return res.status(404).json({ success: false, message: 'Slide not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Slide not found.' });
     }
 
     const body = req.body || {};
@@ -8156,7 +8229,7 @@ apiRouter.put(
       details: { slideId: slide.id, title: slide.title },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, slide });
+    return await sendJsonAfterPersistence(res, { success: true, slide });
   }
 );
 
@@ -8164,12 +8237,12 @@ apiRouter.delete(
   '/cms/slides/:slideId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const slideId = String(req.params.slideId || '');
     const slides = db.getState().sliderSlides || [];
     const idx = slides.findIndex((s: any) => s.id === slideId);
     if (idx === -1) {
-      return res.status(404).json({ success: false, message: 'Slide not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Slide not found.' });
     }
     const [removed] = slides.splice(idx, 1);
     db.saveState();
@@ -8182,7 +8255,7 @@ apiRouter.delete(
       details: { slideId, title: removed?.title },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, message: 'Slide deleted successfully.' });
+    return await sendJsonAfterPersistence(res, { success: true, message: 'Slide deleted successfully.' });
   }
 );
 
@@ -8194,7 +8267,7 @@ apiRouter.put(
   '/cms/page-content',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const body = req.body || {};
     const state = db.getState();
     const updated = { ...(state.pageContent || {}), ...body };
@@ -8209,7 +8282,7 @@ apiRouter.put(
       details: { updatedFields: Object.keys(body) },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, pageContent: updated });
+    return await sendJsonAfterPersistence(res, { success: true, pageContent: updated });
   }
 );
 
@@ -8221,60 +8294,21 @@ apiRouter.patch(
   '/admissions/:appId/revert-to-submitted',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'ADMISSIONS_OFFICER'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const appId = String(req.params.appId || '');
     const state = db.getState();
     const app = (state.applications || []).find((a: any) => a.id === appId);
-    if (!app) return res.status(404).json({ success: false, message: 'Application not found.' });
+    if (!app) {
+      res.status(404);
+      return await sendJsonAfterPersistence(res, { success: false, message: 'Application not found.' });
+    }
 
     const matricNumber = app.admittedMatricNumber || app.matricNumber || app.studentMatricNumber || null;
     const previousAdmissionDecisionStatus = app.admissionDecisionStatus ?? null;
     const previousAdmissionDecisionAt = app.admissionDecisionAt ?? null;
     const previousAdmissionDecisionBy = app.admissionDecisionBy ?? null;
-    const linkedUserId = app.userId || null;
 
-    // 1. Reset application status
-    app.status = 'Submitted';
-    app.admissionStatus = 'Pending';
-    app.decision = null;
-    app.decisionAt = null;
-    app.decisionBy = null;
-
-    // Clear the separate official admission decision.
-    app.admissionDecisionStatus = null;
-    app.admissionDecisionAt = null;
-    app.admissionDecisionBy = null;
-    app.offerResponse = null;
-    app.offerRespondedAt = null;
-    delete app.admittedMatricNumber;
-    app.isUnlockedForEdit = true;
-    delete app.matricNumber;
-    delete app.studentMatricNumber;
-    delete app.admissionLetterIssuedAt;
-    delete app.admissionLetterRendered;
-
-    // 2. Remove linked student record(s) — match by userId, matric, or applicationId
-    const removedMatrics = new Set<string>();
-    if (Array.isArray(state.students)) {
-      state.students = state.students.filter((s: any) => {
-        const linked =
-          (linkedUserId && String(s.userId) === String(linkedUserId)) ||
-          (s.applicationId && String(s.applicationId) === String(app.id)) ||
-          (matricNumber && String(s.matricNumber) === String(matricNumber));
-        if (linked && s.matricNumber) removedMatrics.add(String(s.matricNumber));
-        return !linked;
-      });
-    }
-
-    // 3. Reset the linked user back to APPLICANT (so Act As opens the applicant portal)
-    if (Array.isArray(state.users)) {
-      const u = state.users.find((x: any) => x.id === linkedUserId || (app.userId && x.id === app.userId));
-      if (u && u.role === 'STUDENT') {
-        u.role = 'APPLICANT';
-        u.matricNumber = null;
-        u.studentId = null;
-      }
-    }
+    const resetResult = resetApplicationAdmissionState(state, app, 'Submitted');
 
     db.saveState();
     db.logAudit({
@@ -8290,12 +8324,12 @@ apiRouter.patch(
         previousAdmissionDecisionBy,
         resultingAdmissionDecisionStatus: null,
         previousMatricNumber: matricNumber,
-        removedStudentMatrics: Array.from(removedMatrics),
-        resetUserId: linkedUserId,
+        removedStudentMatrics: resetResult.removedMatrics,
+        resetUserId: resetResult.resetUserId,
       },
       ipAddress: clientIp(req),
     });
-    return res.json({ success: true, application: app });
+    return await sendJsonAfterPersistence(res, { success: true, application: app });
   }
 );
 

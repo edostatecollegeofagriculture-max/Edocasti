@@ -250,7 +250,7 @@ function getStudentVerifiedAcceptance(
   }
 
   const resolvedAcceptanceAmount = normalizeMoney(
-    student.acceptanceFeeAmount || resolveAcceptanceFeeAmount(state, student.programmeId)
+    student.acceptanceFeeAmount || resolveAcceptanceFeeAmount(state, student)
   );
   const verifiedSum = normalizeMoney(
     uniqueAccPayments.reduce((sum, p) => sum + normalizeMoney(p.amount), 0)
@@ -572,7 +572,10 @@ export function buildStudentFeeSummary(
       amountDue: accInfo.acceptanceAmount,
       amountPaid: accInfo.paidAmount,
       amountWaived: 0,
-      balanceRemaining: 0,
+      balanceRemaining: Math.max(
+        0,
+        normalizeMoney(accInfo.acceptanceAmount - accInfo.paidAmount)
+      ),
       status: 'UNPAID',
       lastPaymentRef:
         accInfo.acceptancePayments[accInfo.acceptancePayments.length - 1]?.reference ||
@@ -873,7 +876,10 @@ export function buildStudentFeeSummary(
   const totalOutstandingCompulsory = sumBy(compulsoryItems, (i) => i.balanceRemaining);
   const acceptanceItem = items.find((i) => i.sourceType === 'ACCEPTANCE');
   const acceptanceFeePaid = Boolean(
-    student.acceptanceFeePaid || (acceptanceItem && acceptanceItem.balanceRemaining <= 0)
+    student.acceptanceFeePaid ||
+      (acceptanceItem &&
+        acceptanceItem.amountDue > 0 &&
+        acceptanceItem.balanceRemaining <= 0)
   );
 
   const sortedPayments = [...verifiedPayments].sort(

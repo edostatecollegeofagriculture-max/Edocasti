@@ -123,6 +123,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
   const [acceptanceFeePaid, setAcceptanceFeePaid] = useState<boolean>(false);
   const [acceptanceFeeAmount, setAcceptanceFeeAmount] = useState<number>(0);
   const [feeSummary, setFeeSummary] = useState<StudentFeeSummary | null>(null);
+  const [clearanceEligibility, setClearanceEligibility] = useState<any>(null);
   const [payingTarget, setPayingTarget] = useState<string | null>(null);
   const [consolidatedModalOpen, setConsolidatedModalOpen] = useState(false);
   const [idCardServerCheck, setIdCardServerCheck] = useState<{
@@ -175,7 +176,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
           settings?.currentSemester === 'Second Semester' ? 'Second Semester' : 'First Semester';
 
         const activeSession = std.progressionSession || settings?.currentSession || '';
-        const [crsRes, regRes, resRes, invRes, docRes, histRes, eligRes, feeSumRes, cmpRes, stdDocsRes] = await Promise.all([
+        const [crsRes, regRes, resRes, invRes, docRes, histRes, eligRes, feeSumRes, cmpRes, stdDocsRes, clearanceRes] = await Promise.all([
           api.getCourses({ programmeId: std.programmeId, publishedOnly: true }).catch(() => ({ success: false, courses: [] })),
           api.getMyRegistration(undefined, activeSession || undefined).catch(() => ({ success: false, registration: null, registrations: [] })),
           api.getMyResults().catch(() => ({ success: false, results: [] })),
@@ -186,6 +187,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
           api.getMyFeeSummary().catch(() => ({ success: false, summary: null })),
           api.getResultComplaints().catch(() => ({ success: false, complaints: [] })),
           api.getMyStudentDocuments().catch(() => ({ success: false, documents: [] })),
+          api.getClearanceEligibility().catch(() => ({ success: false, eligibility: null })),
         ]);
 
         const loadedCourses: Course[] = crsRes.success ? crsRes.courses || [] : [];
@@ -214,6 +216,11 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
         if (docRes.success) setIssuedDocs(docRes.documents);
         if (cmpRes.success) setComplaints(cmpRes.complaints || []);
         if (stdDocsRes.success) setPostAdmissionDocs(stdDocsRes.documents || []);
+        if (clearanceRes.success && clearanceRes.eligibility) {
+          setClearanceEligibility(clearanceRes.eligibility);
+        } else {
+          setClearanceEligibility(null);
+        }
         if (histRes.success) setProgressionHistory({ currentStage: histRes.currentStage, history: histRes.history });
         if (eligRes.success && eligRes.eligibility) setEligibility(eligRes.eligibility);
         if (feeSumRes.success && feeSumRes.summary) {
@@ -577,6 +584,78 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
     }
   };
 
+  const handleStartClearance = async () => {
+    setLoading(true);
+    setStatusMessage(null);
+    try {
+      const result = await api.initiateClearance();
+      setClearanceEligibility(result.eligibility);
+      setStatusMessage(
+        result.eligibility?.eligible
+          ? 'Post-admission clearance is eligible. Open your Student Eligibility Form.'
+          : 'Post-admission clearance initiated. Complete the acceptance-fee payment to continue.'
+      );
+    } catch (error: any) {
+      setStatusMessage(error?.message || 'Post-admission clearance could not be initiated.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePayClearanceAcceptance = async () => {
+    setLoading(true);
+    setStatusMessage(null);
+    try {
+      const result = await api.initializeClearancePayment();
+      if (!result.authorizationUrl) {
+        throw new Error('Paystack checkout URL was not returned.');
+      }
+      setStatusMessage('Opening verified Paystack checkout for the acceptance fee...');
+      window.location.assign(result.authorizationUrl);
+    } catch (error: any) {
+      setStatusMessage(error?.message || 'Acceptance-fee checkout could not be initialized.');
+      setLoading(false);
+    }
+  };
+
+  const handleOpenClearanceForm = async () => {
+    setLoading(true);
+    setStatusMessage(null);
+    try {
+      const { blobUrl } = await api.fetchClearancePdfBlobUrl(false);
+      const opened = window.open(blobUrl, '_blank', 'noopener,noreferrer');
+      if (!opened) {
+        throw new Error('The browser blocked the Eligibility Form window.');
+      }
+      setStatusMessage('Student Eligibility Form opened from the server-authorized PDF.');
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    } catch (error: any) {
+      setStatusMessage(error?.message || 'The Eligibility Form could not be opened.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDownloadClearanceForm = async () => {
+    setLoading(true);
+    setStatusMessage(null);
+    try {
+      const { blobUrl } = await api.fetchClearancePdfBlobUrl(true);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = 'EDOCASTI_Student_Eligibility_Form.pdf';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+      setStatusMessage('Student Eligibility Form downloaded.');
+    } catch (error: any) {
+      setStatusMessage(error?.message || 'The Eligibility Form could not be downloaded.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handlePayIndividualFee = async (feeItem: FeeLedgerItem, _openReceipt = true) => {
     setPayingTarget(feeItem.id);
     setLoading(true);
@@ -872,7 +951,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
         {[
           { id: 'courses', label: 'Course Enrolment & Slips', icon: BookOpen },
           { id: 'results', label: 'Exam Results', icon: Award },
-          { id: 'documents', label: 'Admission Letter & Other Documents', icon: FileText },
+          { id: 'documents', label: 'Post-Admission Clearance & Documents', icon: FileText },
           { id: 'finance', label: 'Bursary Fees & Payments', icon: CreditCard },
           { id: 'idcard', label: 'Student ID Card (Flippable)', icon: ShieldCheck },
           { id: 'journey', label: 'Academic Journey', icon: Award },
@@ -1555,16 +1634,117 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
             </p>
           </div>
 
-          <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="p-5 rounded-2xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h3 className="text-xs font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-400">
-                  Post-Admission Clearance Documents (e.g. JAMB Admission Letter)
+                <h3 className="text-base font-black text-emerald-950 dark:text-emerald-200">
+                  POST-ADMISSION CLEARANCE
                 </h3>
-                <p className="text-[11px] text-slate-500">
-                  Upload any post-admission credentials required by the Registry (compulsory after ND admission).
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
+                  Complete your post-admission clearance to obtain your official Student Eligibility Form. Clearance requires settlement of the Admission Acceptance Fee and successful backend verification of payment.
                 </p>
               </div>
+              <span
+                className={`px-3 py-1 rounded-full text-[11px] font-black ${
+                  clearanceEligibility?.eligible
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-amber-100 text-amber-900'
+                }`}
+              >
+                {clearanceEligibility?.clearanceStatus || 'NOT_STARTED'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <span className="block text-slate-500">Student</span>
+                <strong className="text-slate-900 dark:text-white">{student?.fullName || user?.fullName || 'Student'}</strong>
+              </div>
+              <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <span className="block text-slate-500">Matriculation Number</span>
+                <strong className="text-slate-900 dark:text-white">{student?.matricNumber || 'Not Available'}</strong>
+              </div>
+              <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <span className="block text-slate-500">Programme / Level</span>
+                <strong className="text-slate-900 dark:text-white">{student?.programmeName || 'Programme'} • {student?.level || 'Level'}</strong>
+              </div>
+              <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <span className="block text-slate-500">Admission Status</span>
+                <strong className="text-slate-900 dark:text-white">{clearanceEligibility?.application?.status || 'Not Accepted'}</strong>
+              </div>
+              <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <span className="block text-slate-500">Acceptance Fee</span>
+                <strong className="text-slate-900 dark:text-white">
+                  {clearanceEligibility?.acceptanceFee?.amount
+                    ? `₦${Number(clearanceEligibility.acceptanceFee.amount).toLocaleString('en-NG')}`
+                    : 'Configuration Required'}
+                </strong>
+              </div>
+              <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <span className="block text-slate-500">Payment / Clearance</span>
+                <strong className="text-slate-900 dark:text-white">
+                  {clearanceEligibility?.paymentStatus || 'PAYMENT_REQUIRED'} • {clearanceEligibility?.clearanceStatus || 'NOT_STARTED'}
+                </strong>
+              </div>
+            </div>
+
+            {clearanceEligibility?.status === 'CONFIGURATION_ERROR' ||
+            clearanceEligibility?.status === 'INCOMPLETE_STUDENT' ? (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">
+                {clearanceEligibility.message}
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {!clearanceEligibility || clearanceEligibility.status === 'NOT_ACCEPTED' ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleStartClearance()}
+                    disabled={loading}
+                    className="px-4 py-2.5 bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs rounded-xl flex items-center gap-2 disabled:opacity-50"
+                  >
+                    <ShieldCheck className="w-4 h-4" /> Start Post-Admission Clearance
+                  </button>
+                ) : clearanceEligibility.eligible ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenClearanceForm()}
+                      disabled={loading}
+                      className="px-4 py-2.5 bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs rounded-xl flex items-center gap-2 disabled:opacity-50"
+                    >
+                      <FileText className="w-4 h-4" /> Open Eligibility Form
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadClearanceForm()}
+                      disabled={loading}
+                      className="px-4 py-2.5 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-xl flex items-center gap-2 disabled:opacity-50"
+                    >
+                      <Download className="w-4 h-4" /> Download PDF
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handlePayClearanceAcceptance()}
+                    disabled={loading || !clearanceEligibility.acceptanceFee?.amount}
+                    className="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl flex items-center gap-2 disabled:opacity-50"
+                  >
+                    <CreditCard className="w-4 h-4" /> Pay Acceptance Fee &amp; Continue
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 space-y-3">
+            <div>
+              <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                Registry Supporting Documents Checklist
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Upload post-admission credentials for separate Registry review. Document upload completion does not replace acceptance-fee payment verification.
+              </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <input
@@ -1605,27 +1785,6 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
               </div>
             )}
           </div>
-
-          {!acceptanceFeePaid && (
-            <div className="p-4 rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 flex flex-wrap items-center justify-between gap-4">
-              <div className="space-y-1">
-                <div className="text-xs font-black text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
-                  <Lock className="w-4 h-4" /> Admission Acceptance Fee Pending (₦{acceptanceFeeAmount.toLocaleString('en-NG')})
-                </div>
-                <p className="text-xs text-amber-800 dark:text-amber-200">
-                  Complete your Acceptance Fee payment through the configured secure payment provider before accessing your Final Certificate or Student ID Card.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => void handlePayAcceptanceFee(false)}
-                disabled={loading || acceptanceFeeAmount <= 0}
-                className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
-              >
-                <CreditCard className="w-4 h-4" /> {acceptanceFeeAmount > 0 ? 'Pay Acceptance Fee' : 'Acceptance Fee Not Configured'}
-              </button>
-            </div>
-          )}
 
           {issuedDocs.length === 0 ? (
             <div className="p-8 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-2 text-xs text-slate-500 dark:text-slate-400">

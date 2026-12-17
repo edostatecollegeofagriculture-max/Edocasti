@@ -181,7 +181,7 @@ export async function createMysqlPaystackAttempt(p:{reference:string;idempotency
 }
 
 export async function getMysqlPaystackAttempt(reference:string){
- const c=await getConnection();try{const [rows]=await c.execute("SELECT id,provider_reference,idempotency_key,student_id,obligation_id,amount,currency,email,payment_mode,status,provider_transaction_id,payment_id,authorization_url,access_code FROM payment_provider_attempts WHERE provider='PAYSTACK' AND provider_reference=?",[reference]);return (rows as Row[])[0]||null;}finally{c.release();}
+ const c=await getConnection();try{const [rows]=await c.execute("SELECT id,provider_reference,idempotency_key,student_id,obligation_id,amount,currency,email,payment_mode,status,provider_transaction_id,payment_id,verified_at,authorization_url,access_code FROM payment_provider_attempts WHERE provider='PAYSTACK' AND provider_reference=?",[reference]);return (rows as Row[])[0]||null;}finally{c.release();}
 }
 
 export async function settleMysqlPaystackAttempt(p:{reference:string;studentId:string;providerTransactionId:number;verifiedAt:Date}){

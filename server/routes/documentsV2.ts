@@ -11,6 +11,7 @@ import {
   resolveAcceptanceFeeAmount,
 } from '../services/acceptanceFee';
 import { resolveDocumentCatalogFeeSafe, getStudentFeesPg, createRelationalDocumentFeeObligation, getRelationalDocumentRequests, getRelationalDocumentRequestByDocumentId, markRelationalDocumentRequestIssued } from '../services/fees';
+import { sendJsonAfterPersistence } from './persistenceResponse';
 import {
   computeHonoursClassFromCgpa,
   reassessAndSyncNdGraduation,
@@ -78,7 +79,7 @@ documentsV2Router.get(
     const state = db.getState();
     const student = (state.students || []).find((s: any) => s.id === studentId);
     if (!student) {
-      return res.status(404).json({ success: false, message: 'Student not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Student not found.' });
     }
     if (db.getDatabaseAdapter() === 'mysql') {
       const actor = req.user!;
@@ -117,7 +118,7 @@ documentsV2Router.get(
       const documentFeeStatus = request
         ? Number(request.balance) <= 0 ? 'PAID' : Number(request.amount_paid) > 0 ? 'PARTIAL' : 'UNPAID'
         : 'NOT_YET_ISSUED';
-      return res.json({
+      return await sendJsonAfterPersistence(res, {
         success: true,
         studentId,
         docType,
@@ -177,7 +178,7 @@ const gate = evaluateDocumentPaymentGate(state, student, docType, catalogResolut
       (d: any) => d.studentId === studentId && d.type === docType
     );
 
-    return res.json({
+    return await sendJsonAfterPersistence(res, {
       success: true,
       studentId,
       docType,
@@ -227,7 +228,7 @@ documentsV2Router.get('/my-documents', authenticateToken, async (req: Authentica
   const user = req.user!;
   const student = (state.students || []).find((s: any) => s.userId === user.id);
   if (!student) {
-    return res.status(404).json({ success: false, message: 'Student profile not found.' });
+    res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Student profile not found.' });
   }
   const isMysql = db.getDatabaseAdapter() === 'mysql';
   let mysqlRequests: any[] = [];
@@ -332,7 +333,7 @@ documentsV2Router.get('/my-documents', authenticateToken, async (req: Authentica
     issuedDocs.push(item);
   }
 
-  return res.json({
+  return await sendJsonAfterPersistence(res, {
     success: true,
     documents: [...admissionLetter, ...issuedDocs],
     acceptanceFeePaid: acceptancePaid,
@@ -368,7 +369,7 @@ documentsV2Router.post(
         },
         ipAddress: ip,
       });
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         code: 'DOCUMENT_FEE_OVERRIDE_FORBIDDEN',
         message:
@@ -377,7 +378,7 @@ documentsV2Router.post(
     }
 
     if (!studentId || (docType !== 'TRANSCRIPT' && docType !== 'FINAL_CERTIFICATE')) {
-      return res.status(400).json({
+      res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
         message: 'Valid studentId and document type (TRANSCRIPT or FINAL_CERTIFICATE) are required.',
       });
@@ -386,7 +387,7 @@ documentsV2Router.post(
     const state = db.getState();
     const student = (state.students || []).find((s: any) => s.id === studentId);
     if (!student) {
-      return res.status(404).json({ success: false, message: 'Student not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Student not found.' });
     }
     const usr = (state.users || []).find((u: any) => u.id === student.userId);
     const prog = (state.programmes || []).find((p: any) => p.id === student.programmeId);
@@ -398,7 +399,7 @@ documentsV2Router.post(
     );
     if (existing && (db.getDatabaseAdapter() !== 'mysql' || docType === 'FINAL_CERTIFICATE')) {
       const label = docType === 'TRANSCRIPT' ? 'Transcript' : 'Final Certificate';
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: `${label} has already been generated for this student.`,
       });
@@ -433,7 +434,7 @@ documentsV2Router.post(
           },
           ipAddress: ip,
         });
-        return res.status(409).json({
+        res.status(409); return await sendJsonAfterPersistence(res, {
           success: false,
           message: eligibility.eligible
             ? 'Final certificate can only be issued to graduated students. Student has met all academic graduation requirements — approve graduation in Registrar: Academic Progression → Graduation Review first.'
@@ -464,7 +465,7 @@ documentsV2Router.post(
         },
         ipAddress: ip,
       });
-      return res.status(catalogResolution.statusCode).json({
+      res.status(catalogResolution.statusCode); return await sendJsonAfterPersistence(res, {
         success: false,
         code: catalogResolution.errorCode,
         feeCode: catalogResolution.feeCode,
@@ -489,7 +490,7 @@ documentsV2Router.post(
         });
       }
       if (blocking.length > 0) {
-        return res.status(409).json({
+        res.status(409); return await sendJsonAfterPersistence(res, {
           success: false,
           code: 'COMPULSORY_FEES_OUTSTANDING',
           message: 'Document requests require all compulsory student fee obligations, including the acceptance fee, to be fully settled.',
@@ -532,7 +533,7 @@ documentsV2Router.post(
           });
 
       if (request.reused && (state.issuedDocuments || []).some((doc: any) => String(doc.id) === request.documentId)) {
-        return res.status(409).json({
+        res.status(409); return await sendJsonAfterPersistence(res, {
           success: false,
           code: 'DOCUMENT_REQUEST_ALREADY_EXISTS',
           message: 'A transcript request is already awaiting payment or release. Complete that request before starting another.',
@@ -599,7 +600,7 @@ documentsV2Router.post(
         },
         ipAddress: ip,
       });
-      return res.status(201).json({
+      res.status(201); return await sendJsonAfterPersistence(res, {
         success: true,
         document: doc,
         paymentRequest: {
@@ -649,7 +650,7 @@ documentsV2Router.post(
           ? ` (${gate.pendingVerificationItems.length} pending payment(s) awaiting verification)`
           : '';
 
-      return res.status(409).json({
+      res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: `Cannot generate ${docLabel}: ${gate.blockingItems.length} unpaid fee item(s) — ${detailText}${pendingSuffix}.`,
         blockingItems: gate.blockingItems,
@@ -772,7 +773,7 @@ documentsV2Router.post(
       ipAddress: ip,
     });
 
-    return res.status(201).json({
+    res.status(201); return await sendJsonAfterPersistence(res, {
       success: true,
       document: { ...doc, paymentStatus: inv.status },
       invoice: inv,
@@ -784,11 +785,11 @@ documentsV2Router.put(
   '/:docId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'REGISTRAR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const state = db.getState();
     const doc = (state.issuedDocuments || []).find((d: any) => d.id === req.params.docId);
     if (!doc) {
-      return res.status(404).json({ success: false, message: 'Document not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Document not found.' });
     }
     const body = req.body || {};
     const actor = req.user!;
@@ -808,7 +809,7 @@ documentsV2Router.put(
         },
         ipAddress: ip,
       });
-      return res.status(403).json({
+      res.status(403); return await sendJsonAfterPersistence(res, {
         success: false,
         code: 'DOCUMENT_FEE_OVERRIDE_FORBIDDEN',
         message:
@@ -823,7 +824,7 @@ documentsV2Router.put(
       doc.remarks = body.remarks;
     }
     db.saveState();
-    return res.json({ success: true, document: doc });
+    return await sendJsonAfterPersistence(res, { success: true, document: doc });
   }
 );
 
@@ -831,15 +832,15 @@ documentsV2Router.delete(
   '/:docId',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'REGISTRAR'),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const docs: any[] = db.getState().issuedDocuments || [];
     const idx = docs.findIndex((d: any) => d.id === req.params.docId);
     if (idx === -1) {
-      return res.status(404).json({ success: false, message: 'Document not found.' });
+      res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Document not found.' });
     }
     docs.splice(idx, 1);
     db.saveState();
-    return res.json({ success: true, message: 'Issued document deleted.' });
+    return await sendJsonAfterPersistence(res, { success: true, message: 'Issued document deleted.' });
   }
 );
 

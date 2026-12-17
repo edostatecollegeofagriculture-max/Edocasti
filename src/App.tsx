@@ -29,8 +29,13 @@ const getWorkspaceForRole = getRoleHome;
 
 const MainApp: React.FC = () => {
   const { user, settings, pageContent } = useAuth();
-  const [activeTab, setActiveTab] = useState('public');
-  const [activeSubSection, setActiveSubSection] = useState<string | undefined>('overview');
+  const [isAdmissionsPaymentReturn] = useState(
+    () => new URLSearchParams(window.location.search).get('portal') === 'admissions'
+  );
+  const [activeTab, setActiveTab] = useState(isAdmissionsPaymentReturn ? 'admissions' : 'public');
+  const [activeSubSection, setActiveSubSection] = useState<string | undefined>(
+    isAdmissionsPaymentReturn ? 'programmes' : 'overview'
+  );
   const [isPersonaModalOpen, setIsPersonaModalOpen] = useState(false);
   const [isActAsModalOpen, setIsActAsModalOpen] = useState(false);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
@@ -41,18 +46,28 @@ const MainApp: React.FC = () => {
     data: null,
   });
 
-  // A changed identity or role must not inherit the previous account's portal.
+  // Preserve the Admissions destination throughout the Paystack callback lifecycle.
   useEffect(() => {
-    const destination = getWorkspaceForRole(user?.role);
+    if (isAdmissionsPaymentReturn) {
+      setActiveTab('admissions');
+      setActiveSubSection('programmes');
 
-    setActiveTab(destination.tab);
-    setActiveSubSection(destination.section);
+      // Remove navigation markers only; preserve Paystack reference/trxref.
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete('portal');
+      cleanUrl.searchParams.delete('section');
+      window.history.replaceState({}, document.title, cleanUrl.toString());
+    } else {
+      const destination = getWorkspaceForRole(user?.role);
+      setActiveTab(destination.tab);
+      setActiveSubSection(destination.section);
+    }
+
     setIsPersonaModalOpen(false);
     setIsActAsModalOpen(false);
     setIsLoginModalOpen(false);
     setPrintModalState((current) => ({ ...current, isOpen: false, data: null }));
-  }, [user?.id, user?.email, user?.role]);
-
+  }, [user?.id, user?.email, user?.role, isAdmissionsPaymentReturn]);
   const openPrintModal = (type: any, data: any) => {
     setPrintModalState({ isOpen: true, type, data });
   };

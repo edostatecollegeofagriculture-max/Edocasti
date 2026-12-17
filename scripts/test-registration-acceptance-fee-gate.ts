@@ -69,7 +69,7 @@ test('empty student ID fails closed', () => {
 // the MySQL repository scopes obligations to the requested student.
 const apiSource = fs.readFileSync('server/routes/api.ts', 'utf8');
 const mysqlSource = fs.readFileSync('server/services/mysqlFeeRepository.ts', 'utf8');
-assert.ok(apiSource.includes('evaluateMysqlAcceptanceFeeEligibility(\n        obligations,\n        String(student.id)'));
+assert.ok(apiSource.replace(/\r\n/g, '\n').includes('evaluateMysqlAcceptanceFeeEligibility(\n        obligations,\n        String(student.id)'));
 assert.ok(mysqlSource.includes('WHERE o.student_id=?'));
 console.log('[PASS] registration route calls the tested helper with the authenticated student ID');
 console.log('[PASS] MySQL obligation query is scoped by student ID');

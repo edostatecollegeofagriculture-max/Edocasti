@@ -1,0 +1,835 @@
+import crypto from 'node:crypto';
+import { getPgClient } from '../neon';
+import { db } from '../db';
+import {
+  getStudentFeesPg,
+  getStudentPaymentHistoryPg,
+} from './fees';
+import {
+  resolveMysqlDesignatedDocumentFee,
+  getMysqlPaystackAttempt,
+} from './mysqlFeeRepository';
+
+export type ClearanceStatus =
+  | 'NOT_STARTED'
+  | 'PAYMENT_REQUIRED'
+  | 'ELIGIBLE'
+  | 'ISSUED'
+  | 'REVOKED';
+
+export type ClearanceEvaluationStatus =
+  | 'ELIGIBLE'
+  | 'PAYMENT_REQUIRED'
+  | 'PAYMENT_UNVERIFIED'
+  | 'NOT_ACCEPTED'
+  | 'INCOMPLETE_STUDENT'
+  | 'CONFIGURATION_ERROR';
+
+export interface AcceptanceFeeResolution {
+  feeCatalogItemId: string;
+  feeName: string;
+  feeCode: 'ACCEPTANCE_FEE';
+  amount: number;
+  obligationId: string;
+  obligationAmountDue: number;
+  obligationAmountPaid: number;
+  obligationBalance: number;
+  obligationStatus: string;
+  source: string;
+}
+
+export interface VerifiedClearancePayment {
+  reference: string;
+  provider: string;
+  status: 'VERIFIED';
+  amount: number;
+  verifiedAt: string;
+  providerTransactionId: string | null;
+  source: 'STATE_PAYMENTS' | 'MYSQL_RELATIONAL_LEDGER';
+}
+
+export interface StudentClearanceEvaluation {
+  status: ClearanceEvaluationStatus;
+  eligible: boolean;
+  clearanceStatus: ClearanceStatus;
+  message: string;
+  student: Record<string, any>;
+  application: Record<string, any>;
+  acceptanceFee: AcceptanceFeeResolution | null;
+  payment: VerifiedClearancePayment | null;
+  paymentStatus:
+    | 'PAID_AND_VERIFIED'
+    | 'PAYMENT_REQUIRED'
+    | 'PAYMENT_UNVERIFIED';
+  clearanceRecord: Record<string, any> | null;
+}
+
+export interface ClearanceFormData {
+  studentId: string;
+  fullName: string;
+  matriculationNumber: string;
+  applicationNumber: string | null;
+  programmeName: string;
+  departmentName: string;
+  qualificationLevel: string;
+  admissionSession: string;
+  currentAcademicSession: string;
+  currentSemester: string;
+  admissionStatus: string;
+  photoUrl: string;
+  acceptanceFee: {
+    name: string;
+    amount: number;
+    paymentStatus: 'PAID_AND_VERIFIED';
+    verificationStatus: 'SERVER_VERIFIED';
+    paymentReference: string;
+  };
+  clearanceReference: string;
+  clearanceDate: string;
+  eligibilityStatus: 'ELIGIBLE';
+  registryInstructions:
+    'This form confirms acceptance-fee payment and eligibility for post-admission clearance. Registry document review remains separate.';
+  documentReference: string;
+}
+
+export class ClearanceError extends Error {
+  constructor(
+    message: string,
+    public readonly code: string,
+    public readonly statusCode: number
+  ) {
+    super(message);
+  }
+}
+
+function money(value: unknown): number {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? Math.round(amount * 100) / 100 : 0;
+}
+
+function text(value: unknown): string {
+  return String(value ?? '').trim();
+}
+
+function requireText(value: unknown, field: string): string {
+  const clean = text(value);
+  if (!clean) {
+    throw new ClearanceError(
+      `${field} is missing from the authoritative student record.`,
+      'CLEARANCE_INCOMPLETE_STUDENT',
+      422
+    );
+  }
+  return clean;
+}
+
+function field(row: Record<string, any>, camel: string, snake: string): any {
+  return row[camel] !== undefined ? row[camel] : row[snake];
+}
+
+function normalizeFeeCatalogItem(row: Record<string, any>): Record<string, any> {
+  return {
+    id: text(field(row, 'id', 'id')),
+    name: text(field(row, 'name', 'name')),
+    amount: money(field(row, 'amount', 'amount')),
+    feeType: text(field(row, 'feeType', 'fee_type')),
+    category: text(field(row, 'category', 'category')),
+    isActive:
+      field(row, 'isActive', 'is_active') === true ||
+      String(field(row, 'isActive', 'is_active')).toLowerCase() === 'true' ||
+      Number(field(row, 'isActive', 'is_active')) === 1,
+    feeCode: text(field(row, 'feeCode', 'fee_code')),
+  };
+}
+
+function resolveStateAcceptanceFee(
+  state: Record<string, any>,
+  student: Record<string, any>
+): AcceptanceFeeResolution {
+  const catalogItems = (state.feeCatalogItems || [])
+    .map(normalizeFeeCatalogItem)
+    .filter(
+      (item: Record<string, any>) =>
+        item.feeCode === 'ACCEPTANCE_FEE' &&
+        item.isActive &&
+        item.category.toUpperCase() === 'COMPULSORY' &&
+        item.feeType.toUpperCase() === 'ONE_TIME'
+    );
+
+  if (catalogItems.length !== 1) {
+    throw new ClearanceError(
+      'A single active, compulsory, one-time ACCEPTANCE_FEE catalog item is required.',
+      'ACCEPTANCE_FEE_NOT_CONFIGURED',
+      409
+    );
+  }
+
+  const catalogItem = catalogItems[0];
+  if (!Number.isFinite(catalogItem.amount) || catalogItem.amount <= 0) {
+    throw new ClearanceError(
+      'The ACCEPTANCE_FEE catalog item has an invalid amount.',
+      'ACCEPTANCE_FEE_INVALID_AMOUNT',
+      409
+    );
+  }
+
+  const programmeId = text(student.programmeId);
+  const session = text(student.sessionAdmitted);
+  const level = text(student.level);
+  const schedules = (state.programFeeSchedules || []).filter((schedule: any) => {
+    const scheduleLevel = text(field(schedule, 'level', 'level'));
+    return (
+      text(field(schedule, 'programmeId', 'programme_id')) === programmeId &&
+      text(field(schedule, 'session', 'session')) === session &&
+      (scheduleLevel === level || scheduleLevel.toUpperCase() === 'ALL') &&
+      text(field(schedule, 'status', 'status')).toUpperCase() === 'PUBLISHED' &&
+      (field(schedule, 'isActive', 'is_active') === true ||
+        String(field(schedule, 'isActive', 'is_active')).toLowerCase() === 'true')
+    );
+  });
+
+  if (schedules.length !== 1) {
+    throw new ClearanceError(
+      'A single active published fee schedule is required for this admitted student.',
+      'ACCEPTANCE_FEE_SCHEDULE_NOT_CONFIGURED',
+      409
+    );
+  }
+
+  const scheduleId = text(field(schedules[0], 'id', 'id'));
+  const scheduleItems = (state.programFeeScheduleItems || []).filter(
+    (item: any) =>
+      text(field(item, 'scheduleId', 'schedule_id')) === scheduleId &&
+      text(field(item, 'feeCatalogItemId', 'fee_catalog_item_id')) === catalogItem.id &&
+      text(field(item, 'feeCategorySnapshot', 'fee_category_snapshot')).toUpperCase() ===
+        'COMPULSORY' &&
+      text(field(item, 'feeTypeSnapshot', 'fee_type_snapshot')).toUpperCase() ===
+        'ONE_TIME'
+  );
+
+  if (scheduleItems.length !== 1) {
+    throw new ClearanceError(
+      'The published schedule does not contain the required ACCEPTANCE_FEE item.',
+      'ACCEPTANCE_FEE_SCHEDULE_ITEM_MISSING',
+      409
+    );
+  }
+
+  const scheduleItem = scheduleItems[0];
+  const amountOverride = field(scheduleItem, 'amountOverride', 'amount_override');
+  const effectiveAmount = field(scheduleItem, 'effectiveAmount', 'effective_amount');
+  const baseAmount = field(scheduleItem, 'baseAmountSnapshot', 'base_amount_snapshot');
+  const scheduledAmount = money(
+    amountOverride !== null && amountOverride !== undefined
+      ? amountOverride
+      : effectiveAmount !== null && effectiveAmount !== undefined
+        ? effectiveAmount
+        : baseAmount
+  );
+  if (!Number.isFinite(scheduledAmount) || scheduledAmount <= 0) {
+    throw new ClearanceError(
+      'The published acceptance-fee schedule item has an invalid amount.',
+      'ACCEPTANCE_FEE_INVALID_SCHEDULE_AMOUNT',
+      409
+    );
+  }
+  if (Math.abs(scheduledAmount - catalogItem.amount) > 0.001) {
+    throw new ClearanceError(
+      'The catalog and published schedule acceptance-fee amounts do not match.',
+      'ACCEPTANCE_FEE_AMOUNT_MISMATCH',
+      409
+    );
+  }
+
+  const obligations = (state.studentFeeObligations || []).filter(
+    (obligation: any) =>
+      text(field(obligation, 'studentId', 'student_id')) === text(student.id) &&
+      text(field(obligation, 'feeCatalogItemId', 'fee_catalog_item_id')) ===
+        catalogItem.id &&
+      text(field(obligation, 'source', 'source')).toUpperCase() === 'ADMISSION'
+  );
+
+  if (obligations.length !== 1) {
+    throw new ClearanceError(
+      obligations.length === 0
+        ? 'No admission acceptance-fee obligation exists for this student.'
+        : 'Multiple admission acceptance-fee obligations exist for this student.',
+      obligations.length === 0
+        ? 'ACCEPTANCE_FEE_OBLIGATION_MISSING'
+        : 'ACCEPTANCE_FEE_OBLIGATION_DUPLICATE',
+      409
+    );
+  }
+
+  const obligation = obligations[0];
+  const amountDue = money(field(obligation, 'amountDue', 'amount_due'));
+  if (Math.abs(amountDue - catalogItem.amount) > 0.001) {
+    throw new ClearanceError(
+      'The acceptance-fee obligation does not match the authoritative catalog amount.',
+      'ACCEPTANCE_FEE_OBLIGATION_AMOUNT_MISMATCH',
+      409
+    );
+  }
+
+  return {
+    feeCatalogItemId: catalogItem.id,
+    feeName: catalogItem.name,
+    feeCode: 'ACCEPTANCE_FEE',
+    amount: catalogItem.amount,
+    obligationId: text(field(obligation, 'id', 'id')),
+    obligationAmountDue: amountDue,
+    obligationAmountPaid: money(field(obligation, 'amountPaid', 'amount_paid')),
+    obligationBalance: money(field(obligation, 'balance', 'balance')),
+    obligationStatus: text(field(obligation, 'status', 'status')).toUpperCase(),
+    source: text(field(obligation, 'source', 'source')).toUpperCase(),
+  };
+}
+
+async function resolveRelationalAcceptanceFee(
+  student: Record<string, any>
+): Promise<AcceptanceFeeResolution> {
+  const adapter = db.getDatabaseAdapter();
+  if (adapter === 'mysql') {
+    const catalog = await resolveMysqlDesignatedDocumentFee(
+      'ACCEPTANCE_FEE',
+      'Admission Acceptance Fee',
+      (code, status, message) =>
+        new ClearanceError(message, code, status)
+    );
+    if (
+      String(catalog.category || '').toUpperCase() !== 'COMPULSORY' ||
+      String(catalog.feeType || '').toUpperCase() !== 'ONE_TIME'
+    ) {
+      throw new ClearanceError(
+        'The ACCEPTANCE_FEE catalog item must be compulsory and one-time.',
+        'ACCEPTANCE_FEE_INVALID_CATALOG_TYPE',
+        409
+      );
+    }
+    const obligations = (await getStudentFeesPg(String(student.id))) as any[];
+    const matches = obligations.filter(
+      (row: any) =>
+        String(row.fee_code || '') === 'ACCEPTANCE_FEE' &&
+        String(row.source || '').toUpperCase() === 'ADMISSION' &&
+        String(row.fee_category_snapshot || '').toUpperCase() === 'COMPULSORY' &&
+        String(row.fee_type_snapshot || '').toUpperCase() === 'ONE_TIME'
+    );
+    if (matches.length !== 1) {
+      throw new ClearanceError(
+        matches.length === 0
+          ? 'No admission acceptance-fee obligation exists for this student.'
+          : 'Multiple admission acceptance-fee obligations exist for this student.',
+        matches.length === 0
+          ? 'ACCEPTANCE_FEE_OBLIGATION_MISSING'
+          : 'ACCEPTANCE_FEE_OBLIGATION_DUPLICATE',
+        409
+      );
+    }
+    const obligation = matches[0];
+    const amountDue = money(obligation.amount_due);
+    if (Math.abs(amountDue - money(catalog.amount)) > 0.001) {
+      throw new ClearanceError(
+        'The acceptance-fee obligation does not match the authoritative catalog amount.',
+        'ACCEPTANCE_FEE_OBLIGATION_AMOUNT_MISMATCH',
+        409
+      );
+    }
+    return {
+      feeCatalogItemId: String(catalog.id),
+      feeName: String(catalog.name),
+      feeCode: 'ACCEPTANCE_FEE',
+      amount: money(catalog.amount),
+      obligationId: String(obligation.id),
+      obligationAmountDue: amountDue,
+      obligationAmountPaid: money(obligation.amount_paid),
+      obligationBalance: money(obligation.balance),
+      obligationStatus: String(obligation.status || '').toUpperCase(),
+      source: String(obligation.source || '').toUpperCase(),
+    };
+  }
+
+  if (adapter === 'postgres') {
+    const client = await getPgClient();
+    if (!client) {
+      throw new ClearanceError(
+        'PostgreSQL fee configuration is unavailable.',
+        'ACCEPTANCE_FEE_CONFIGURATION_UNAVAILABLE',
+        503
+      );
+    }
+    try {
+      const result = await client.query(
+        `
+        SELECT o.id, o.student_id, o.amount_due, o.amount_paid, o.balance,
+               o.status, o.source, fc.id AS catalog_id, fc.name AS catalog_name,
+               fc.amount AS catalog_amount, fc.fee_code,
+               si.fee_category_snapshot, si.fee_type_snapshot,
+               si.amount_override, si.base_amount_snapshot
+          FROM student_fee_obligations o
+          JOIN fee_catalog fc ON fc.id = o.fee_catalog_item_id
+          JOIN program_fee_schedule_items si ON si.fee_catalog_item_id = fc.id
+          JOIN program_fee_schedule ps ON ps.id = si.schedule_id
+         WHERE o.student_id = $1
+           AND o.source = 'ADMISSION'
+           AND fc.fee_code = 'ACCEPTANCE_FEE'
+           AND fc.is_active = TRUE
+           AND ps.programme_id = $2
+           AND ps.session = $3
+           AND (ps.level = $4 OR ps.level = 'All')
+           AND ps.status = 'PUBLISHED'
+           AND ps.is_active = TRUE
+           AND si.fee_category_snapshot = 'COMPULSORY'
+           AND si.fee_type_snapshot = 'ONE_TIME'
+        `,
+        [
+          String(student.id),
+          String(student.programmeId || ''),
+          String(student.sessionAdmitted || ''),
+          String(student.level || ''),
+        ]
+      );
+      if (result.rows.length !== 1) {
+        throw new ClearanceError(
+          result.rows.length === 0
+            ? 'The published admission schedule does not contain the required ACCEPTANCE_FEE obligation.'
+            : 'Multiple acceptance-fee obligations match the published schedule.',
+          result.rows.length === 0
+            ? 'ACCEPTANCE_FEE_OBLIGATION_MISSING'
+            : 'ACCEPTANCE_FEE_OBLIGATION_DUPLICATE',
+          409
+        );
+      }
+      const row = result.rows[0];
+      const catalogAmount = money(row.catalog_amount);
+      const scheduledAmount = money(
+        row.amount_override !== null && row.amount_override !== undefined
+          ? row.amount_override
+          : row.base_amount_snapshot
+      );
+      const obligationAmount = money(row.amount_due);
+      if (
+        !Number.isFinite(catalogAmount) ||
+        catalogAmount <= 0 ||
+        Math.abs(catalogAmount - scheduledAmount) > 0.001 ||
+        Math.abs(catalogAmount - obligationAmount) > 0.001
+      ) {
+        throw new ClearanceError(
+          'The acceptance-fee catalog, schedule and obligation amounts do not match.',
+          'ACCEPTANCE_FEE_AMOUNT_MISMATCH',
+          409
+        );
+      }
+      return {
+        feeCatalogItemId: String(row.catalog_id),
+        feeName: String(row.catalog_name),
+        feeCode: 'ACCEPTANCE_FEE',
+        amount: catalogAmount,
+        obligationId: String(row.id),
+        obligationAmountDue: obligationAmount,
+        obligationAmountPaid: money(row.amount_paid),
+        obligationBalance: money(row.balance),
+        obligationStatus: String(row.status || '').toUpperCase(),
+        source: String(row.source || '').toUpperCase(),
+      };
+    } finally {
+      client.release();
+    }
+  }
+
+  throw new ClearanceError(
+    'The current database adapter does not support acceptance-fee clearance.',
+    'CLEARANCE_ADAPTER_UNSUPPORTED',
+    503
+  );
+}
+
+export async function resolveAcceptanceFeeForStudent(
+  state: Record<string, any>,
+  student: Record<string, any>
+): Promise<AcceptanceFeeResolution> {
+  const adapter = db.getDatabaseAdapter();
+  if (adapter === 'sqlite' || adapter === 'json') {
+    return resolveStateAcceptanceFee(state, student);
+  }
+  return resolveRelationalAcceptanceFee(student);
+}
+
+async function findVerifiedPayment(
+  state: Record<string, any>,
+  student: Record<string, any>,
+  resolution: AcceptanceFeeResolution
+): Promise<VerifiedClearancePayment | null> {
+  const adapter = db.getDatabaseAdapter();
+
+  if (adapter === 'mysql') {
+    const history = await getStudentPaymentHistoryPg(String(student.id));
+    const allocations = (history as any).allocations || [];
+    const payments = (history as any).payments || [];
+
+    const allocation = allocations.find(
+      (item: any) =>
+        String(item.obligation_id) === resolution.obligationId &&
+        String(item.fee_catalog_item_id) === resolution.feeCatalogItemId &&
+        money(item.amount_allocated) >= resolution.amount - 0.001
+    );
+    if (!allocation) return null;
+
+    const payment = payments.find(
+      (item: any) =>
+        String(item.id) === String(allocation.payment_id) &&
+        String(item.student_id) === String(student.id) &&
+        String(item.method || '').toUpperCase() === 'PAYSTACK' &&
+        money(item.amount) >= resolution.amount - 0.001
+    );
+    if (!payment) return null;
+
+    const referenceMatch = text(payment.notes).match(
+      /^Paystack reference\s+(.+)$/i
+    );
+    if (!referenceMatch) return null;
+
+    const reference = referenceMatch[1].trim();
+    if (!reference) return null;
+
+    const attempt = await getMysqlPaystackAttempt(reference);
+
+    if (
+      !attempt ||
+      String(attempt.status || '').toUpperCase() !== 'VERIFIED' ||
+      String(attempt.student_id) !== String(student.id) ||
+      String(attempt.obligation_id) !== resolution.obligationId ||
+      String(attempt.payment_id) !== String(payment.id) ||
+      String(attempt.provider_reference) !== reference ||
+      String(attempt.currency || '').toUpperCase() !== 'NGN' ||
+      !text(attempt.provider_transaction_id) ||
+      money(attempt.amount) < resolution.amount - 0.001 ||
+      money(allocation.amount_allocated) < resolution.amount - 0.001
+    ) {
+      return null;
+    }
+
+    const verifiedAt =
+      attempt.verified_at instanceof Date
+        ? attempt.verified_at.toISOString()
+        : text(attempt.verified_at);
+
+    if (!verifiedAt) return null;
+
+    return {
+      reference,
+      provider: 'Paystack',
+      status: 'VERIFIED',
+      amount: money(allocation.amount_allocated),
+      verifiedAt,
+      providerTransactionId: String(attempt.provider_transaction_id),
+      source: 'MYSQL_RELATIONAL_LEDGER',
+    };
+  }
+
+  const payment = (state.payments || []).find((item: any) => {
+    if (
+      String(item.status || '').toUpperCase() !== 'VERIFIED' ||
+      String(item.provider || '').toLowerCase() !== 'paystack' ||
+      String(item.studentId || '') !== String(student.id) ||
+      text(item.currency).toUpperCase() !== 'NGN' ||
+      !text(item.verifiedAt) ||
+      !text(item.providerTransactionId)
+    ) {
+      return false;
+    }
+
+    const exactObligationMatch =
+      text(item.obligationId) === resolution.obligationId;
+
+    return exactObligationMatch &&
+      money(item.amount) >= resolution.amount - 0.001;
+  });
+
+  if (!payment) return null;
+
+  return {
+    reference: text(payment.reference),
+    provider: 'Paystack',
+    status: 'VERIFIED',
+    amount: money(payment.amount),
+    verifiedAt: text(payment.verifiedAt),
+    providerTransactionId: text(payment.providerTransactionId),
+    source: 'STATE_PAYMENTS',
+  };
+}
+export async function evaluateStudentClearance(
+  state: Record<string, any>,
+  user: Record<string, any>
+): Promise<StudentClearanceEvaluation> {
+  const student = (state.students || []).find(
+    (item: any) => String(item.userId) === String(user.id)
+  );
+  if (!student) {
+    throw new ClearanceError(
+      'Student profile not found.',
+      'CLEARANCE_STUDENT_NOT_FOUND',
+      404
+    );
+  }
+  const application = (state.applications || []).find(
+    (item: any) => String(item.userId) === String(user.id)
+  );
+  if (
+    !application ||
+    String(application.status || '').toUpperCase() !== 'ACCEPTED' ||
+    String(application.admissionDecisionStatus || '').toUpperCase() !== 'ADMITTED'
+  ) {
+    return {
+      status: 'NOT_ACCEPTED',
+      eligible: false,
+      clearanceStatus: 'NOT_STARTED',
+      message: 'This account is not linked to an accepted admission.',
+      student,
+      application: application || {},
+      acceptanceFee: null,
+      payment: null,
+      paymentStatus: 'PAYMENT_REQUIRED',
+      clearanceRecord: null,
+    };
+  }
+
+  try {
+    requireText(student.matricNumber, 'Matriculation number');
+    requireText(student.programmeId, 'Programme');
+    requireText(student.departmentId, 'Department');
+    requireText(student.level, 'Qualification level');
+    requireText(student.sessionAdmitted, 'Admission session');
+  } catch (error) {
+    if (error instanceof ClearanceError) {
+      return {
+        status: 'INCOMPLETE_STUDENT',
+        eligible: false,
+        clearanceStatus: 'NOT_STARTED',
+        message: error.message,
+        student,
+        application,
+        acceptanceFee: null,
+        payment: null,
+        paymentStatus: 'PAYMENT_REQUIRED',
+        clearanceRecord: null,
+      };
+    }
+    throw error;
+  }
+
+  let resolution: AcceptanceFeeResolution;
+  try {
+    resolution = await resolveAcceptanceFeeForStudent(state, student);
+  } catch (error) {
+    if (error instanceof ClearanceError) {
+      return {
+        status: 'CONFIGURATION_ERROR',
+        eligible: false,
+        clearanceStatus: 'NOT_STARTED',
+        message: error.message,
+        student,
+        application,
+        acceptanceFee: null,
+        payment: null,
+        paymentStatus: 'PAYMENT_REQUIRED',
+        clearanceRecord: null,
+      };
+    }
+    throw error;
+  }
+
+  const record = (state.studentClearances || []).find(
+    (item: any) => String(item.studentId) === String(student.id)
+  );
+  if (record && text(record.status).toUpperCase() === 'REVOKED') {
+    return {
+      status: 'PAYMENT_UNVERIFIED',
+      eligible: false,
+      clearanceStatus: 'REVOKED',
+      message: 'This clearance has been revoked.',
+      student,
+      application,
+      acceptanceFee: resolution,
+      payment: null,
+      paymentStatus: 'PAYMENT_UNVERIFIED',
+      clearanceRecord: record,
+    };
+  }
+
+  const paid =
+    resolution.obligationBalance <= 0.001 &&
+    resolution.obligationStatus === 'PAID' &&
+    resolution.obligationAmountPaid >= resolution.amount - 0.001;
+  const payment = await findVerifiedPayment(state, student, resolution);
+
+  if (!paid || !payment) {
+    return {
+      status: paid ? 'PAYMENT_UNVERIFIED' : 'PAYMENT_REQUIRED',
+      eligible: false,
+      clearanceStatus: 'PAYMENT_REQUIRED',
+      message: paid
+        ? 'The acceptance-fee obligation is settled but server-verified payment evidence is unavailable.'
+        : 'The acceptance fee is not fully paid and server-verified.',
+      student,
+      application,
+      acceptanceFee: resolution,
+      payment,
+      paymentStatus: paid ? 'PAYMENT_UNVERIFIED' : 'PAYMENT_REQUIRED',
+      clearanceRecord: record || null,
+    };
+  }
+
+  return {
+    status: 'ELIGIBLE',
+    eligible: true,
+    clearanceStatus: record
+      ? (text(record.status).toUpperCase() === 'ISSUED' ? 'ISSUED' : 'ELIGIBLE')
+      : 'ELIGIBLE',
+    message: 'The student is eligible for post-admission clearance.',
+    student,
+    application,
+    acceptanceFee: resolution,
+    payment,
+    paymentStatus: 'PAID_AND_VERIFIED',
+    clearanceRecord: record || null,
+  };
+}
+
+export function getOrCreateClearanceRecord(
+  state: Record<string, any>,
+  student: Record<string, any>,
+  status: ClearanceStatus
+): Record<string, any> {
+  if (!Array.isArray(state.studentClearances)) state.studentClearances = [];
+  let record = state.studentClearances.find(
+    (item: any) => String(item.studentId) === String(student.id)
+  );
+  if (record && text(record.status).toUpperCase() === 'REVOKED') {
+    throw new ClearanceError(
+      'This clearance has been revoked.',
+      'CLEARANCE_REVOKED',
+      409
+    );
+  }
+  if (!record) {
+    const now = new Date().toISOString();
+    record = {
+      id: `clr-${crypto.randomUUID()}`,
+      studentId: String(student.id),
+      status,
+      clearanceReference: `CLR/EDOCASTI/${new Date().getUTCFullYear()}/${crypto
+        .randomBytes(4)
+        .toString('hex')
+        .toUpperCase()}`,
+      createdAt: now,
+      updatedAt: now,
+    };
+    state.studentClearances.unshift(record);
+  } else {
+    const currentStatus = text(record.status).toUpperCase();
+    if (currentStatus !== 'ISSUED' && !(currentStatus === 'ELIGIBLE' && status === 'PAYMENT_REQUIRED')) {
+      record.status = status;
+    }
+    record.updatedAt = new Date().toISOString();
+  }
+  return record;
+}
+
+export function buildClearanceFormData(
+  state: Record<string, any>,
+  evaluation: StudentClearanceEvaluation,
+  clearanceRecord: Record<string, any>
+): ClearanceFormData {
+  if (!evaluation.eligible || !evaluation.acceptanceFee || !evaluation.payment) {
+    throw new ClearanceError(
+      'The student is not eligible for the clearance form.',
+      'CLEARANCE_NOT_ELIGIBLE',
+      409
+    );
+  }
+  const student = evaluation.student;
+  const application = evaluation.application;
+  const user = (state.users || []).find(
+    (item: any) => String(item.id) === String(student.userId)
+  );
+  const programme = (state.programmes || []).find(
+    (item: any) => String(item.id) === String(student.programmeId)
+  );
+  const department = (state.departments || []).find(
+    (item: any) => String(item.id) === String(student.departmentId)
+  );
+  const fullName = requireText(
+    user?.fullName || student.fullName,
+    'Student full name'
+  );
+  const matriculationNumber = requireText(
+    student.matricNumber,
+    'Matriculation number'
+  );
+  const programmeName = requireText(
+    programme?.name || student.programmeName,
+    'Programme'
+  );
+  const departmentName = requireText(
+    department?.name || student.departmentName,
+    'Department'
+  );
+  const qualificationLevel = requireText(
+    programme?.qualification || programme?.certificationLevel || student.level,
+    'Qualification level'
+  );
+  const admissionSession = requireText(
+    application.session || student.sessionAdmitted,
+    'Admission session'
+  );
+  const currentAcademicSession = requireText(
+    state.settings?.currentSession,
+    'Current academic session'
+  );
+  const currentSemester = requireText(
+    state.settings?.currentSemester,
+    'Current semester'
+  );
+  const clearanceReference = requireText(
+    clearanceRecord.clearanceReference,
+    'Clearance reference'
+  );
+  const clearanceDate = text(clearanceRecord.eligibleAt) || new Date().toISOString();
+  const documentReference =
+    text(clearanceRecord.documentReference) ||
+    `ELIG/EDOCASTI/${new Date().getUTCFullYear()}/${crypto
+      .randomBytes(4)
+      .toString('hex')
+      .toUpperCase()}`;
+
+  return {
+    studentId: String(student.id),
+    fullName,
+    matriculationNumber,
+    applicationNumber: text(application.applicationNumber) || null,
+    programmeName,
+    departmentName,
+    qualificationLevel,
+    admissionSession,
+    currentAcademicSession,
+    currentSemester,
+    admissionStatus: text(application.status) || 'ACCEPTED',
+    photoUrl:
+      text(student.photoUrl) ||
+      text(user?.photoUrl) ||
+      text(application.photoUrl),
+    acceptanceFee: {
+      name: evaluation.acceptanceFee.feeName,
+      amount: evaluation.acceptanceFee.amount,
+      paymentStatus: 'PAID_AND_VERIFIED',
+      verificationStatus: 'SERVER_VERIFIED',
+      paymentReference: evaluation.payment.reference,
+    },
+    clearanceReference,
+    clearanceDate,
+    eligibilityStatus: 'ELIGIBLE',
+    registryInstructions:
+      'This form confirms acceptance-fee payment and eligibility for post-admission clearance. Registry document review remains separate.',
+    documentReference,
+  };
+}
