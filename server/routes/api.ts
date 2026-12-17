@@ -40,6 +40,7 @@ import {
   verifyPaystackTransaction,
 } from '../services/paystack';
 import { resolveDocumentCatalogFeeSafe, getStudentFeesPg, getStudentPaymentHistoryPg } from '../services/fees';
+import { evaluateMysqlAcceptanceFeeEligibility } from '../services/registrationEligibility';
 import {
   buildStudentFeeSummary,
   evaluateDocumentPaymentGate,
@@ -4706,17 +4707,9 @@ apiRouter.post('/registrations/register', authenticateToken, async (req: Authent
     if (db.getDatabaseAdapter() === 'mysql') {
       const obligations = await getStudentFeesPg(String(student.id)) as any[];
 
-      if (!Array.isArray(obligations) ||
-          obligations.some((row: any) => !Number.isFinite(Number(row.balance)))) {
-        throw new Error('Relational acceptance-fee status is unavailable.');
-      }
-
-      const acceptance = obligations.find(
-        (row: any) => String(row.fee_code || '') === 'ACCEPTANCE_FEE'
-      );
-
-      acceptanceFeePaid = Boolean(
-        acceptance && Number(acceptance.balance) <= 0
+      acceptanceFeePaid = evaluateMysqlAcceptanceFeeEligibility(
+        obligations,
+        String(student.id)
       );
     } else {
       acceptanceFeePaid = hasStudentPaidAcceptanceFee(state, student);

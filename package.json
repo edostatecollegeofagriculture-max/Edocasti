@@ -42,7 +42,8 @@
     "db:fingerprint:mysql-schemas": "tsx scripts/fingerprint-mysql-schemas.ts",
     "test:paystack": "tsx scripts/test-paystack.ts",
     "test:payment-settlement": "tsx scripts/test-payment-settlement.ts",
-    "test:payment-provider-mode": "tsx scripts/test-payment-provider-mode.ts"
+    "test:payment-provider-mode": "tsx scripts/test-payment-provider-mode.ts",
+    "test:registration-acceptance-fee-gate": "tsx scripts/test-registration-acceptance-fee-gate.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
