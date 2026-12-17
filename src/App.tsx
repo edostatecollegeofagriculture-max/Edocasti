@@ -138,7 +138,10 @@ const MainApp: React.FC = () => {
         {activeTab === 'admissions' && (
           <AdmissionsPortal
             initialSection={activeSubSection}
-            forceApplicantView={activeSubSection === 'programmes'}
+            forceApplicantView={
+              activeSubSection === 'programmes' &&
+              (!user || user.role === 'APPLICANT')
+            }
             onOpenPrintModal={openPrintModal}
             onGoToStudentWorkspace={() => handleNavigate('student', 'courses')}
             onOpenLoginModal={() => setIsLoginModalOpen(true)}
