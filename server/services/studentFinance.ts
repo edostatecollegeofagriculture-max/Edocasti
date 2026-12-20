@@ -22,6 +22,12 @@ export interface FeeLedgerItem {
   lastPaymentRef?: string;
   lastPaidAt?: string;
   waiverReason?: string;
+  adminStatusOverride?: {
+    status: 'PAID' | 'UNPAID';
+    reason: string;
+    correctedAt: string;
+    correctedBy: string;
+  };
 }
 
 export interface PendingPaymentRecord {
@@ -865,7 +871,48 @@ export function buildStudentFeeSummary(
     }
   }
 
-  const paidItems = items.filter((item) => item.balanceRemaining <= 0);
+  const feeStatusCorrections = Array.isArray(state.feeStatusCorrections)
+  ? state.feeStatusCorrections
+  : [];
+
+for (const item of items) {
+  const correction = feeStatusCorrections.find(
+    (entry: any) =>
+      String(entry.studentId) === String(student.id) &&
+      String(entry.feeItemId) === String(item.id)
+  );
+
+  if (!correction || !['PAID', 'UNPAID'].includes(String(correction.status))) {
+    continue;
+  }
+
+  item.adminStatusOverride = {
+    status: correction.status,
+    reason: correction.reason,
+    correctedAt: correction.correctedAt,
+    correctedBy: correction.correctedBy,
+  };
+
+  if (correction.status === 'PAID') {
+    item.balanceRemaining = 0;
+    item.status = 'PAID';
+  } else {
+    item.balanceRemaining = Math.max(
+      0,
+      normalizeMoney(
+        item.amountDue - item.amountPaid - item.amountWaived
+      )
+    );
+
+    item.status = item.balanceRemaining <= 0
+      ? 'PAID'
+      : item.amountPaid > 0 || item.amountWaived > 0
+        ? 'PARTIAL'
+        : 'UNPAID';
+  }
+}
+
+const paidItems = items.filter((item) => item.balanceRemaining <= 0);
   const outstandingItems = items.filter((item) => item.balanceRemaining > 0);
   const outstandingCompulsoryItems = outstandingItems.filter((item) => item.isCompulsory);
 
@@ -875,12 +922,22 @@ export function buildStudentFeeSummary(
   const compulsoryItems = items.filter((i) => i.isCompulsory);
   const totalOutstandingCompulsory = sumBy(compulsoryItems, (i) => i.balanceRemaining);
   const acceptanceItem = items.find((i) => i.sourceType === 'ACCEPTANCE');
-  const acceptanceFeePaid = Boolean(
-    student.acceptanceFeePaid ||
-      (acceptanceItem &&
-        acceptanceItem.amountDue > 0 &&
-        acceptanceItem.balanceRemaining <= 0)
-  );
+  const acceptanceCorrection = acceptanceItem
+  ? feeStatusCorrections.find(
+      (entry: any) =>
+        String(entry.studentId) === String(student.id) &&
+        String(entry.feeItemId) === String(acceptanceItem.id)
+    )
+  : undefined;
+
+const acceptanceFeePaid = acceptanceCorrection
+  ? acceptanceCorrection.status === 'PAID'
+  : Boolean(
+      student.acceptanceFeePaid ||
+        (acceptanceItem &&
+          acceptanceItem.amountDue > 0 &&
+          acceptanceItem.balanceRemaining <= 0)
+    );
 
   const sortedPayments = [...verifiedPayments].sort(
     (a, b) => new Date(b.paidAt || 0).getTime() - new Date(a.paidAt || 0).getTime()

@@ -271,6 +271,10 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
           await loadStudentData();
           if (cancelled) return;
           setStatusMessage('Paystack payment verified successfully. Your student fee ledger has been updated.');
+        if ((verification as any).isAcceptanceFee) {
+          setActiveSection('documents');
+          setStatusMessage('Acceptance fee verified successfully. Your Post-Admission Clearance section is now open.');
+        }
           if (verification.payment) {
             onOpenPrintModal('PAYMENT_RECEIPT', {
               ...verification.payment,
@@ -603,34 +607,40 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
   };
 
   const handlePayClearanceAcceptance = async () => {
-    setLoading(true);
-    setStatusMessage(null);
-    try {
-      const result = await api.initializeClearancePayment();
-      if (!result.authorizationUrl) {
-        throw new Error('Paystack checkout URL was not returned.');
-      }
-      setStatusMessage('Opening verified Paystack checkout for the acceptance fee...');
-      window.location.assign(result.authorizationUrl);
-    } catch (error: any) {
-      setStatusMessage(error?.message || 'Acceptance-fee checkout could not be initialized.');
-      setLoading(false);
-    }
+    await handlePayAcceptanceFee();
   };
 
   const handleOpenClearanceForm = async () => {
+    // Open the tab synchronously within the user's click event.
+    // This prevents browsers from treating the later PDF navigation
+    // as an unsolicited popup after the API request completes.
+    const popup = window.open('', '_blank');
+
+    if (!popup) {
+      setStatusMessage(
+        'Your browser blocked the Eligibility Form window. Allow pop-ups for this site and try again.'
+      );
+      return;
+    }
+
     setLoading(true);
     setStatusMessage(null);
+
     try {
       const { blobUrl } = await api.fetchClearancePdfBlobUrl(false);
-      const opened = window.open(blobUrl, '_blank', 'noopener,noreferrer');
-      if (!opened) {
-        throw new Error('The browser blocked the Eligibility Form window.');
-      }
-      setStatusMessage('Student Eligibility Form opened from the server-authorized PDF.');
-      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+
+      popup.location.href = blobUrl;
+
+      setStatusMessage('Student Eligibility Form opened.');
+
+      window.setTimeout(() => {
+        URL.revokeObjectURL(blobUrl);
+      }, 60000);
     } catch (error: any) {
-      setStatusMessage(error?.message || 'The Eligibility Form could not be opened.');
+      popup.close();
+      setStatusMessage(
+        error?.message || 'The Eligibility Form could not be opened.'
+      );
     } finally {
       setLoading(false);
     }

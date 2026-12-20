@@ -142,6 +142,35 @@ function normalizeFeeCatalogItem(row: Record<string, any>): Record<string, any> 
   };
 }
 
+function findLegacyVerifiedAcceptancePayment(
+  state: Record<string, any>,
+  student: Record<string, any>
+): Record<string, any> | null {
+  const expectedFeeItemId = `acceptance-${String(student.id)}`;
+
+  const matches = (state.payments || []).filter((payment: any) =>
+    String(payment.status || '').toUpperCase() === 'VERIFIED' &&
+    String(payment.provider || '').toUpperCase() === 'PAYSTACK' &&
+    String(payment.studentId || '') === String(student.id) &&
+    String(payment.feeItemId || '') === expectedFeeItemId &&
+    String(payment.currency || '').toUpperCase() === 'NGN' &&
+    /acceptance\s+fee/i.test(text(payment.title)) &&
+    Boolean(text(payment.reference)) &&
+    Boolean(text(payment.verifiedAt)) &&
+    Boolean(text(payment.providerTransactionId)) &&
+    money(payment.amount) > 0
+  );
+
+  if (matches.length > 1) {
+    throw new ClearanceError(
+      'Multiple verified legacy acceptance-fee payments require reconciliation.',
+      'ACCEPTANCE_FEE_PAYMENT_AMBIGUOUS',
+      409
+    );
+  }
+
+  return matches[0] || null;
+}
 function resolveStateAcceptanceFee(
   state: Record<string, any>,
   student: Record<string, any>
@@ -156,6 +185,27 @@ function resolveStateAcceptanceFee(
         item.feeType.toUpperCase() === 'ONE_TIME'
     );
 
+  // Recognise an existing, server-verified legacy acceptance payment.
+  if (catalogItems.length === 0) {
+    const legacyPayment = findLegacyVerifiedAcceptancePayment(state, student);
+
+    if (legacyPayment) {
+      const verifiedAmount = money(legacyPayment.amount);
+
+      return {
+        feeCatalogItemId: text(legacyPayment.feeItemId),
+        feeName: text(legacyPayment.title),
+        feeCode: 'ACCEPTANCE_FEE',
+        amount: verifiedAmount,
+        obligationId: text(legacyPayment.feeItemId),
+        obligationAmountDue: verifiedAmount,
+        obligationAmountPaid: verifiedAmount,
+        obligationBalance: 0,
+        obligationStatus: 'PAID',
+        source: 'LEGACY_VERIFIED_PAYMENT',
+      };
+    }
+  }
   if (catalogItems.length !== 1) {
     throw new ClearanceError(
       'A single active, compulsory, one-time ACCEPTANCE_FEE catalog item is required.',
@@ -429,6 +479,20 @@ async function findVerifiedPayment(
 ): Promise<VerifiedClearancePayment | null> {
   const adapter = db.getDatabaseAdapter();
 
+  if (resolution.source === 'LEGACY_VERIFIED_PAYMENT') {
+    const legacyPayment = findLegacyVerifiedAcceptancePayment(state, student);
+    if (!legacyPayment) return null;
+
+    return {
+      reference: text(legacyPayment.reference),
+      provider: 'Paystack',
+      status: 'VERIFIED',
+      amount: money(legacyPayment.amount),
+      verifiedAt: text(legacyPayment.verifiedAt),
+      providerTransactionId: text(legacyPayment.providerTransactionId),
+      source: 'STATE_PAYMENTS',
+    };
+  }
   if (adapter === 'mysql') {
     const history = await getStudentPaymentHistoryPg(String(student.id));
     const allocations = (history as any).allocations || [];

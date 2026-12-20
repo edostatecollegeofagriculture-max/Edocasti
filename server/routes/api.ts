@@ -7332,6 +7332,112 @@ apiRouter.get(
   }
 );
 
+apiRouter.put(
+  '/finance/students/:studentId/fee-items/:feeItemId/status-correction',
+  authenticateToken,
+  requireRoles('SUPER_ADMIN'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const studentId = String(req.params.studentId || '').trim();
+    const feeItemId = String(req.params.feeItemId || '').trim();
+    const body = req.body || {};
+    const status = String(body.status || '').trim().toUpperCase();
+    const reason = String(body.reason || '').trim();
+
+    if (
+      !studentId ||
+      !feeItemId ||
+      !['PAID', 'UNPAID'].includes(status) ||
+      reason.length < 3
+    ) {
+      res.status(400);
+      return await sendJsonAfterPersistence(res, {
+        success: false,
+        message: 'Student, fee item, valid status, and reason of at least three characters are required.',
+      });
+    }
+
+    const state = db.getState();
+    const student = (state.students || []).find(
+      (s: any) => String(s.id) === studentId
+    );
+
+    if (!student) {
+      res.status(404);
+      return await sendJsonAfterPersistence(res, {
+        success: false,
+        message: 'Student not found.',
+      });
+    }
+
+    const summary = buildStudentFeeSummary(state, student);
+    const targetItem = summary.items.find(
+      (item) => String(item.id) === feeItemId
+    );
+
+    if (!targetItem) {
+      res.status(404);
+      return await sendJsonAfterPersistence(res, {
+        success: false,
+        message: 'Fee item not found on this student ledger.',
+      });
+    }
+
+    const actor = req.user!;
+    const correctedAt = utcNowIso();
+
+    const correction = {
+      id: `fsc-${Date.now()}-${randomInt(100, 999)}`,
+      studentId,
+      feeItemId,
+      feeTitle: targetItem.title,
+      sourceType: targetItem.sourceType,
+      sourceId: targetItem.sourceId,
+      previousStatus: targetItem.status,
+      newStatus: status,
+      status,
+      previousBalance: targetItem.balanceRemaining,
+      reason,
+      correctedBy: `${actor.fullName || actor.email || actor.id} (${actor.role})`,
+      correctedByUserId: actor.id,
+      correctedAt,
+    };
+
+    if (!Array.isArray(state.feeStatusCorrections)) {
+      state.feeStatusCorrections = [];
+    }
+
+    state.feeStatusCorrections.unshift(correction);
+    db.saveState();
+
+    db.logAudit({
+      userId: actor.id,
+      userEmail: actor.email,
+      action: 'FEE_STATUS_ADMIN_CORRECTED',
+      resource: 'FINANCE',
+      details: {
+        correctionId: correction.id,
+        studentId,
+        feeItemId,
+        feeTitle: targetItem.title,
+        sourceType: targetItem.sourceType,
+        previousStatus: targetItem.status,
+        newStatus: status,
+        previousBalance: targetItem.balanceRemaining,
+        reason,
+        correctedAt,
+      },
+      ipAddress: clientIp(req),
+    });
+
+    res.status(201);
+    return await sendJsonAfterPersistence(res, {
+      success: true,
+      correction,
+      summary: buildStudentFeeSummary(state, student),
+    });
+  }
+);
+
 apiRouter.post('/finance/pay-item', authenticateToken, paymentProviderUnavailable);
 
 apiRouter.post('/finance/pay-consolidated', authenticateToken, paymentProviderUnavailable);
@@ -7460,6 +7566,137 @@ apiRouter.get(
     return res.json({ success: true, payments });
   }
 );
+apiRouter.put(
+  '/finance/payments/:payId/receipt-details',
+  authenticateToken,
+  requireRoles('SUPER_ADMIN'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const payId = String(req.params.payId || '');
+    const body = req.body || {};
+
+    const allowedFields = new Set([
+      'studentName',
+      'matricNumber',
+      'feeDescription',
+      'payerName',
+      'reason',
+    ]);
+
+    const unexpectedFields = Object.keys(body).filter(
+      (key) => !allowedFields.has(key)
+    );
+
+    if (unexpectedFields.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Unexpected receipt correction fields were supplied.',
+      });
+    }
+
+    const studentName =
+      typeof body.studentName === 'string' ? body.studentName.trim() : '';
+    const matricNumber =
+      typeof body.matricNumber === 'string' ? body.matricNumber.trim() : '';
+    const feeDescription =
+      typeof body.feeDescription === 'string' ? body.feeDescription.trim() : '';
+    const payerName =
+      typeof body.payerName === 'string' ? body.payerName.trim() : '';
+    const reason =
+      typeof body.reason === 'string' ? body.reason.trim() : '';
+
+    if (
+      !studentName ||
+      studentName.length > 200 ||
+      matricNumber.length > 80 ||
+      !feeDescription ||
+      feeDescription.length > 255 ||
+      payerName.length > 200 ||
+      reason.length < 5 ||
+      reason.length > 1000
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid receipt details or correction reason.',
+      });
+    }
+
+    const state = db.getState();
+    const payment = (state.payments || []).find(
+      (item: any) => String(item.id) === payId
+    );
+
+    if (!payment) {
+      return res.status(404).json({
+        success: false,
+        message: 'Payment transaction not found.',
+      });
+    }
+
+    // Require evidence of verification. The endpoint does not alter
+    // payment status, amount, provider, references or verification fields.
+    const paymentStatus = String(payment.status || '').toUpperCase();
+    const hasVerificationTimestamp = Boolean(
+      payment.verifiedAt || payment.verified_at
+    );
+
+    if (
+      !['VERIFIED', 'PAID'].includes(paymentStatus) ||
+      !hasVerificationTimestamp
+    ) {
+      return res.status(409).json({
+        success: false,
+        message: 'Only verified and settled payments can have receipt details corrected.',
+      });
+    }
+
+    const before = {
+      studentName: payment.receiptDetails?.studentName || '',
+      matricNumber: payment.receiptDetails?.matricNumber || '',
+      feeDescription: payment.receiptDetails?.feeDescription || '',
+      payerName: payment.receiptDetails?.payerName || '',
+    };
+
+    const after = {
+      studentName,
+      matricNumber,
+      feeDescription,
+      payerName,
+    };
+
+    const actor = req.user!;
+    const now = utcNowIso();
+
+    // Only the separate receipt metadata object is modified.
+    payment.receiptDetails = {
+      ...after,
+      updatedAt: now,
+      updatedBy: actor.id,
+    };
+
+    db.logAudit({
+      userId: actor.id,
+      userEmail: actor.email,
+      action: 'PAYMENT_RECEIPT_DETAILS_UPDATED',
+      resource: 'PAYMENT',
+      details: {
+        paymentId: payment.id,
+        transactionReference: payment.reference,
+        reason,
+        before,
+        after,
+        financialFieldsChanged: false,
+      },
+      ipAddress: clientIp(req),
+    });
+
+    return await sendJsonAfterPersistence(res, {
+      success: true,
+      message: 'Payment receipt details updated.',
+      payment,
+    });
+  }
+);
+
 
 apiRouter.post(
   '/finance/invoices',

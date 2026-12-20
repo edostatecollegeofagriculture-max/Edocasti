@@ -11,24 +11,47 @@ function addLabelValue(
 ) {
   doc
     .font('Helvetica-Bold')
-    .fontSize(8)
-    .fillColor('#475569')
-    .text(label.toUpperCase(), x, y, { width });
+    .fontSize(7)
+    .fillColor('#64748b')
+    .text(label.toUpperCase(), x, y, { width, lineBreak: false });
+
   doc
     .font('Helvetica')
-    .fontSize(10)
+    .fontSize(9)
     .fillColor('#0f172a')
-    .text(value || 'N/A', x, y + 13, { width });
+    .text(value || 'N/A', x, y + 12, {
+      width,
+      height: 25,
+      ellipsis: true,
+    });
 }
 
-function addPhoto(doc: PDFKit.PDFDocument, photoUrl: string, x: number, y: number) {
-  if (!photoUrl.startsWith('data:image/')) return;
+function addPhoto(
+  doc: PDFKit.PDFDocument,
+  photoUrl: string,
+  x: number,
+  y: number
+) {
+  if (!photoUrl || !photoUrl.startsWith('data:image/')) return;
+
   const comma = photoUrl.indexOf(',');
   if (comma < 0) return;
+
   try {
     const buffer = Buffer.from(photoUrl.slice(comma + 1), 'base64');
+
     if (buffer.length > 0) {
-      doc.image(buffer, x, y, { width: 82, height: 96, fit: [82, 96] });
+      doc.image(buffer, x, y, {
+        fit: [68, 78],
+        align: 'center',
+        valign: 'center',
+      });
+
+      doc
+        .roundedRect(x, y, 68, 78, 4)
+        .lineWidth(0.7)
+        .strokeColor('#cbd5e1')
+        .stroke();
     }
   } catch (error) {
     console.warn(
@@ -43,7 +66,8 @@ export async function generateStudentClearancePdf(
 ): Promise<Buffer> {
   const doc = new PDFDocument({
     size: 'A4',
-    margin: 42,
+    margin: 36,
+    autoFirstPage: true,
     info: {
       Title: 'Student Eligibility and Post-Admission Clearance Form',
       Author: 'EDOCASTI',
@@ -52,199 +76,376 @@ export async function generateStudentClearancePdf(
   });
 
   const chunks: Buffer[] = [];
+
   const pdfPromise = new Promise<Buffer>((resolve, reject) => {
     doc.on('data', (chunk: Buffer) => chunks.push(chunk));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
   });
 
-  doc.rect(0, 0, doc.page.width, 92).fill('#047857');
+  const pageWidth = doc.page.width;
+  const pageHeight = doc.page.height;
+  const left = 42;
+  const right = pageWidth - 42;
+  const contentWidth = right - left;
+
+  // ----------------------------------------------------------
+  // INSTITUTION HEADER
+  // ----------------------------------------------------------
+
+  doc.rect(0, 0, pageWidth, 82).fill('#047857');
+
   doc
     .fillColor('#ffffff')
     .font('Helvetica-Bold')
-    .fontSize(16)
-    .text('EDO STATE COLLEGE OF AGRICULTURE, SCIENCE & TECHNOLOGY', 42, 24, {
-      width: doc.page.width - 84,
-      align: 'center',
-    });
-  doc
-    .fontSize(12)
-    .text('IGUORIAKHI', 42, 48, {
-      width: doc.page.width - 84,
-      align: 'center',
-    });
-  doc
-    .fontSize(9)
-    .text('EDOCASTI • KNOWLEDGE • INNOVATION • FOOD SECURITY', 42, 68, {
-      width: doc.page.width - 84,
-      align: 'center',
-    });
+    .fontSize(13)
+    .text(
+      'EDO STATE COLLEGE OF AGRICULTURE,',
+      left,
+      17,
+      { width: contentWidth, align: 'center', lineBreak: false }
+    );
 
   doc
-    .fillColor('#0f172a')
+    .fontSize(13)
+    .text(
+      'SCIENCE & TECHNOLOGY',
+      left,
+      34,
+      { width: contentWidth, align: 'center', lineBreak: false }
+    );
+
+  doc
     .font('Helvetica-Bold')
-    .fontSize(17)
-    .text('Student Eligibility and Post-Admission Clearance Form', 42, 118, {
-      width: doc.page.width - 84,
+    .fontSize(9)
+    .text('IGUORIAKHI', left, 52, {
+      width: contentWidth,
       align: 'center',
+      lineBreak: false,
     });
 
   doc
     .font('Helvetica')
-    .fontSize(9)
-    .fillColor('#475569')
+    .fontSize(7)
     .text(
-      `Document Reference: ${form.documentReference}   |   Clearance Reference: ${form.clearanceReference}`,
-      42,
-      146,
-      { width: doc.page.width - 84, align: 'center' }
+      'EDOCASTI | KNOWLEDGE | INNOVATION | FOOD SECURITY',
+      left,
+      67,
+      { width: contentWidth, align: 'center', lineBreak: false }
     );
 
-  const contentTop = 178;
-  addPhoto(doc, form.photoUrl, doc.page.width - 126, contentTop);
+  // ----------------------------------------------------------
+  // DOCUMENT TITLE AND REFERENCES
+  // ----------------------------------------------------------
 
-  const leftWidth = doc.page.width - 186;
-  addLabelValue(doc, 'Student Full Name', form.fullName, 42, contentTop, leftWidth);
+  doc
+    .fillColor('#0f172a')
+    .font('Helvetica-Bold')
+    .fontSize(15)
+    .text('STUDENT ELIGIBILITY & POST-ADMISSION CLEARANCE', left, 99, {
+      width: contentWidth,
+      align: 'center',
+      lineBreak: false,
+    });
+
+  doc
+    .font('Helvetica')
+    .fontSize(7.5)
+    .fillColor('#475569')
+    .text(
+      `Document Reference: ${form.documentReference}  |  Clearance Reference: ${form.clearanceReference}`,
+      left,
+      122,
+      { width: contentWidth, align: 'center', lineBreak: false }
+    );
+
+  doc
+    .moveTo(left, 140)
+    .lineTo(right, 140)
+    .lineWidth(0.8)
+    .strokeColor('#cbd5e1')
+    .stroke();
+
+  // ----------------------------------------------------------
+  // STUDENT PROFILE
+  // ----------------------------------------------------------
+
+  doc
+    .font('Helvetica-Bold')
+    .fontSize(9)
+    .fillColor('#047857')
+    .text('1. STUDENT INFORMATION', left, 153);
+
+  const photoX = right - 76;
+  const fieldWidth = 220;
+
+  addPhoto(doc, form.photoUrl, photoX, 174);
+
+  addLabelValue(doc, 'Student Full Name', form.fullName, left, 177, fieldWidth);
   addLabelValue(
     doc,
     'Matriculation Number',
     form.matriculationNumber,
-    42,
-    contentTop + 50,
-    leftWidth
+    left + 240,
+    177,
+    fieldWidth
   );
+
   addLabelValue(
     doc,
     'Application / Admission Number',
     form.applicationNumber || 'N/A',
-    42,
-    contentTop + 100,
-    leftWidth
+    left,
+    224,
+    fieldWidth
   );
-  addLabelValue(doc, 'Programme', form.programmeName, 42, contentTop + 150, leftWidth);
+
+  addLabelValue(
+    doc,
+    'Programme',
+    form.programmeName,
+    left + 240,
+    224,
+    fieldWidth
+  );
+
   addLabelValue(
     doc,
     'Department',
     form.departmentName,
-    42,
-    contentTop + 200,
-    leftWidth
+    left,
+    271,
+    fieldWidth
   );
 
-  const rowTwoY = contentTop + 266;
+  // ----------------------------------------------------------
+  // ACADEMIC AND ADMISSION DETAILS
+  // ----------------------------------------------------------
+
+  doc
+    .font('Helvetica-Bold')
+    .fontSize(9)
+    .fillColor('#047857')
+    .text('2. ACADEMIC AND ADMISSION DETAILS', left, 319);
+
+  const colWidth = contentWidth / 3;
+
   addLabelValue(
     doc,
     'Qualification Level',
     form.qualificationLevel,
-    42,
-    rowTwoY,
-    155
+    left,
+    343,
+    colWidth - 12
   );
+
   addLabelValue(
     doc,
     'Admission Session',
     form.admissionSession,
-    218,
-    rowTwoY,
-    155
+    left + colWidth,
+    343,
+    colWidth - 12
   );
+
   addLabelValue(
     doc,
     'Current Academic Session',
     form.currentAcademicSession,
-    394,
-    rowTwoY,
-    155
+    left + colWidth * 2,
+    343,
+    colWidth - 12
   );
 
-  const rowThreeY = rowTwoY + 50;
-  addLabelValue(doc, 'Current Semester', form.currentSemester, 42, rowThreeY, 155);
-  addLabelValue(doc, 'Admission Status', form.admissionStatus, 218, rowThreeY, 155);
-  addLabelValue(doc, 'Eligibility Status', 'ELIGIBLE', 394, rowThreeY, 155);
+  addLabelValue(
+    doc,
+    'Current Semester',
+    form.currentSemester,
+    left,
+    389,
+    colWidth - 12
+  );
 
-  const clearanceY = rowThreeY + 82;
+  addLabelValue(
+    doc,
+    'Admission Status',
+    form.admissionStatus,
+    left + colWidth,
+    389,
+    colWidth - 12
+  );
+
+  addLabelValue(
+    doc,
+    'Eligibility Status',
+    'ELIGIBLE',
+    left + colWidth * 2,
+    389,
+    colWidth - 12
+  );
+
+  // ----------------------------------------------------------
+  // ACCEPTANCE FEE AND VERIFICATION
+  // ----------------------------------------------------------
+
+  const clearanceY = 444;
+  const clearanceHeight = 116;
+
   doc
-    .roundedRect(42, clearanceY, doc.page.width - 84, 116, 8)
+    .roundedRect(left, clearanceY, contentWidth, clearanceHeight, 7)
     .fill('#ecfdf5');
+
+  doc
+    .roundedRect(left, clearanceY, contentWidth, clearanceHeight, 7)
+    .lineWidth(0.8)
+    .strokeColor('#a7f3d0')
+    .stroke();
+
   doc
     .fillColor('#065f46')
     .font('Helvetica-Bold')
-    .fontSize(12)
-    .text('Acceptance Fee and Clearance Verification', 58, clearanceY + 18);
+    .fontSize(10)
+    .text('3. ACCEPTANCE FEE AND CLEARANCE VERIFICATION', left + 15, clearanceY + 13);
+
   doc
     .font('Helvetica')
-    .fontSize(10)
+    .fontSize(8.5)
     .fillColor('#0f172a')
-    .text(`Fee: ${form.acceptanceFee.name}`, 58, clearanceY + 43);
+    .text(`Fee: ${form.acceptanceFee.name || 'N/A'}`, left + 15, clearanceY + 38, {
+      width: contentWidth - 30,
+      lineBreak: false,
+    });
+
   doc.text(
-    `Amount: NGN ${form.acceptanceFee.amount.toLocaleString('en-NG', {
+    `Amount: NGN ${Number(form.acceptanceFee.amount || 0).toLocaleString('en-NG', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })}`,
-    58,
-    clearanceY + 61
-  );
-  doc.text(
-    `Payment: ${form.acceptanceFee.paymentStatus} • Verification: ${form.acceptanceFee.verificationStatus}`,
-    58,
-    clearanceY + 79
-  );
-  doc.text(
-    `Payment Reference: ${form.acceptanceFee.paymentReference}`,
-    58,
-    clearanceY + 97
+    left + 15,
+    clearanceY + 57,
+    { width: 220, lineBreak: false }
   );
 
-  const instructionsY = clearanceY + 142;
-  doc
-    .font('Helvetica-Bold')
-    .fontSize(10)
-    .fillColor('#0f172a')
-    .text('Registry Instructions', 42, instructionsY);
-  doc
-    .font('Helvetica')
-    .fontSize(9)
-    .fillColor('#475569')
-    .text(form.registryInstructions, 42, instructionsY + 18, {
-      width: doc.page.width - 84,
-      lineGap: 3,
-    });
+  doc.text(
+    `Payment Status: ${form.acceptanceFee.paymentStatus || 'N/A'}`,
+    left + 15,
+    clearanceY + 77,
+    { width: 220, lineBreak: false }
+  );
 
-  const signatureY = instructionsY + 84;
-  doc
-    .moveTo(42, signatureY)
-    .lineTo(245, signatureY)
-    .strokeColor('#94a3b8')
-    .stroke();
-  doc
-    .moveTo(doc.page.width - 245, signatureY)
-    .lineTo(doc.page.width - 42, signatureY)
-    .stroke();
+  doc.text(
+    `Verification Status: ${form.acceptanceFee.verificationStatus || 'N/A'}`,
+    left + 255,
+    clearanceY + 77,
+    { width: 220, lineBreak: false }
+  );
+
   doc
     .font('Helvetica')
     .fontSize(8)
-    .fillColor('#475569')
-    .text('Authorized Registry Officer', 42, signatureY + 8, {
-      width: 203,
-      align: 'center',
-    });
-  doc.text(
-    'Registrar / Authorized Signatory',
-    doc.page.width - 245,
-    signatureY + 8,
-    { width: 203, align: 'center' }
-  );
-
-  doc
-    .fontSize(8)
-    .fillColor('#64748b')
+    .fillColor('#334155')
     .text(
-      `Issued: ${form.clearanceDate} • Verification URL: /api/v1/student/clearance/eligibility-form/pdf`,
-      42,
-      doc.page.height - 62,
-      { width: doc.page.width - 84, align: 'center' }
+      `Payment Reference: ${form.acceptanceFee.paymentReference || 'N/A'}`,
+      left + 15,
+      clearanceY + 97,
+      { width: contentWidth - 30, lineBreak: false }
     );
 
+  // ----------------------------------------------------------
+  // REGISTRY INSTRUCTIONS
+  // ----------------------------------------------------------
+
+  doc
+    .font('Helvetica-Bold')
+    .fontSize(9)
+    .fillColor('#047857')
+    .text('4. REGISTRY INSTRUCTIONS', left, 580);
+
+  doc
+    .font('Helvetica')
+    .fontSize(8)
+    .fillColor('#475569')
+    .text(
+      form.registryInstructions || 'Present this document to the Registry for the required post-admission clearance process.',
+      left,
+      599,
+      {
+        width: contentWidth,
+        height: 48,
+        lineGap: 2,
+        ellipsis: true,
+      }
+    );
+
+  // ----------------------------------------------------------
+  // SIGNATURES
+  // ----------------------------------------------------------
+
+  const signatureY = 692;
+  const signatureWidth = 205;
+
+  doc
+    .moveTo(left, signatureY)
+    .lineTo(left + signatureWidth, signatureY)
+    .lineWidth(0.8)
+    .strokeColor('#94a3b8')
+    .stroke();
+
+  doc
+    .moveTo(right - signatureWidth, signatureY)
+    .lineTo(right, signatureY)
+    .stroke();
+
+  doc
+    .font('Helvetica')
+    .fontSize(8)
+    .fillColor('#475569')
+    .text('Authorized Registry Officer', left, signatureY + 9, {
+      width: signatureWidth,
+      align: 'center',
+    });
+
+  doc.text(
+    'Registrar / Authorized Signatory',
+    right - signatureWidth,
+    signatureY + 9,
+    { width: signatureWidth, align: 'center' }
+  );
+
+  // ----------------------------------------------------------
+  // FOOTER
+  // ----------------------------------------------------------
+
+  doc
+    .moveTo(left, 765)
+    .lineTo(right, 765)
+    .lineWidth(0.6)
+    .strokeColor('#e2e8f0')
+    .stroke();
+
+  doc
+    .font('Helvetica')
+    .fontSize(7)
+    .fillColor('#64748b')
+    .text(
+      `Issued: ${form.clearanceDate}  |  EDOCASTI Student Clearance Document`,
+      left,
+      778,
+      { width: contentWidth, align: 'center', lineBreak: false }
+    );
+
+  doc
+    .fontSize(6.5)
+    .text(
+      'Verification endpoint: /api/v1/student/clearance/eligibility-form/pdf',
+      left,
+      791,
+      { width: contentWidth, align: 'center', lineBreak: false }
+    );
+
+  // No additional page is created. All content is positioned
+  // within the first A4 page.
   doc.end();
+
   return pdfPromise;
 }

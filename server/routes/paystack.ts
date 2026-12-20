@@ -592,7 +592,13 @@ paystackRouter.get('/verify/:reference', authenticateToken, async (req: Authenti
     if (db.getDatabaseAdapter() === 'mysql') {
       const relationalAttempt=await getRelationalPaystackAttempt(reference);
       if(!relationalAttempt||String(relationalAttempt.student_id)!==String(student.id))return res.status(404).json({success:false,message:'Payment attempt not found.'});
-      if(relationalAttempt.status==='VERIFIED')return res.json({success:true,status:'VERIFIED',paymentRecorded:true,reference,message:'Payment is already recorded in the MySQL fee ledger.'});
+      const relationalObligations = await getStudentFeesPg(String(student.id));
+      const relationalFeeObligation = (relationalObligations as any[]).find(
+        obligation => String(obligation.id) === String(relationalAttempt.obligation_id)
+      );
+      const isAcceptanceFee =
+        String(relationalFeeObligation?.fee_code || '').toUpperCase() === 'ACCEPTANCE_FEE';
+      if(relationalAttempt.status==='VERIFIED')return res.json({success:true,status:'VERIFIED',paymentRecorded:true,reference,isAcceptanceFee,message:'Payment is already recorded in the MySQL fee ledger.'});
       if(relationalAttempt.status!=='PENDING')return res.status(409).json({success:false,status:relationalAttempt.status,paymentRecorded:false,reference});
       const transaction=await verifyPaystackTransaction(reference,config);
       const providerStatus=String(transaction.status||'').toLowerCase();
@@ -602,7 +608,7 @@ paystackRouter.get('/verify/:reference', authenticateToken, async (req: Authenti
       }
       const result=await settleVerifiedMysqlPayment(reference,transaction,config.mode,String(student.id));
       if(!result.ok)return res.status(409).json({success:false,code:'PAYMENT_RECONCILIATION_REQUIRED',message:result.message,paymentRecorded:false});
-      return res.json({success:true,status:'VERIFIED',paymentRecorded:true,reference,payment:result.payment,message:result.message});
+      return res.json({success:true,status:'VERIFIED',paymentRecorded:true,reference,isAcceptanceFee,payment:result.payment,message:result.message});
     }
     const attempt = (state.payments || []).find((payment: any) =>
       payment.reference === reference &&

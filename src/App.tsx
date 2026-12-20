@@ -48,7 +48,10 @@ const MainApp: React.FC = () => {
 
   // Preserve the Admissions destination throughout the Paystack callback lifecycle.
   useEffect(() => {
-    if (isAdmissionsPaymentReturn) {
+    const shouldReturnToAdmissions =
+      isAdmissionsPaymentReturn && (!user || user.role === 'APPLICANT');
+
+    if (shouldReturnToAdmissions) {
       setActiveTab('admissions');
       setActiveSubSection('programmes');
 

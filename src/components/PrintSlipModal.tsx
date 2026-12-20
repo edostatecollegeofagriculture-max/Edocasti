@@ -513,12 +513,27 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
                 </div>
               </div>
 
+              <div className="grid grid-cols-2 gap-3 text-xs bg-slate-50 p-4 rounded-lg border border-slate-200">
+                <div>
+                  <span className="text-slate-500 block">Student Name:</span>
+                  <span className="font-bold text-slate-900">{data.receiptDetails?.studentName || studentName}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Matriculation Number:</span>
+                  <span className="font-mono font-bold text-slate-900">{data.receiptDetails?.matricNumber || matricNumber || '—'}</span>
+                </div>
+                <div className="col-span-2">
+                  <span className="text-slate-500 block">Payer Name:</span>
+                  <span className="font-semibold text-slate-900">{data.receiptDetails?.payerName || '—'}</span>
+                </div>
+              </div>
+
               {/* Fee Item / Payment Description (required for official receipt clarity) */}
               <div data-fee-item-section className="text-xs">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-900 mb-1">
                   Fee Item / Payment Description
                 </div>
-                {Array.isArray(data.feeItems) && data.feeItems.length > 0 ? (
+                {!data.receiptDetails?.feeDescription && Array.isArray(data.feeItems) && data.feeItems.length > 0 ? (
                   <div className="border border-slate-200 rounded-lg overflow-hidden">
                     <table className="w-full text-left">
                       <thead className="bg-emerald-900 text-white uppercase text-[10px]">
@@ -557,7 +572,7 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
                   <div className="border border-slate-200 rounded-lg bg-slate-50 px-3 py-2 flex items-center justify-between gap-3">
                     <div>
                       <div className="font-semibold text-slate-900">
-                        {data.feeName || data.feeItem || data.description || 'Unallocated payment â€“ see Bursary'}
+                        {data.receiptDetails?.feeDescription || data.feeName || data.feeItem || data.description || 'Unallocated payment â€“ see Bursary'}
                       </div>
                       {data.feeCode && (
                         <div className="text-[10px] font-mono text-slate-500 mt-0.5">Code: {data.feeCode}</div>

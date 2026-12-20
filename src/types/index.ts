@@ -632,6 +632,12 @@ export interface FeeLedgerItem {
   lastPaymentRef?: string;
   lastPaidAt?: string;
   waiverReason?: string;
+  adminStatusOverride?: {
+    status: 'PAID' | 'UNPAID';
+    reason: string;
+    correctedAt: string;
+    correctedBy: string;
+  };
 }
 
 export interface StudentFeeSummary {
