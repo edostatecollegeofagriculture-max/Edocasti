@@ -175,4 +175,52 @@ const now = '2026-12-15T12:00:00Z';
   assert.equal(student.acceptanceFeePaid, false, 'A partial acceptance-fee payment must not unlock the Student Portal.');
 }
 
-process.stdout.write('Payment settlement tests passed: full/partial invoice settlement, duplicate transaction rejection, obligation allocation, full/partial acceptance-fee gating and overpayment protection.\n');
+{
+  const student = { id: 'student-reset', userId: 'user-reset' };
+  const obligation = {
+    id: 'obligation-reset', studentId: student.id, amountDue: 100,
+    amountPaid: 0, balance: 100, status: 'UNPAID',
+  };
+  const oldVerifiedPayment = {
+    id: 'historical-payment', reference: 'OLD-REF', provider: 'Paystack',
+    studentId: student.id, feeItemId: 'obligation-obligation-reset',
+    amount: 100, status: 'VERIFIED', verifiedAt: '2026-12-10T10:00:00Z',
+  };
+  const payment = {
+    id: 'new-payment', reference: 'NEW-REF', provider: 'Paystack',
+    studentId: student.id, feeItemId: 'obligation-obligation-reset',
+    amount: 40, amountKobo: 4000, status: 'PENDING',
+  };
+  const state: Record<string, any> = {
+    students: [student], invoices: [], payments: [payment, oldVerifiedPayment],
+    applications: [], studentFeeObligations: [obligation],
+  };
+  const feeItem = {
+    id: payment.feeItemId, sourceType: 'OBLIGATION', sourceId: obligation.id,
+    amountDue: 100, amountPaid: 0, amountWaived: 0, balanceRemaining: 100,
+  };
+  const result = applyVerifiedPaymentToLedger({
+    state, payment, student, feeItem, invoice: null,
+    transaction: { ...verified, reference: payment.reference },
+    verifiedAt: now, verifiedBy: 'Paystack server-to-server verification',
+  });
+  assert.equal(result.ok, true, 'a genuine payment after a reset must settle against the reopened balance');
+  assert.equal(obligation.amountPaid, 40);
+  assert.equal(obligation.balance, 60);
+  assert.equal(oldVerifiedPayment.status, 'VERIFIED', 'historical payment evidence must remain unchanged');
+  assert.equal(state.payments.length, 2, 'reset and settlement must not delete historical payments');
+}
+
+{
+  const f = fixture(100, 100);
+  f.payment.status = 'ABANDONED';
+  const before = JSON.stringify(f.state);
+  const result = applyVerifiedPaymentToLedger({
+    ...f, transaction: verified, verifiedAt: now, verifiedBy: 'Paystack server-to-server verification',
+  });
+  assert.equal(result.ok, false, 'an abandoned checkout must never settle');
+  assert.match(result.message, /no longer eligible/i);
+  assert.equal(JSON.stringify(f.state), before, 'abandoned attempts must be rejected without mutation');
+}
+
+process.stdout.write('Payment settlement tests passed: full/partial invoice settlement, duplicate transaction rejection, obligation allocation, post-reset settlement, abandoned-attempt rejection, acceptance-fee gating and overpayment protection.\n');

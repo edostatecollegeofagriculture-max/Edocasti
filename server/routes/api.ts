@@ -7384,7 +7384,133 @@ apiRouter.put(
 
     const actor = req.user!;
     const correctedAt = utcNowIso();
+    const previousAmountPaid = Number(targetItem.amountPaid || 0);
+    const previousAmountWaived = Number(targetItem.amountWaived || 0);
+    const previousBalance = Number(targetItem.balanceRemaining || 0);
+    const abandonedPaymentReferences: string[] = [];
+    let resetObligationId: string | null = null;
 
+    if (status === 'UNPAID') {
+      // Reopen the ledger balance without deleting or modifying any payment or allocation history.
+      if (targetItem.sourceType === 'OBLIGATION') {
+        const obligation = (state.studentFeeObligations || []).find(
+          (item: any) => String(item.id) === String(targetItem.sourceId) &&
+            String(item.studentId ?? item.student_id) === studentId
+        );
+        if (!obligation) {
+          res.status(409);
+          return await sendJsonAfterPersistence(res, {
+            success: false,
+            message: 'The underlying student fee obligation could not be reopened safely.',
+          });
+        }
+        resetObligationId = String(obligation.id);
+        const amountDue = Number(obligation.amountDue ?? obligation.amount_due);
+        if (!Number.isFinite(amountDue) || amountDue <= 0) {
+          res.status(409);
+          return await sendJsonAfterPersistence(res, {
+            success: false,
+            message: 'The configured obligation amount is invalid; no reset was applied.',
+          });
+        }
+        if ('amount_due' in obligation) obligation.amount_due = amountDue;
+        else obligation.amountDue = amountDue;
+        if ('amount_paid' in obligation) obligation.amount_paid = 0;
+        else obligation.amountPaid = 0;
+        obligation.balance = amountDue;
+        obligation.status = 'UNPAID';
+        obligation.lastAdminResetAt = correctedAt;
+      } else if (targetItem.sourceType === 'INVOICE') {
+        const invoice = (state.invoices || []).find(
+          (item: any) => String(item.id) === String(targetItem.sourceId) &&
+            String(item.studentId) === studentId
+        );
+        if (invoice) {
+          invoice.amountPaid = 0;
+          invoice.status = 'UNPAID';
+          invoice.lastAdminResetAt = correctedAt;
+        }
+      } else if (targetItem.sourceType === 'ACCEPTANCE') {
+        const configuredAcceptanceAmount = Number(resolveAcceptanceFeeAmount(state, student));
+        if (!Number.isFinite(configuredAcceptanceAmount) || configuredAcceptanceAmount <= 0) {
+          res.status(409);
+          return await sendJsonAfterPersistence(res, {
+            success: false,
+            message: 'The configured acceptance-fee amount is unavailable; no reset was applied.',
+          });
+        }
+        targetItem.amountDue = configuredAcceptanceAmount;
+        const acceptanceObligations = (state.studentFeeObligations || []).filter(
+          (item: any) =>
+            String(item.studentId ?? item.student_id) === studentId &&
+            String(item.source || '').toUpperCase() === 'ADMISSION' &&
+            /acceptance/i.test(String(item.feeNameSnapshot ?? item.fee_name_snapshot ?? item.title ?? ''))
+        );
+        if (acceptanceObligations.length > 1) {
+          res.status(409);
+          return await sendJsonAfterPersistence(res, {
+            success: false,
+            message: 'Multiple admission acceptance-fee obligations exist; no reset was applied.',
+          });
+        }
+        if (acceptanceObligations.length === 1) {
+          const obligation = acceptanceObligations[0];
+          const amountDue = Number(obligation.amountDue ?? obligation.amount_due);
+          if (!Number.isFinite(amountDue) || amountDue <= 0 ||
+              Math.abs(amountDue - configuredAcceptanceAmount) > 0.001) {
+            res.status(409);
+            return await sendJsonAfterPersistence(res, {
+              success: false,
+              message: 'The acceptance-fee obligation does not match the configured fee amount; no reset was applied.',
+            });
+          }
+          resetObligationId = String(obligation.id);
+          if ('amount_paid' in obligation) obligation.amount_paid = 0;
+          else obligation.amountPaid = 0;
+          obligation.balance = amountDue;
+          obligation.status = 'UNPAID';
+          obligation.lastAdminResetAt = correctedAt;
+        }
+        student.acceptanceFeePaid = false;
+        student.acceptanceFeeAmount = Number(targetItem.amountDue);
+        for (const application of state.applications || []) {
+          if (String(application.userId) === String(student.userId)) {
+            application.acceptanceFeePaid = false;
+          }
+        }
+        const acceptanceInvoice = (state.invoices || []).find(
+          (item: any) => String(item.id) === String(targetItem.invoiceId) &&
+            String(item.studentId) === studentId &&
+            /acceptance/i.test(String(item.title || '')) &&
+            !/consolidated/i.test(String(item.title || ''))
+        );
+        if (acceptanceInvoice) {
+          acceptanceInvoice.amountPaid = 0;
+          acceptanceInvoice.status = 'UNPAID';
+          acceptanceInvoice.lastAdminResetAt = correctedAt;
+        }
+      }
+
+      for (const payment of state.payments || []) {
+        const matchesFee = String(payment.feeItemId || '') === feeItemId;
+        const matchesObligation = Boolean(resetObligationId) &&
+          String(payment.obligationId || '') === String(resetObligationId);
+        const matchesInvoice = Boolean(targetItem.invoiceId) &&
+          String(payment.invoiceId || '') === String(targetItem.invoiceId);
+        if (
+          String(payment.studentId) === studentId &&
+          String(payment.status || '').toUpperCase() === 'PENDING' &&
+          (matchesFee || matchesObligation || matchesInvoice)
+        ) {
+          payment.status = 'ABANDONED';
+          payment.failureReason = 'ADMINISTRATIVE_FEE_RESET';
+          payment.updatedAt = correctedAt;
+          if (payment.reference) abandonedPaymentReferences.push(String(payment.reference));
+        }
+      }
+    }
+
+    const resultingBalance = status === 'UNPAID' ? Number(targetItem.amountDue || 0) : 0;
     const correction = {
       id: `fsc-${Date.now()}-${randomInt(100, 999)}`,
       studentId,
@@ -7395,11 +7521,17 @@ apiRouter.put(
       previousStatus: targetItem.status,
       newStatus: status,
       status,
-      previousBalance: targetItem.balanceRemaining,
+      previousAmountPaid,
+      newAmountPaid: status === 'UNPAID' ? 0 : Number(targetItem.amountDue || 0),
+      previousAmountWaived,
+      newAmountWaived: status === 'UNPAID' ? 0 : previousAmountWaived,
+      previousBalance,
+      newBalance: resultingBalance,
       reason,
       correctedBy: `${actor.fullName || actor.email || actor.id} (${actor.role})`,
       correctedByUserId: actor.id,
       correctedAt,
+      abandonedPaymentReferences,
     };
 
     if (!Array.isArray(state.feeStatusCorrections)) {
@@ -7412,7 +7544,7 @@ apiRouter.put(
     db.logAudit({
       userId: actor.id,
       userEmail: actor.email,
-      action: 'FEE_STATUS_ADMIN_CORRECTED',
+      action: status === 'UNPAID' ? 'FEE_OBLIGATION_RESET_TO_UNPAID' : 'FEE_STATUS_ADMIN_CORRECTED',
       resource: 'FINANCE',
       details: {
         correctionId: correction.id,
@@ -7420,9 +7552,16 @@ apiRouter.put(
         feeItemId,
         feeTitle: targetItem.title,
         sourceType: targetItem.sourceType,
+        sourceId: targetItem.sourceId,
         previousStatus: targetItem.status,
         newStatus: status,
-        previousBalance: targetItem.balanceRemaining,
+        previousAmountPaid,
+        newAmountPaid: correction.newAmountPaid,
+        previousAmountWaived,
+        newAmountWaived: correction.newAmountWaived,
+        previousBalance,
+        newBalance: resultingBalance,
+        abandonedPaymentReferences,
         reason,
         correctedAt,
       },

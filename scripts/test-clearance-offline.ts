@@ -8,6 +8,7 @@ import {
   type StudentClearanceEvaluation,
 } from '../server/services/studentClearance';
 import { generateStudentClearancePdf } from '../server/services/studentClearancePdf';
+import { buildStudentFeeSummary } from '../server/services/studentFinance';
 
 function baseState() {
   return {
@@ -222,7 +223,43 @@ async function main() {
     assert.equal(evaluation.eligible, true);
     console.log('[PASS] fully settled and server-verified fee is eligible');
 
+    const resetAt = '2026-12-18T00:00:00Z';
+    state.feeStatusCorrections = [{
+      id: 'correction-reset-1',
+      studentId: 'student-1',
+      feeItemId: 'obligation-obligation-1',
+      status: 'UNPAID',
+      correctedAt: resetAt,
+      reason: 'Administrative correction test',
+    }];
+    state.studentFeeObligations[0].amount_paid = 0;
+    state.studentFeeObligations[0].balance = 50000;
+    state.studentFeeObligations[0].status = 'UNPAID';
+    state.studentFeeObligations[0].lastPaymentAt = '2026-12-17T15:00:00Z';
+    state.payments = [verifiedPayment()];
+    evaluation = await evaluateStudentClearance(state, user);
+    assert.equal(evaluation.status, 'PAYMENT_REQUIRED');
+    assert.equal(evaluation.eligible, false, 'a pre-reset verified payment must not satisfy a reopened obligation');
+    console.log('[PASS] pre-reset payment evidence cannot satisfy a reopened acceptance obligation');
 
+    state.studentFeeObligations[0].amount_paid = 50000;
+    state.studentFeeObligations[0].balance = 0;
+    state.studentFeeObligations[0].status = 'PAID';
+    state.studentFeeObligations[0].lastPaymentAt = '2026-12-19T15:00:00Z';
+    state.payments.push(verifiedPayment({
+      id: 'payment-after-reset',
+      reference: 'EDOCASTI-PSK-TEST-AFTER-RESET',
+      verifiedAt: '2026-12-19T15:00:00Z',
+      providerTransactionId: '654321',
+    }));
+    evaluation = await evaluateStudentClearance(state, user);
+    assert.equal(evaluation.status, 'ELIGIBLE');
+    assert.equal(evaluation.eligible, true, 'a new fully verified payment after reset must restore eligibility');
+    assert.equal(state.payments.length, 2, 'the original verified payment must remain in payment history');
+    console.log('[PASS] a new post-reset verified payment restores clearance without deleting history');
+
+    // Continue the baseline payment-evidence cases independently of the reset scenario.
+    state.feeStatusCorrections = [];
     state.payments = [verifiedPayment({ obligationId: null })];
     evaluation = await evaluateStudentClearance(state, user);
     assert.equal(evaluation.eligible, false);
@@ -321,6 +358,74 @@ async function main() {
     );
     assert.equal(incomplete.status, 'INCOMPLETE_STUDENT');
     console.log('[PASS] missing mandatory student information is denied');
+
+    {
+      const studentId = 'student-1';
+      const student: Record<string, any> = {
+        id: studentId,
+        userId: 'user-100',
+        acceptanceFeePaid: true,
+        acceptanceFeeAmount: 50000,
+        acceptancePaidAt: '2026-12-10T10:00:00Z',
+        level: 'ND I',
+        sessionAdmitted: '2026/2027',
+      };
+      const historicalPayment = {
+        id: 'old-acceptance-payment',
+        reference: 'OLD-ACCEPTANCE-REF',
+        studentId,
+        feeItemId: `acceptance-${studentId}`,
+        title: 'Admission Acceptance Fee',
+        amount: 50000,
+        status: 'VERIFIED',
+        verifiedAt: '2026-12-10T10:00:00Z',
+      };
+      const state: Record<string, any> = {
+        settings: { currentSession: '2026/2027', acceptanceFee: 50000 },
+        feeSchedules: [],
+        invoices: [],
+        payments: [historicalPayment],
+        feeWaivers: [],
+        studentFeeObligations: [],
+        feeStatusCorrections: [{
+          studentId,
+          feeItemId: `acceptance-${studentId}`,
+          status: 'UNPAID',
+          correctedAt: '2026-12-18T10:00:00Z',
+        }],
+      };
+      let summary = buildStudentFeeSummary(state, student);
+      const acceptance = summary.items.find((item) => item.id === `acceptance-${studentId}`);
+      assert.equal(acceptance?.amountDue, 50000);
+      assert.equal(acceptance?.amountPaid, 0);
+      assert.equal(acceptance?.balanceRemaining, 50000);
+      assert.equal(summary.acceptanceFeePaid, false);
+    
+      state.payments.push({
+        id: 'new-acceptance-payment',
+        reference: 'NEW-ACCEPTANCE-REF',
+        studentId,
+        feeItemId: `acceptance-${studentId}`,
+        title: 'Admission Acceptance Fee',
+        amount: 50000,
+        status: 'VERIFIED',
+        verifiedAt: '2026-12-19T10:00:00Z',
+      });
+      student.acceptanceFeePaid = true;
+      student.acceptancePaidAt = '2026-12-19T10:00:00Z';
+      summary = buildStudentFeeSummary(state, student);
+      const reopenedAcceptance = summary.items.find((item) => item.id === `acceptance-${studentId}`);
+      assert.equal(reopenedAcceptance?.amountPaid, 50000);
+      assert.equal(reopenedAcceptance?.balanceRemaining, 0);
+      assert.equal(summary.acceptanceFeePaid, true);
+      console.log('[PASS] fee summary resets to the configured amount and counts only post-reset payments');
+    }
+
+    const apiSource = fs.readFileSync('server/routes/api.ts', 'utf8');
+    assert.ok(apiSource.includes('FEE_OBLIGATION_RESET_TO_UNPAID'));
+    assert.ok(apiSource.includes("payment.status = 'ABANDONED'"));
+    assert.ok(apiSource.includes('obligation.balance = amountDue'));
+    console.log('[PASS] Super Admin reset route restores the configured balance and abandons pending attempts');
 
     const routeSource = fs.readFileSync(
       'server/routes/studentClearance.ts',

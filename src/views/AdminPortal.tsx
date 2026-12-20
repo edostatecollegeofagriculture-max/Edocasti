@@ -1635,7 +1635,9 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
       );
 
       notify(
-        'Fee status corrected. Original payment records were preserved.',
+        feeStatusForm.status === 'UNPAID'
+          ? 'Fee reset to the full configured amount. Historical payment records were preserved and pending checkout attempts were closed.'
+          : 'Fee status corrected. Original payment records were preserved.',
         'success'
       );
 
@@ -5439,7 +5441,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                           <div>
                             <h3 className="font-semibold text-gray-900">Administrative Fee Status Correction</h3>
                             <p className="text-xs text-gray-600 mt-1">
-                              Correct one fee item only. This does not create, delete, or alter payment transactions.
+                              Correct one fee item only. Setting UNPAID reopens its full configured amount and closes pending checkout attempts. Historical payments, allocations and receipts remain unchanged.
                             </p>
                           </div>
 
@@ -5479,7 +5481,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                               className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
                             >
                               <option value="PAID">PAID</option>
-                              <option value="UNPAID">UNPAID</option>
+                              <option value="UNPAID">UNPAID — Reset full configured balance</option>
                             </select>
                           </div>
 

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import {
   evaluateMysqlAcceptanceFeeEligibility
 } from '../server/services/registrationEligibility';
+import { hasStudentPaidAcceptanceFee } from '../server/services/acceptanceFee';
 
 const studentId = 'student-100';
 
@@ -64,6 +65,46 @@ test('missing student identity fails closed', () => {
 test('empty student ID fails closed', () => {
   assert.throws(() => evaluateMysqlAcceptanceFeeEligibility([], '  '), /student ID is required/);
 });
+
+test('administrative acceptance reset overrides stale legacy paid flags', () => {
+  const state: Record<string, any> = {
+    students: [],
+    invoices: [],
+    studentFeeObligations: [{
+      id: 'obligation-1',
+      studentId,
+      feeNameSnapshot: 'Admission Acceptance Fee',
+      amountDue: 50000,
+      amountPaid: 0,
+      balance: 50000,
+      status: 'UNPAID',
+      lastPaymentAt: '2026-12-10T10:00:00Z',
+    }],
+    feeStatusCorrections: [{
+      studentId,
+      feeItemId: 'obligation-obligation-1',
+      status: 'UNPAID',
+      correctedAt: '2026-12-18T10:00:00Z',
+    }],
+  };
+  const student = {
+    id: studentId,
+    acceptanceFeePaid: true,
+    acceptancePaidAt: '2026-12-10T10:00:00Z',
+  };
+  assert.equal(hasStudentPaidAcceptanceFee(state, student), false);
+  student.acceptanceFeePaid = true;
+  student.acceptancePaidAt = '2026-12-19T10:00:00Z';
+  assert.equal(hasStudentPaidAcceptanceFee(state, student), true);
+  state.studentFeeObligations[0].lastPaymentAt = '2026-12-19T10:00:00Z';
+  state.studentFeeObligations[0].amountPaid = 10000;
+  state.studentFeeObligations[0].balance = 40000;
+  state.studentFeeObligations[0].status = 'PARTIALLY_PAID';
+  student.acceptanceFeePaid = false;
+  student.acceptancePaidAt = '';
+  assert.equal(hasStudentPaidAcceptanceFee(state, student), false);
+});
+
 
 // Contract checks ensure the production route invokes the tested helper and
 // the MySQL repository scopes obligations to the requested student.
