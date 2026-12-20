@@ -260,13 +260,16 @@ async function main() {
 
     // Continue the baseline payment-evidence cases independently of the reset scenario.
     state.feeStatusCorrections = [];
-    state.payments = [verifiedPayment({ obligationId: null })];
+    state.payments = [verifiedPayment({ obligationId: null, feeItemId: null })];
     evaluation = await evaluateStudentClearance(state, user);
     assert.equal(evaluation.eligible, false);
     assert.equal(evaluation.status, 'PAYMENT_UNVERIFIED');
     console.log('[PASS] synthetic fee reference without obligation link is denied');
 
-    state.payments = [verifiedPayment({ obligationId: 'another-obligation' })];
+    state.payments = [verifiedPayment({
+      obligationId: 'another-obligation',
+      feeItemId: 'another-fee-item',
+    })];
     evaluation = await evaluateStudentClearance(state, user);
     assert.equal(evaluation.eligible, false);
     assert.equal(evaluation.status, 'PAYMENT_UNVERIFIED');
