@@ -1,7 +1,9 @@
 ﻿import type { DatabaseSync } from 'node:sqlite';
+import { initializeSqliteSystemFeeDesignationSchema } from './systemFeeDesignationSchema';
 
 export function initializeSqliteFeeSchema(database: DatabaseSync): void {
   database.exec('PRAGMA foreign_keys = ON');
+  initializeSqliteSystemFeeDesignationSchema(database);
 
   database.exec(`
     CREATE TABLE IF NOT EXISTS fee_catalog (
