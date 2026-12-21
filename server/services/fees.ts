@@ -154,22 +154,19 @@ export class DocumentFeeCatalogError extends Error {
   }
 }
 
-function normalizeOptionalFeeCode(value: unknown): DesignatedFeeCode | null {
+function normalizeOptionalFeeCode(value: unknown): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== 'string') {
     throw new Error('Fee code must be text.');
   }
   const clean = value.trim().toUpperCase();
   if (!clean) return null;
-  if (!ALLOWED_DESIGNATED_FEE_CODES.has(clean)) {
-    throw new Error(
-      `Invalid fee code "${clean}". Allowed designated codes are ${DOCUMENT_FEE_CODES.TRANSCRIPT}, ${DOCUMENT_FEE_CODES.FINAL_CERTIFICATE}, and ${ACCEPTANCE_FEE_CODE}.`
-    );
-  }
-  return clean as DesignatedFeeCode;
+  if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(clean)) throw new Error('Invalid fee designation code.');
+  if (db.getDatabaseAdapter() !== 'sqlite' && db.getDatabaseAdapter() !== 'mysql' && !ALLOWED_DESIGNATED_FEE_CODES.has(clean)) throw new Error('Unsupported fee designation.');
+  return clean;
 }
 
-function normalizeRequiredFeeCode(value: unknown): DesignatedFeeCode {
+function normalizeRequiredFeeCode(value: unknown): string {
   const code = normalizeOptionalFeeCode(value);
   if (!code) {
     throw new Error(
