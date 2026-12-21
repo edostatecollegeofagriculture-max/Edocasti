@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { NewsArticle, HeroSlide, SupportingDocumentConfig } from '../types';
 import { api } from '../services/api';
+import { SystemFeeDesignationManager } from './SystemFeeDesignationManager';
 import { useAuth } from '../context/AuthContext';
 import { readImageFileAsDataUrl } from '../utils/imageUpload';
 import { matchesWildcard } from '../utils/wildcard';
@@ -37,8 +38,8 @@ import {
 } from '../utils/heroTheme';
 
 export const ContentManagementModule: React.FC = () => {
-  const { settings, pageContent, refreshSettings, refreshPageContent } = useAuth();
-  const [activeTab, setActiveTab] = useState<'articles' | 'slides' | 'supporting_docs' | 'portal_config'>('articles');
+  const { user, settings, pageContent, refreshSettings, refreshPageContent } = useAuth();
+  const [activeTab, setActiveTab] = useState<'articles' | 'slides' | 'supporting_docs' | 'portal_config' | 'fee_designations'>('articles');
 
   // Articles state
   const [articles, setArticles] = useState<NewsArticle[]>([]);
@@ -681,6 +682,8 @@ export const ContentManagementModule: React.FC = () => {
           <FileCheck className="w-4 h-4" /> Supporting Document Rules ({docConfigs.length})
         </button>
 
+        {user?.role === 'SUPER_ADMIN' && <button type="button" onClick={() => setActiveTab('fee_designations')} className="px-4 py-2 rounded-xl text-xs font-bold border">System Fee Designations</button>}
+
         <button
           onClick={() => setActiveTab('portal_config')}
           className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer whitespace-nowrap ${
@@ -693,6 +696,7 @@ export const ContentManagementModule: React.FC = () => {
         </button>
       </div>
 
+      {user?.role === 'SUPER_ADMIN' && activeTab === 'fee_designations' && <SystemFeeDesignationManager />}
       {/* ================= ARTICLES TAB ================= */}
       {activeTab === 'articles' && (
         <div className="space-y-4">

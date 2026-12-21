@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { canAccessAdminTab } from '../utils/roleAccess';
 import { ProgressionDashboard } from './ProgressionDashboard';
-import { api, type FeeCatalogItem, type ProgramFeeSchedule, type ProgramFeeScheduleItem } from '../services/api';
+import { api, type FeeCatalogItem, type SystemFeeDesignation, type ProgramFeeSchedule, type ProgramFeeScheduleItem } from '../services/api';
 import {
   AuditLog,
   Course,
@@ -390,12 +390,23 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
   const [feeStatusBusy, setFeeStatusBusy] = useState(false);
 
   // Separate state for the new PostgreSQL fee-management module.
+  const [systemDesignations, setSystemDesignations] = useState<SystemFeeDesignation[]>([]);
+  const [designationError, setDesignationError] = useState('');
   const [newFeeCatalog, setNewFeeCatalog] = useState<FeeCatalogItem[]>([]);
   const [newFeeSchedules, setNewFeeSchedules] = useState<ProgramFeeSchedule[]>([]);
   const [selectedNewSchedule, setSelectedNewSchedule] = useState<ProgramFeeSchedule | null>(null);
   const [selectedNewScheduleItems, setSelectedNewScheduleItems] = useState<ProgramFeeScheduleItem[]>([]);
   const [newFeeBusy, setNewFeeBusy] = useState(false);
   const [newFeeError, setNewFeeError] = useState('');
+
+  useEffect(() => {
+    if (financeSubView !== 'new_catalog') return;
+    let cancelled = false;
+    api.getSystemFeeDesignations().then(result => {
+      if (!cancelled) { setSystemDesignations(result.items.filter(d => d.scope === 'DOCUMENT' && d.isActive)); setDesignationError(''); }
+    }).catch((error: any) => { if (!cancelled) { setSystemDesignations([]); setDesignationError(error.message || 'Unable to load designations.'); } });
+    return () => { cancelled = true; };
+  }, [financeSubView]);
 
   const [newFeeEditingId, setNewFeeEditingId] = useState<string | null>(null);
   const [newFeeEditingCode, setNewFeeEditingCode] = useState<string | null>(null);
@@ -405,7 +416,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
     feeType: 'PER_SESSION' as 'ONE_TIME' | 'PER_SESSION',
     category: 'COMPULSORY' as 'COMPULSORY' | 'OPTIONAL',
     description: '',
-    feeCode: '' as '' | 'TRANSCRIPT_PROCESSING_FEE' | 'FINAL_GRADUATION_CERTIFICATE_FEE',
+    feeCode: '',
   });
 
   const [newScheduleForm, setNewScheduleForm] = useState({
@@ -4126,6 +4137,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                     </button>
                   </div>
 
+                  {designationError && <p role="alert" className="text-sm text-red-600">{designationError}</p>}
                   {newFeeError && (
                     <div className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 p-3 text-xs text-amber-800 dark:text-amber-200">
                       {newFeeError}
@@ -4251,14 +4263,13 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                             onChange={(event) =>
                               setNewFeeForm({
                                 ...newFeeForm,
-                                feeCode: event.target.value as '' | 'TRANSCRIPT_PROCESSING_FEE' | 'FINAL_GRADUATION_CERTIFICATE_FEE',
+                                feeCode: event.target.value,
                               })
                             }
                             className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-2 text-sm"
                           >
                             <option value="">Standard Fee (No System Code)</option>
-                            <option value="TRANSCRIPT_PROCESSING_FEE">TRANSCRIPT_PROCESSING_FEE — Official Transcript Processing Fee</option>
-                            <option value="FINAL_GRADUATION_CERTIFICATE_FEE">FINAL_GRADUATION_CERTIFICATE_FEE — Final Graduation Certificate Issuance Fee</option>
+                            {systemDesignations.map(d => <option key={d.code} value={d.code}>{d.code} — {d.label}</option>)}
                           </select>
                         )}
                       </div>
@@ -4382,8 +4393,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                       className="rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-1.5 py-0.5 text-[11px] font-semibold"
                                     >
                                       <option value="">Designate Code...</option>
-                                      <option value="TRANSCRIPT_PROCESSING_FEE">TRANSCRIPT_PROCESSING_FEE</option>
-                                      <option value="FINAL_GRADUATION_CERTIFICATE_FEE">FINAL_GRADUATION_CERTIFICATE_FEE</option>
+                                      {systemDesignations.map(d => <option key={d.code} value={d.code}>{d.code} — {d.label}</option>)}
                                     </select>
                                   )}
                                   <button

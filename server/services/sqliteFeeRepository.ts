@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { requireSqliteDesignation } from './systemFeeDesignations';
 
 type SqliteRow = Record<string, unknown>;
 
@@ -133,6 +134,7 @@ export function createSqliteFeeCatalogItem(
 
   try {
     return transaction(database, () => {
+      if (feeCode) requireSqliteDesignation(database, feeCode);
       database.prepare(`
         INSERT INTO fee_catalog
           (id, name, amount, fee_type, category, is_active, description, fee_code, created_at, updated_at)
@@ -219,9 +221,6 @@ export function designateSqliteFeeCatalogItem(
   const id = text(itemId, 'Fee item ID');
   const feeCode = text(feeCodeInput, 'Fee code', 64).toUpperCase();
 
-  if (!['TRANSCRIPT_PROCESSING_FEE', 'FINAL_GRADUATION_CERTIFICATE_FEE', 'ACCEPTANCE_FEE'].includes(feeCode)) {
-    throw new Error('Unsupported designated fee code.');
-  }
 
   try {
     return transaction(database, () => {
@@ -231,6 +230,7 @@ export function designateSqliteFeeCatalogItem(
 
       if (!item) throw new Error('Fee catalogue item was not found.');
       if (item.fee_code) throw new Error('This fee item already has a designated fee code.');
+      requireSqliteDesignation(database, feeCode);
 
       database.prepare(
         'UPDATE fee_catalog SET fee_code = ?, updated_at = ? WHERE id = ?'
