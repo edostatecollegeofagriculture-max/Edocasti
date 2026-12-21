@@ -16,14 +16,14 @@ function getPool(): Pool {
  else if(expectedDatabase!==expected||poolIdentity!==identity)throw new Error('MySQL fee repository identity changed while pool was active.');
  return pool;
 }
-async function getConnection():Promise<PoolConnection>{
+export async function getConnection():Promise<PoolConnection>{
  const c=await getPool().getConnection();try{const [r]=await c.query('SELECT DATABASE() AS database_name');if(String((r as Row[])[0]?.database_name||'')!==expectedDatabase)throw new Error('MySQL fee repository database identity verification failed.');return c;}catch(e){c.release();throw e;}
 }
-async function tx<T>(fn:(c:PoolConnection)=>Promise<T>):Promise<T>{
+export async function tx<T>(fn:(c:PoolConnection)=>Promise<T>):Promise<T>{
  for(let i=1;i<=3;i++){const c=await getConnection();try{await c.beginTransaction();const v=await fn(c);await c.commit();return v;}catch(e:any){await c.rollback().catch(()=>{});if(i<3&&(e?.errno===1213||e?.errno===1205))continue;throw e;}finally{c.release();}}
  throw new Error('MySQL fee transaction retry limit exceeded.');
 }
-async function audit(c:PoolConnection,actor:string,action:string,id:string|null,details:Record<string,any>,ip:string|null,resourceType='FEE_CATALOG_ITEM'){
+export async function audit(c:PoolConnection,actor:string,action:string,id:string|null,details:Record<string,any>,ip:string|null,resourceType='FEE_CATALOG_ITEM'){
  if(!actor.trim())throw new Error('Fee audit actor is required.');
  await c.execute('INSERT INTO fee_audit_logs (id,actor_user_id,action,resource_type,resource_id,details,ip_address) VALUES (?,?,?,?,?,?,?)',[crypto.randomUUID(),actor,action,resourceType,id,JSON.stringify(details),ip]);
 }
