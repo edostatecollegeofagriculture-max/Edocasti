@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { getPgClient } from '../neon';
 import { db } from '../db';
+import { resolveAcceptanceFeeAmount } from './acceptanceFee';
 import {
   getStudentFeesPg,
   getStudentPaymentHistoryPg,

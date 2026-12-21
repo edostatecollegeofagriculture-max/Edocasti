@@ -385,21 +385,42 @@ export function reconcileStudentInvoicesAndPayments(
   for (const inv of allInvoices) {
     if (isConsolidatedGroupingInvoice(inv)) continue;
     const itemId = `invoice-${inv.id}`;
-    const invPayments = verifiedPayments.filter(
+    const acceptanceCorrection = isAcceptanceTitleOrCategory(inv.title)
+      ? latestUnpaidFeeCorrection(
+          state,
+          String(student.id),
+          `acceptance-${student.id}`
+        )
+      : null;
+    const linkedInvoicePayments = verifiedPayments.filter(
       (p) => p.feeItemId === itemId || p.invoiceId === inv.id
     );
-    for (const p of invPayments) {
+
+    // Preserve invoice ownership of historical payments.
+    for (const p of linkedInvoicePayments) {
       usedPaymentKeysForNonConsolidated.add(String(p.id || p.reference || ''));
     }
+
+    // Only post-reset evidence may settle an acceptance invoice.
+    const invPayments = linkedInvoicePayments.filter(
+      (p) => recordOccurredAfterCorrection(p, acceptanceCorrection)
+    );
     const allocSum = allocations
-      .filter((a) => a.invoiceId === inv.id)
+      .filter(
+        (a) =>
+          a.invoiceId === inv.id &&
+          recordOccurredAfterCorrection(a, acceptanceCorrection)
+      )
       .reduce((s, a) => s + normalizeMoney(a.amount), 0);
     const verifiedSum = normalizeMoney(
       invPayments.reduce((s, p) => s + normalizeMoney(p.amount), 0)
     );
+    const legacyVerifiedPaid = acceptanceCorrection
+      ? 0
+      : normalizeMoney(inv.legacyVerifiedPaid);
     const effectivePaid = Math.min(
       normalizeMoney(inv.amount),
-      Math.max(verifiedSum, allocSum, normalizeMoney(inv.legacyVerifiedPaid))
+      Math.max(verifiedSum, allocSum, legacyVerifiedPaid)
     );
     const waiverSum = activeWaivers
       .filter((w) => w.feeItemId === itemId)

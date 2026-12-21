@@ -376,6 +376,7 @@ async function main() {
       const historicalPayment = {
         id: 'old-acceptance-payment',
         reference: 'OLD-ACCEPTANCE-REF',
+        invoiceId: 'acceptance-invoice',
         studentId,
         feeItemId: `acceptance-${studentId}`,
         title: 'Admission Acceptance Fee',
@@ -386,10 +387,22 @@ async function main() {
       const state: Record<string, any> = {
         settings: { currentSession: '2026/2027', acceptanceFee: 50000 },
         feeSchedules: [],
-        invoices: [],
+        invoices: [{
+          id: 'acceptance-invoice',
+          studentId,
+          title: 'Admission Acceptance Fee',
+          amount: 50000,
+          amountPaid: 0,
+          status: 'UNPAID',
+        }],
         payments: [historicalPayment],
         feeWaivers: [],
         studentFeeObligations: [],
+        studentPaymentAllocations: [{
+          id: 'old-acceptance-allocation', studentId,
+          invoiceId: 'acceptance-invoice', amount: 50000,
+          createdAt: '2026-12-10T10:00:00Z',
+        }],
         feeStatusCorrections: [{
           studentId,
           feeItemId: `acceptance-${studentId}`,
@@ -403,16 +416,24 @@ async function main() {
       assert.equal(acceptance?.amountPaid, 0);
       assert.equal(acceptance?.balanceRemaining, 50000);
       assert.equal(summary.acceptanceFeePaid, false);
+      assert.equal(state.invoices[0].amountPaid, 0);
+      assert.equal(state.invoices[0].status, 'UNPAID');
     
       state.payments.push({
         id: 'new-acceptance-payment',
         reference: 'NEW-ACCEPTANCE-REF',
+        invoiceId: 'acceptance-invoice',
         studentId,
         feeItemId: `acceptance-${studentId}`,
         title: 'Admission Acceptance Fee',
         amount: 50000,
         status: 'VERIFIED',
         verifiedAt: '2026-12-19T10:00:00Z',
+      });
+      state.studentPaymentAllocations.push({
+        id: 'new-acceptance-allocation', studentId,
+        invoiceId: 'acceptance-invoice', amount: 50000,
+        createdAt: '2026-12-19T10:00:00Z',
       });
       student.acceptanceFeePaid = true;
       student.acceptancePaidAt = '2026-12-19T10:00:00Z';
@@ -421,6 +442,9 @@ async function main() {
       assert.equal(reopenedAcceptance?.amountPaid, 50000);
       assert.equal(reopenedAcceptance?.balanceRemaining, 0);
       assert.equal(summary.acceptanceFeePaid, true);
+      assert.equal(state.invoices[0].amountPaid, 50000);
+      assert.equal(state.invoices[0].status, 'PAID');
+      assert.equal(state.payments.length, 2);
       console.log('[PASS] fee summary resets to the configured amount and counts only post-reset payments');
     }
 
