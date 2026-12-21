@@ -26,6 +26,8 @@ import {
   updateFeeScheduleItem,
 } from '../services/fees';
 
+import { listSystemFeeDesignations, saveSystemFeeDesignation } from '../services/systemFeeDesignations';
+
 const feesRouter = Router();
 
 const MANAGERS = ['BURSAR', 'SUPER_ADMIN'];
@@ -170,6 +172,22 @@ function resolveStudentId(user: Record<string, any> | undefined, requestedStuden
   }
   return reqString(requestedStudentId, 'Student ID');
 }
+
+feesRouter.get('/designations', requireRoles(...VIEW_ROLES), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const includeInactive = req.query.includeInactive === 'true';
+    if (includeInactive && req.user?.role !== 'SUPER_ADMIN') return res.status(403).json({ success: false, message: 'SUPER_ADMIN required.' });
+    return res.json({ success: true, items: await listSystemFeeDesignations(includeInactive) });
+  } catch (err) { return handleFeeError(res, err); }
+});
+feesRouter.post('/designations', requireRoles('SUPER_ADMIN'), async (req: AuthenticatedRequest, res: Response) => {
+  try { return res.status(201).json({ success: true, item: await saveSystemFeeDesignation(req.user!.id, req.body ?? {}, null, clientIp(req)) }); }
+  catch (err) { return handleFeeError(res, err); }
+});
+feesRouter.patch('/designations/:code', requireRoles('SUPER_ADMIN'), async (req: AuthenticatedRequest, res: Response) => {
+  try { return res.json({ success: true, item: await saveSystemFeeDesignation(req.user!.id, req.body ?? {}, String(req.params.code), clientIp(req)) }); }
+  catch (err) { return handleFeeError(res, err); }
+});
 
 feesRouter.get('/catalog', requireRoles(...VIEW_ROLES), async (req: AuthenticatedRequest, res: Response) => {
   try {
