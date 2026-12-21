@@ -1,6 +1,23 @@
 import crypto from 'node:crypto';
 import { getPgClient } from '../neon';
 import { db } from '../db';
+import {
+  listSqliteFeeCatalogItems,
+  createSqliteFeeCatalogItem,
+  updateSqliteFeeCatalogItem,
+  designateSqliteFeeCatalogItem,
+  deactivateSqliteFeeCatalogItem,
+  listSqliteProgramFeeSchedules,
+  getSqliteProgramFeeSchedule,
+  createSqliteProgramFeeSchedule,
+  addSqliteFeeScheduleItem,
+  updateSqliteFeeScheduleItem,
+  removeSqliteFeeScheduleItem,
+  cloneSqliteProgramFeeSchedule,
+  publishSqliteProgramFeeSchedule,
+  unpublishSqliteProgramFeeSchedule,
+  setSqliteFeeScheduleActive,
+} from './sqliteFeeRepository';
 import { listMysqlFeeCatalogItems, createMysqlFeeCatalogItem, updateMysqlFeeCatalogItem, designateMysqlFeeCatalogItem, resolveMysqlDesignatedDocumentFee, deleteMysqlFeeCatalogItem, listMysqlProgramFeeSchedules, getMysqlProgramFeeSchedule, createMysqlProgramFeeSchedule, addMysqlFeeScheduleItem, updateMysqlFeeScheduleItem, removeMysqlFeeScheduleItem, cloneMysqlProgramFeeSchedule, publishMysqlProgramFeeSchedule, unpublishMysqlProgramFeeSchedule, setMysqlFeeScheduleActive, getMysqlStudentFees, getMysqlStudentPaymentHistory, recordMysqlFeePayment, generateMysqlStudentFeeObligations, activateMysqlAdmissionFeeObligations, listMysqlRetryableAdmissionFeeActivations, createMysqlPaystackAttempt, getMysqlPaystackAttempt, settleMysqlPaystackAttempt, updateMysqlPaystackAttemptCheckout, closeMysqlPaystackAttempt, createMysqlDocumentFeeObligation, getMysqlDocumentRequests, getMysqlDocumentRequestByDocumentId, markMysqlDocumentRequestIssued } from './mysqlFeeRepository';
 
 function reqText(value: unknown, field: string, maxLen = 150): string {
@@ -47,6 +64,18 @@ function isoOrNull(val: unknown): string | null {
   return String(val);
 }
 
+function assertSqliteFeeOperationUnavailable(operation: string): void {
+  if (db.getDatabaseAdapter() !== 'sqlite') return;
+
+  const error = new Error(operation + ' is not supported by the SQLite adapter.') as Error & {
+    statusCode?: number;
+    code?: string;
+  };
+
+  error.statusCode = 503;
+  error.code = 'FEE_OPERATION_UNAVAILABLE';
+  throw error;
+}
 export async function writeFeeAuditLog(
   client: { query: (text: string, params?: any[]) => Promise<any> },
   actorUserId: string,
@@ -166,6 +195,7 @@ function mapCatalogRow(row: Record<string, any>) {
 }
 
 export async function listFeeCatalogItems(includeInactive = false) {
+  if (db.getDatabaseAdapter() === 'sqlite') return db.withSqliteDatabase(database => listSqliteFeeCatalogItems(database, includeInactive));
   if (db.getDatabaseAdapter() === 'mysql') return listMysqlFeeCatalogItems(includeInactive);
 
   const client = await getPgClient();
@@ -214,6 +244,7 @@ export async function createFeeCatalogItem(params: {
     }
     cleanDesc = params.description.trim();
   }
+  if (db.getDatabaseAdapter() === 'sqlite') return db.withSqliteDatabase(database => createSqliteFeeCatalogItem(database, { actorUserId: actor, name: cleanName, amount: cleanAmount, feeType: params.feeType, category: params.category, description: cleanDesc, feeCode: cleanFeeCode, ipAddress: params.ipAddress ?? null }));
   if (db.getDatabaseAdapter() === 'mysql') return createMysqlFeeCatalogItem({ actorUserId: actor, name: cleanName, amount: cleanAmount, feeType: params.feeType, category: params.category, description: cleanDesc, feeCode: cleanFeeCode, ipAddress: params.ipAddress ?? null });
 
   const itemId = crypto.randomUUID();
@@ -287,6 +318,20 @@ export async function updateFeeCatalogItem(
 ) {
   const actor = reqText(actorUserId, 'Actor user ID', 256);
   const cid = reqText(itemId, 'Fee catalog ID', 256);
+  if (db.getDatabaseAdapter() === 'sqlite') {
+    const clean: Record<string, any> = {};
+    const allowed = new Set(['name', 'amount', 'feeType', 'category', 'isActive', 'description']);
+    for (const key of Object.keys(updates || {})) {
+      if (!allowed.has(key)) throw new Error('Unsupported fee catalog field: ' + key);
+    }
+    if ('name' in updates) clean.name = reqText(updates.name, 'Fee name', 255);
+    if ('amount' in updates) clean.amount = validateAmount(updates.amount);
+    if ('feeType' in updates) { if (updates.feeType !== 'ONE_TIME' && updates.feeType !== 'PER_SESSION') throw new Error('Invalid fee type.'); clean.feeType = updates.feeType; }
+    if ('category' in updates) { if (updates.category !== 'COMPULSORY' && updates.category !== 'OPTIONAL') throw new Error('Invalid fee category.'); clean.category = updates.category; }
+    if ('isActive' in updates) { if (typeof updates.isActive !== 'boolean') throw new Error('Active status must be true or false.'); clean.isActive = updates.isActive; }
+    if ('description' in updates) { if (updates.description == null) clean.description = ''; else if (typeof updates.description !== 'string' || updates.description.length > 5000) throw new Error('Description cannot exceed 5000 characters.'); else clean.description = updates.description.trim(); }
+    return db.withSqliteDatabase(database => updateSqliteFeeCatalogItem(database, actor, cid, clean, ipAddress));
+  }
   if (db.getDatabaseAdapter() === 'mysql') {
     const clean: Record<string, any> = {};
     const allowed = new Set(['name', 'amount', 'feeType', 'category', 'isActive', 'description', 'feeCode']);
@@ -412,6 +457,7 @@ export async function designateFeeCatalogItem(
   const actor = reqText(actorUserId, 'Actor user ID', 256);
   const cid = reqText(itemId, 'Fee catalog ID', 256);
   const targetCode = normalizeRequiredFeeCode(feeCodeInput);
+  if (db.getDatabaseAdapter() === 'sqlite') return db.withSqliteDatabase(database => designateSqliteFeeCatalogItem(database, actor, cid, targetCode, ipAddress));
   if (db.getDatabaseAdapter() === 'mysql') return designateMysqlFeeCatalogItem(actor, cid, targetCode, ipAddress);
 
   const client = await getPgClient();
@@ -492,6 +538,15 @@ export async function resolveDesignatedDocumentFee(
   docType: 'TRANSCRIPT' | 'FINAL_CERTIFICATE'
 ) {
   const feeCode = DOCUMENT_FEE_CODES[docType];
+  if (db.getDatabaseAdapter() === 'sqlite') {
+    throw new DocumentFeeCatalogError(
+      'DOCUMENT_FEE_CATALOG_UNAVAILABLE',
+      503,
+      feeCode,
+      'Document fee catalogue is not supported by the SQLite adapter.'
+    );
+  }
+
   const label =
     docType === 'TRANSCRIPT'
       ? 'Transcript processing fee'
@@ -629,6 +684,7 @@ export async function deleteFeeCatalogItem(
 ) {
   const cid = reqText(itemId, 'Fee catalog ID', 256);
   const actor = reqText(actorUserId, 'Actor user ID', 256);
+  if (db.getDatabaseAdapter() === 'sqlite') return db.withSqliteDatabase(database => deactivateSqliteFeeCatalogItem(database, cid, actor, ipAddress));
   if (db.getDatabaseAdapter() === 'mysql') return deleteMysqlFeeCatalogItem(cid, actor, ipAddress);
 
   const client = await getPgClient();
@@ -757,6 +813,7 @@ async function lockDraftSchedule(
 
 export async function listProgramFeeSchedules(includeInactive = false) {
 
+  if (db.getDatabaseAdapter() === 'sqlite') return db.withSqliteDatabase(database => listSqliteProgramFeeSchedules(database, includeInactive));
   if (db.getDatabaseAdapter() === 'mysql') return listMysqlProgramFeeSchedules(includeInactive);
 
   const client = await getPgClient();
@@ -785,6 +842,7 @@ export async function listProgramFeeSchedules(includeInactive = false) {
 export async function getProgramFeeSchedule(scheduleId: string) {
 
   const sid = reqText(scheduleId, 'Schedule ID');
+  if (db.getDatabaseAdapter() === 'sqlite') return db.withSqliteDatabase(database => { const result = getSqliteProgramFeeSchedule(database, sid); return { schedule: (({ items, ...schedule }) => schedule)(result), items: result.items }; });
   if (db.getDatabaseAdapter() === 'mysql') return getMysqlProgramFeeSchedule(sid);
 
   const client = await getPgClient();
@@ -838,6 +896,7 @@ export async function createProgramFeeSchedule(params: {
   const lvl = reqText(params.level, 'Level');
   const sid = crypto.randomUUID();
 
+  if (db.getDatabaseAdapter() === 'sqlite') return db.withSqliteDatabase(database => createSqliteProgramFeeSchedule(database, { programmeId: pid, session: sess, level: lvl, actorUserId: actor, ipAddress: params.ipAddress ?? null }));
   if (db.getDatabaseAdapter() === 'mysql') return createMysqlProgramFeeSchedule({ programmeId: pid, session: sess, level: lvl, actorUserId: actor, ipAddress: params.ipAddress ?? null });
 
   const client = await getPgClient();
@@ -900,6 +959,7 @@ export async function addFeeScheduleItem(params: {
   const priority = validatePriority(params.allocationPriority);
   const itemId = crypto.randomUUID();
 
+  if (db.getDatabaseAdapter() === 'sqlite') return db.withSqliteDatabase(database => addSqliteFeeScheduleItem(database, { scheduleId: sid, feeCatalogItemId: catId, amountOverride: override, allocationPriority: priority, actorUserId: actor, ipAddress: params.ipAddress ?? null }));
   if (db.getDatabaseAdapter() === 'mysql') return addMysqlFeeScheduleItem({ scheduleId: sid, feeCatalogItemId: catId, amountOverride: override, allocationPriority: priority, actorUserId: actor, ipAddress: params.ipAddress ?? null });
 
   const client = await getPgClient();
@@ -984,6 +1044,7 @@ export async function updateFeeScheduleItem(params: {
     : null;
   const reqPriority = hasPriority ? validatePriority(Number(params.updates.allocationPriority)) : null;
 
+  if (db.getDatabaseAdapter() === 'sqlite') return db.withSqliteDatabase(database => updateSqliteFeeScheduleItem(database, { scheduleId: sid, itemId: iid, amountOverride: hasOverride ? reqOverride : undefined, allocationPriority: hasPriority ? reqPriority : undefined, actorUserId: actor, ipAddress: params.ipAddress ?? null }));
   if (db.getDatabaseAdapter() === 'mysql') return updateMysqlFeeScheduleItem({ scheduleId: sid, itemId: iid, amountOverride: hasOverride ? reqOverride : undefined, allocationPriority: hasPriority ? reqPriority as number : undefined, actorUserId: actor, ipAddress: params.ipAddress ?? null });
 
   const client = await getPgClient();
@@ -1052,6 +1113,7 @@ export async function removeFeeScheduleItem(params: {
   const sid = reqText(params.scheduleId, 'Schedule ID');
   const iid = reqText(params.itemId, 'Schedule item ID');
 
+  if (db.getDatabaseAdapter() === 'sqlite') return db.withSqliteDatabase(database => removeSqliteFeeScheduleItem(database, { scheduleId: sid, itemId: iid, actorUserId: actor, ipAddress: params.ipAddress ?? null }));
   if (db.getDatabaseAdapter() === 'mysql') return removeMysqlFeeScheduleItem({ scheduleId: sid, itemId: iid, actorUserId: actor, ipAddress: params.ipAddress ?? null });
 
   const client = await getPgClient();
@@ -1098,6 +1160,7 @@ export async function cloneProgramFeeSchedule(params: {
   const srcId = reqText(params.sourceScheduleId, 'Source schedule ID');
   const newId = crypto.randomUUID();
 
+  if (db.getDatabaseAdapter() === 'sqlite') return db.withSqliteDatabase(database => cloneSqliteProgramFeeSchedule(database, { sourceScheduleId: srcId, programmeId: params.programmeId ? reqText(params.programmeId, 'Programme ID') : undefined, session: params.session ? reqText(params.session, 'Academic session') : undefined, level: params.level ? reqText(params.level, 'Level') : undefined, actorUserId: actor, ipAddress: params.ipAddress ?? null }));
   if (db.getDatabaseAdapter() === 'mysql') return cloneMysqlProgramFeeSchedule({ sourceScheduleId: srcId, programmeId: params.programmeId ? reqText(params.programmeId, 'Programme ID') : '', session: params.session ? reqText(params.session, 'Academic session') : '', level: params.level ? reqText(params.level, 'Level') : '', actorUserId: actor, ipAddress: params.ipAddress ?? null });
 
   const client = await getPgClient();
@@ -1165,6 +1228,7 @@ export async function publishProgramFeeSchedule(
 
   const actor = reqText(actorUserId, 'Actor user ID');
   const sid = reqText(scheduleId, 'Schedule ID');
+  if (db.getDatabaseAdapter() === 'sqlite') return db.withSqliteDatabase(database => publishSqliteProgramFeeSchedule(database, sid, actor, ipAddress));
   if (db.getDatabaseAdapter() === 'mysql') return publishMysqlProgramFeeSchedule(sid, actor, ipAddress);
 
   const client = await getPgClient();
@@ -1223,6 +1287,7 @@ export async function unpublishProgramFeeSchedule(
 
   const actor = reqText(actorUserId, 'Actor user ID');
   const sid = reqText(scheduleId, 'Schedule ID');
+  if (db.getDatabaseAdapter() === 'sqlite') return db.withSqliteDatabase(database => unpublishSqliteProgramFeeSchedule(database, sid, actor, ipAddress));
   if (db.getDatabaseAdapter() === 'mysql') return unpublishMysqlProgramFeeSchedule(sid, actor, ipAddress);
 
   const client = await getPgClient();
@@ -1271,6 +1336,7 @@ export async function setFeeScheduleActive(
 
   const actor = reqText(actorUserId, 'Actor user ID');
   const sid = reqText(scheduleId, 'Schedule ID');
+  if (db.getDatabaseAdapter() === 'sqlite') return db.withSqliteDatabase(database => setSqliteFeeScheduleActive(database, sid, active, actor, ipAddress));
   if (db.getDatabaseAdapter() === 'mysql') return setMysqlFeeScheduleActive(sid, active, actor, ipAddress);
 
   const client = await getPgClient();
@@ -1330,6 +1396,8 @@ export async function setFeeScheduleActive(
 // ==================== STUDENT OBLIGATIONS & PAYMENTS ====================
 
 export async function getStudentFeesPg(studentId: string) {
+  assertSqliteFeeOperationUnavailable('Student fee enquiries');
+
   const sid = reqText(studentId, 'Student ID', 256);
   if (db.getDatabaseAdapter() === 'mysql') return getMysqlStudentFees(sid);
 
@@ -1355,6 +1423,8 @@ export async function getStudentFeesPg(studentId: string) {
 }
 
 export async function getStudentPaymentHistoryPg(studentId: string) {
+  assertSqliteFeeOperationUnavailable('Student payment history');
+
   const sid = reqText(studentId, 'Student ID', 256);
   if (db.getDatabaseAdapter() === 'mysql') return getMysqlStudentPaymentHistory(sid);
 
@@ -1407,6 +1477,8 @@ export async function recordFeePayment(params: {
   allocationCategory?: string | null;
   feeCatalogItemId?: string | null;
 }) {
+  assertSqliteFeeOperationUnavailable('Fee payment recording');
+
   const sid = (params.studentId || '').trim();
   const recBy = (params.recordedBy || '').trim();
   const meth = (params.method || '').trim();
@@ -1650,6 +1722,8 @@ export async function generateStudentFeeObligations(
   actorUserId: string,
   ipAddress: string | null = null
 ) {
+  assertSqliteFeeOperationUnavailable('Student fee obligation generation');
+
   const actor = reqText(actorUserId, 'Actor user ID');
   const sid = reqText(studentId, 'Student ID');
   const pid = reqText(programmeId, 'Programme ID');
@@ -1774,6 +1848,8 @@ export async function activateAdmissionFeeObligations(params: {
   activatedBy: string;
   ipAddress?: string | null;
 }) {
+  assertSqliteFeeOperationUnavailable('Admission fee obligation activation');
+
   const appId = reqText(params.applicationId, 'Application ID', 200);
   const sid = reqText(params.studentId, 'Student ID', 200);
   const pid = reqText(params.programmeId, 'Programme ID', 200);
@@ -1979,6 +2055,8 @@ export async function activateAdmissionFeeObligations(params: {
 }
 
 export async function listRetryableAdmissionFeeActivations(limit = 50) {
+  assertSqliteFeeOperationUnavailable('Admission fee activation retries');
+
   const safeLimit = Math.min(Math.max(Number.isFinite(limit) ? Math.trunc(limit) : 50, 1), 200);
   if (db.getDatabaseAdapter() === 'mysql') return listMysqlRetryableAdmissionFeeActivations(limit);
 

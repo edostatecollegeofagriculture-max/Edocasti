@@ -432,6 +432,15 @@ await client.query(
     return 'json';
   }
 
+  public withSqliteDatabase<T>(
+    operation: (database: import('node:sqlite').DatabaseSync) => T
+  ): T {
+    if (!this.useSqliteState || !this.sqliteStateReady || !this.sqliteStateStore) {
+      throw new Error('[EDOCASTI] SQLite database is not selected or its persistent store is not ready.');
+    }
+
+    return this.sqliteStateStore.withDatabase(operation);
+  }
   public requiresWriteFlush(): boolean {
     return this.usePostgresState || this.useMysqlState;
   }

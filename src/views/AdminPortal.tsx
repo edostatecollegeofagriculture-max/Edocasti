@@ -4133,13 +4133,13 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                     </div>
                   )}
 
-                  {role !== 'BURSAR' && (
+                  {!(role === 'BURSAR' || isExactSuperAdmin) && (
                     <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 p-3 text-xs text-slate-600 dark:text-slate-300">
                       Read-only view: Only authorized <strong>Bursary (BURSAR)</strong> personnel can create, designate, edit, or activate/deactivate items in the PostgreSQL Fee Catalog.
                     </div>
                   )}
 
-                  {role === 'BURSAR' && (
+                  {(role === 'BURSAR' || isExactSuperAdmin) && (
                     <form
                       className="grid grid-cols-1 md:grid-cols-2 gap-3 rounded-xl border border-slate-200 dark:border-slate-700 p-4"
                       onSubmit={async (event) => {
@@ -4313,7 +4313,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                           <th className="p-3">Type</th>
                           <th className="p-3">Category</th>
                           <th className="p-3">Status</th>
-                          {role === 'BURSAR' && <th className="p-3">Actions</th>}
+                          {(role === 'BURSAR' || isExactSuperAdmin) && <th className="p-3">Actions</th>}
                         </tr>
                       </thead>
                       <tbody>
@@ -4336,7 +4336,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                             <td className="p-3">{item.feeType === 'ONE_TIME' ? 'One Time' : 'Per Session'}</td>
                             <td className="p-3">{item.category}</td>
                             <td className="p-3">{item.isActive ? 'Active' : 'Inactive'}</td>
-                            {role === 'BURSAR' && (
+                            {(role === 'BURSAR' || isExactSuperAdmin) && (
                               <td className="p-3">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <button
@@ -4437,7 +4437,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                         ))}
                         {newFeeCatalog.length === 0 && (
                           <tr>
-                            <td colSpan={role === 'BURSAR' ? 7 : 6} className="p-5 text-center text-slate-500">
+                            <td colSpan={(role === 'BURSAR' || isExactSuperAdmin) ? 7 : 6} className="p-5 text-center text-slate-500">
                               No fee catalog records loaded. Use Refresh Catalog to load records.
                             </td>
                           </tr>
