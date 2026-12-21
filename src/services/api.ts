@@ -1,5 +1,15 @@
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/+$/, '');
 
+export interface SystemFeeDesignation {
+  code: string;
+  label: string;
+  scope: string;
+  isProtected: boolean;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface FeeCatalogItem {
   id: string;
   name: string;
@@ -1220,6 +1230,16 @@ class ApiService {
 
   // New PostgreSQL Fee Management API
   // Kept separate from the legacy Finance and Remita endpoints.
+
+  getSystemFeeDesignations(includeInactive = false) {
+    return this.request<{ success: boolean; items: SystemFeeDesignation[] }>('/fees/designations' + (includeInactive ? '?includeInactive=true' : ''));
+  }
+  createSystemFeeDesignation(payload: { code: string; label: string }) {
+    return this.request<{ success: boolean; item: SystemFeeDesignation }>('/fees/designations', { method: 'POST', body: JSON.stringify(payload) });
+  }
+  updateSystemFeeDesignation(code: string, payload: { label?: string; isActive?: boolean }) {
+    return this.request<{ success: boolean; item: SystemFeeDesignation }>('/fees/designations/' + encodeURIComponent(code), { method: 'PATCH', body: JSON.stringify(payload) });
+  }
 
   getNewFeeCatalog(params?: { includeInactive?: boolean }) {
     const query = new URLSearchParams(
