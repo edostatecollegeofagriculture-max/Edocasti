@@ -7915,7 +7915,7 @@ apiRouter.delete(
 apiRouter.delete(
   '/finance/payments/:payId',
   authenticateToken,
-  requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
+  requireRoles('SUPER_ADMIN'),
   async (req: AuthenticatedRequest, res: Response) => {
     const payId = String(req.params.payId || '');
     const payments = db.getState().payments || [];

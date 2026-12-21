@@ -95,14 +95,6 @@ export function evaluateFinanceMutationGuard(
     }
   }
 
-  if (verb === 'DELETE' && paymentItem) {
-    return {
-      status: 409,
-      code: 'PAYMENT_LEDGER_RECORD_IMMUTABLE',
-      message: 'Payment ledger records cannot be deleted. Corrections require an auditable reversal or reconciliation process.',
-    };
-  }
-
   if (verb === 'DELETE' && invoiceItem) {
     const invoiceId = decodeURIComponent(invoiceItem[1]);
     const hasPayments = (state.payments || []).some((payment) => payment.invoiceId === invoiceId);
