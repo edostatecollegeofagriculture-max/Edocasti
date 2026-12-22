@@ -7345,6 +7345,69 @@ apiRouter.get(
     }
     const rec = reconcileStudentInvoicesAndPayments(state, student);
     if (rec.changed) db.saveState();
+    if (db.getDatabaseAdapter() === 'mysql') {
+      try {
+        const [obligations, history] = await Promise.all([
+          getStudentFeesPg(String(student.id)),
+          getStudentPaymentHistoryPg(String(student.id)),
+        ]);
+        const items = (obligations as any[]).map((row) => {
+          const amountDue = Number(row.amount_due);
+          const amountPaid = Number(row.amount_paid);
+          const balanceRemaining = Number(row.balance);
+          if (![amountDue, amountPaid, balanceRemaining].every(Number.isFinite)) {
+            throw new Error('MySQL returned an invalid fee obligation amount.');
+          }
+          return {
+            id: String(row.id), sourceType: 'OBLIGATION', sourceId: String(row.id),
+            title: String(row.fee_name_snapshot), category: String(row.fee_category_snapshot),
+            feeCode: row.fee_code ? String(row.fee_code) : undefined,
+            session: String(row.session), level: String(row.level), dueDate: row.due_date || undefined,
+            isCompulsory: String(row.fee_category_snapshot) === 'COMPULSORY',
+            amountDue, amountPaid, amountWaived: 0, balanceRemaining,
+            status: balanceRemaining <= 0 ? 'PAID' : amountPaid > 0 ? 'PARTIAL' : 'UNPAID',
+          };
+        });
+        const outstandingItems = items.filter((item) => item.balanceRemaining > 0);
+        const paidItems = items.filter((item) => item.balanceRemaining <= 0);
+        const outstandingCompulsoryItems = outstandingItems.filter((item) => item.isCompulsory);
+        const compulsoryItems = items.filter((item) => item.isCompulsory);
+        const totalApplicableAll = items.reduce((sum, item) => sum + item.amountDue, 0);
+        const totalPaidAll = items.reduce((sum, item) => sum + item.amountPaid, 0);
+        const totalOutstandingAll = outstandingItems.reduce((sum, item) => sum + item.balanceRemaining, 0);
+        const totalApplicableCompulsory = compulsoryItems.reduce((sum, item) => sum + item.amountDue, 0);
+        const totalPaidCompulsory = compulsoryItems.reduce((sum, item) => sum + item.amountPaid, 0);
+        const totalOutstandingCompulsory = outstandingCompulsoryItems.reduce((sum, item) => sum + item.balanceRemaining, 0);
+        const allocations = (history as any).allocations || [];
+        const payments = ((history as any).payments || []).map((payment: any) => ({
+          id: String(payment.id), reference: String(payment.notes || payment.receipt_number || payment.id),
+          invoiceId: '', feeItemId: undefined, feeTitle: 'Student Fee Payment',
+          studentId: String(payment.student_id), amount: Number(payment.amount), channel: String(payment.method),
+          status: 'VERIFIED', providerReference: String(payment.notes || payment.receipt_number || payment.id),
+          paidAt: payment.recorded_at instanceof Date ? payment.recorded_at.toISOString() : String(payment.recorded_at || ''),
+          verifiedBy: String(payment.recorded_by || ''),
+          allocations: allocations.filter((a: any) => String(a.payment_id) === String(payment.id)).map((a: any) => ({
+            obligationId: String(a.obligation_id), feeTitle: String(a.fee_name_snapshot), amount: Number(a.amount_allocated),
+          })),
+        }));
+        const acceptance = items.find((item) => item.feeCode === 'ACCEPTANCE_FEE');
+        const summary = {
+          studentId: String(student.id), session: String(student.progressionSession || state.settings?.currentSession || ''),
+          level: String(student.level || ''), items, paidItems, outstandingItems, outstandingCompulsoryItems,
+          totalApplicableAll, totalPaidAll, totalWaivedAll: 0, totalOutstandingAll,
+          totalApplicableCompulsory, totalPaidCompulsory, totalWaivedCompulsory: 0, totalOutstandingCompulsory,
+          acceptanceFeePaid: Boolean(acceptance && acceptance.balanceRemaining <= 0),
+          acceptanceFeeAmount: acceptance?.amountDue || 0,
+          idCardEligible: Boolean(acceptance && acceptance.balanceRemaining <= 0) && totalOutstandingCompulsory <= 0,
+          payments, pendingPayments: [], totalPendingVerification: 0, waivers: [], reconciliationNotes: [],
+        };
+        return await sendJsonAfterPersistence(res, { success: true, summary });
+      } catch (error) {
+        console.error('[EDOCASTI] Relational staff fee summary failed:', error instanceof Error ? error.message : 'Unknown error');
+        res.status(503);
+        return await sendJsonAfterPersistence(res, { success: false, code: 'RELATIONAL_FEE_SUMMARY_UNAVAILABLE', message: 'The student fee ledger is temporarily unavailable. No financial status was changed.' });
+      }
+    }
     const summary = buildStudentFeeSummary(state, student);
     return await sendJsonAfterPersistence(res, { success: true, summary });
   }
