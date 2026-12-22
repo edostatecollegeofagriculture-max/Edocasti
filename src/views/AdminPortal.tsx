@@ -4035,16 +4035,9 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                 <div className="flex items-center gap-2 flex-wrap">
                   <button
                     onClick={() => {
-                      setEditingFeeId(null);
-                      setFeeForm({
-                        title: '',
-                        category: 'Tuition',
-                        programmeId: programmes[0]?.id || '',
-                        level: 'ND I',
-                        session: settingsForm.currentSession,
-                        amount: 45000,
-                      });
-                      setFeeModalOpen(true);
+                      setFinanceSubView('new_catalog');
+                      setNewFeeEditingId(null);
+                      setNewFeeEditingCode(null);
                     }}
                     className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl flex items-center gap-1 cursor-pointer"
                   >
