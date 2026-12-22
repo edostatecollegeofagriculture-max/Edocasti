@@ -39,7 +39,7 @@ import {
   validatePaystackTransaction,
   verifyPaystackTransaction,
 } from '../services/paystack';
-import { resolveDocumentCatalogFeeSafe, getStudentFeesPg, getStudentPaymentHistoryPg } from '../services/fees';
+import { resolveDocumentCatalogFeeSafe, getStudentFeesPg, getStudentPaymentHistoryPg, resolveMysqlApplicationFee } from '../services/fees';
 import { evaluateMysqlAcceptanceFeeEligibility } from '../services/registrationEligibility';
 import {
   buildStudentFeeSummary,
@@ -8801,7 +8801,8 @@ apiRouter.patch(
 
 
 // Guest and authenticated applicant application-fee Paystack checkout.
-// The fee is always read from CMS; client-supplied amounts are ignored.
+// MySQL reads the amount from the Bursary Fee Catalogue; other adapters retain
+// the legacy CMS setting until their fee catalogue migration is completed.
 apiRouter.post(
   '/admissions/application-fee/paystack/initialize',
   async (req: AuthenticatedRequest, res: Response) => {
@@ -8821,11 +8822,23 @@ apiRouter.post(
 
     const settingKey = level === 'Basic' ? 'basicApplicationFee' : level === 'HND' ? 'hndApplicationFee' : 'ndApplicationFee';
     let amount: number;
+    let feeCatalogItemId: string | null = null;
+    let feeCodeSnapshot: string | null = null;
     try {
-      amount = Number(requireSetting(state, settingKey, `${level} Application Fee`));
+      if (db.getDatabaseAdapter() === 'mysql') {
+        const designatedFee = await resolveMysqlApplicationFee(level);
+        amount = designatedFee.amount;
+        feeCatalogItemId = designatedFee.id;
+        feeCodeSnapshot = designatedFee.feeCode;
+      } else {
+        amount = Number(requireSetting(state, settingKey, `${level} Application Fee`));
+      }
       if (!Number.isFinite(amount) || amount <= 0) throw new Error('Invalid configured fee.');
-    } catch {
-      return res.status(400).json({ success: false, message: 'The selected application fee is not configured in CMS. No payment was initialized.' });
+    } catch (error: any) {
+      return res.status(error?.statusCode || 400).json({
+        success: false,
+        message: error?.message || 'The selected application fee is not configured. No payment was initialized.',
+      });
     }
 
     let paymentAttemptAdded = false;
@@ -8849,6 +8862,8 @@ apiRouter.post(
         id: `appfee-${crypto.randomUUID()}`,
         provider: 'Paystack',
         feeType: 'APPLICATION_FEE',
+        feeCatalogItemId,
+        feeCodeSnapshot,
         level,
         email,
         userId: req.user?.id || null,
@@ -8870,7 +8885,7 @@ apiRouter.post(
         userEmail: email,
         action: 'APPLICATION_FEE_PAYSTACK_INITIALIZED',
         resource: 'APPLICATION_PAYMENT',
-        details: { reference: payment.reference, level, amount, currency: 'NGN' },
+        details: { reference: payment.reference, level, amount, currency: 'NGN', feeCatalogItemId, feeCodeSnapshot },
         ipAddress: clientIp(req),
       });
       await db.flushPendingWrites();
