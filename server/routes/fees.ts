@@ -28,7 +28,7 @@ import {
 
 const feesRouter = Router();
 
-const MANAGERS = ['BURSAR'];
+const MANAGERS = ['BURSAR', 'SUPER_ADMIN'];
 const VIEW_ROLES = [
   'SUPER_ADMIN',
   'BURSAR',

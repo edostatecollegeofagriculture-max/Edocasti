@@ -1238,7 +1238,7 @@ export const ProgressionDashboard: React.FC<ProgressionDashboardProps> = ({
                 Approve Selected Graduates ({selectedGradApprovableRows.length})
               </button>
             )}
-            {activeTab === 'ROSTER' && canInitiateAdvancement && user?.role === 'HOD' && (
+            {activeTab === 'ROSTER' && canInitiateAdvancement && (
               <button
                 type="button"
                 disabled={selectedAdvanceableRows.length === 0 || advReqBusy}

@@ -22,6 +22,12 @@ export interface FeeLedgerItem {
   lastPaymentRef?: string;
   lastPaidAt?: string;
   waiverReason?: string;
+  adminStatusOverride?: {
+    status: 'PAID' | 'UNPAID';
+    reason: string;
+    correctedAt: string;
+    correctedBy: string;
+  };
 }
 
 export interface PendingPaymentRecord {
@@ -185,6 +191,31 @@ function isPendingPayment(p: Record<string, any> | undefined | null): boolean {
   return st === 'PENDING' || st === 'PENDING_VERIFICATION' || st === 'SUBMITTED';
 }
 
+function latestUnpaidFeeCorrection(
+  state: Record<string, any>,
+  studentId: string,
+  feeItemId: string
+): Record<string, any> | null {
+  const corrections = Array.isArray(state.feeStatusCorrections) ? state.feeStatusCorrections : [];
+  const latest = corrections.find((entry: any) =>
+    String(entry.studentId) === String(studentId) &&
+    String(entry.feeItemId) === String(feeItemId)
+  );
+  return latest && String(latest.status || '').toUpperCase() === 'UNPAID' ? latest : null;
+}
+
+function recordOccurredAfterCorrection(
+  record: Record<string, any>,
+  correction: Record<string, any> | null
+): boolean {
+  if (!correction) return true;
+  const timestamp = record.verifiedAt || record.paidAt || record.recordedAt ||
+    record.recorded_at || record.createdAt;
+  const occurredAt = timestamp ? Date.parse(String(timestamp)) : NaN;
+  const correctedAt = Date.parse(String(correction.correctedAt || ''));
+  return Number.isFinite(occurredAt) && Number.isFinite(correctedAt) && occurredAt > correctedAt;
+}
+
 function normalizeTextKey(val: unknown): string {
   return String(val || '').trim().toLowerCase().replace(/\s+/g, ' ');
 }
@@ -230,15 +261,17 @@ function getStudentVerifiedAcceptance(
   verifiedPayments: any[]
 ) {
   const acceptanceFeeItemId = `acceptance-${student.id}`;
+  const acceptanceCorrection = latestUnpaidFeeCorrection(state, String(student.id), acceptanceFeeItemId);
   const acceptanceInvoices = studentInvoices.filter((inv) =>
     isAcceptanceTitleOrCategory(inv.title)
   );
   const acceptancePayments = verifiedPayments.filter(
     (p) =>
-      p.feeItemId === acceptanceFeeItemId ||
-      acceptanceInvoices.some((inv) => inv.id === p.invoiceId) ||
-      isAcceptancePayment(p) ||
-      (student.acceptancePaymentRef && p.reference === student.acceptancePaymentRef)
+      (p.feeItemId === acceptanceFeeItemId ||
+        acceptanceInvoices.some((inv) => inv.id === p.invoiceId) ||
+        isAcceptancePayment(p) ||
+        (student.acceptancePaymentRef && p.reference === student.acceptancePaymentRef)) &&
+      recordOccurredAfterCorrection(p, acceptanceCorrection)
   );
   const uniqueAccPayIds = new Set<string>();
   const uniqueAccPayments: any[] = [];
@@ -257,14 +290,14 @@ function getStudentVerifiedAcceptance(
   );
   const accInvVerifiedPaid = acceptanceInvoices.reduce((sum, inv) => {
     const directPaid = verifiedPayments
-      .filter((p) => p.invoiceId === inv.id)
+      .filter((p) => p.invoiceId === inv.id && recordOccurredAfterCorrection(p, acceptanceCorrection))
       .reduce((s, p) => s + normalizeMoney(p.amount), 0);
-    return sum + (directPaid > 0 ? directPaid : inv.status === 'PAID' ? normalizeMoney(inv.amountPaid || inv.amount) : 0);
+    return sum + (directPaid > 0 ? directPaid : !acceptanceCorrection && inv.status === 'PAID' ? normalizeMoney(inv.amountPaid || inv.amount) : 0);
   }, 0);
 
   const acceptanceAmount = Math.max(resolvedAcceptanceAmount, verifiedSum, accInvVerifiedPaid);
   let paidAmount = Math.max(verifiedSum, accInvVerifiedPaid);
-  if (student.acceptanceFeePaid) {
+  if (!acceptanceCorrection && student.acceptanceFeePaid) {
     paidAmount = Math.max(paidAmount, acceptanceAmount);
   }
   paidAmount = Math.min(acceptanceAmount, paidAmount);
@@ -352,21 +385,42 @@ export function reconcileStudentInvoicesAndPayments(
   for (const inv of allInvoices) {
     if (isConsolidatedGroupingInvoice(inv)) continue;
     const itemId = `invoice-${inv.id}`;
-    const invPayments = verifiedPayments.filter(
+    const acceptanceCorrection = isAcceptanceTitleOrCategory(inv.title)
+      ? latestUnpaidFeeCorrection(
+          state,
+          String(student.id),
+          `acceptance-${student.id}`
+        )
+      : null;
+    const linkedInvoicePayments = verifiedPayments.filter(
       (p) => p.feeItemId === itemId || p.invoiceId === inv.id
     );
-    for (const p of invPayments) {
+
+    // Preserve invoice ownership of historical payments.
+    for (const p of linkedInvoicePayments) {
       usedPaymentKeysForNonConsolidated.add(String(p.id || p.reference || ''));
     }
+
+    // Only post-reset evidence may settle an acceptance invoice.
+    const invPayments = linkedInvoicePayments.filter(
+      (p) => recordOccurredAfterCorrection(p, acceptanceCorrection)
+    );
     const allocSum = allocations
-      .filter((a) => a.invoiceId === inv.id)
+      .filter(
+        (a) =>
+          a.invoiceId === inv.id &&
+          recordOccurredAfterCorrection(a, acceptanceCorrection)
+      )
       .reduce((s, a) => s + normalizeMoney(a.amount), 0);
     const verifiedSum = normalizeMoney(
       invPayments.reduce((s, p) => s + normalizeMoney(p.amount), 0)
     );
+    const legacyVerifiedPaid = acceptanceCorrection
+      ? 0
+      : normalizeMoney(inv.legacyVerifiedPaid);
     const effectivePaid = Math.min(
       normalizeMoney(inv.amount),
-      Math.max(verifiedSum, allocSum, normalizeMoney(inv.legacyVerifiedPaid))
+      Math.max(verifiedSum, allocSum, legacyVerifiedPaid)
     );
     const waiverSum = activeWaivers
       .filter((w) => w.feeItemId === itemId)
@@ -640,13 +694,16 @@ export function buildStudentFeeSummary(
   for (const sched of orderedSchedules) {
     const itemId = `schedule-${sched.id}`;
     const amountDue = normalizeMoney(sched.amount);
-    const directPayments = verifiedPayments.filter((p) => p.feeItemId === itemId);
+    const scheduleCorrection = latestUnpaidFeeCorrection(state, String(student.id), itemId);
+    const directPayments = verifiedPayments.filter(
+      (p) => p.feeItemId === itemId && recordOccurredAfterCorrection(p, scheduleCorrection)
+    );
     let paid = normalizeMoney(
       directPayments.reduce((sum, p) => sum + normalizeMoney(p.amount), 0)
     );
 
     const remainingBeforeCredit = Math.max(0, amountDue - paid);
-    if (remainingBeforeCredit > 0 && unallocatedConsolidatedCredit > 0 && isScheduleCompulsory(sched)) {
+    if (!scheduleCorrection && remainingBeforeCredit > 0 && unallocatedConsolidatedCredit > 0 && isScheduleCompulsory(sched)) {
       const creditUsed = Math.min(remainingBeforeCredit, unallocatedConsolidatedCredit);
       paid = normalizeMoney(paid + creditUsed);
       unallocatedConsolidatedCredit = normalizeMoney(unallocatedConsolidatedCredit - creditUsed);
@@ -707,26 +764,31 @@ export function buildStudentFeeSummary(
     const netAmountDue = Math.max(0, normalizeMoney(invAmount - acceptanceSlice));
     if (netAmountDue <= 0) continue;
 
+    const invoiceFeeItemId = `invoice-${inv.id}`;
+    const invoiceCorrection = latestUnpaidFeeCorrection(state, String(student.id), invoiceFeeItemId);
     const directPayments = verifiedPayments.filter(
       (p) =>
         !isAcceptancePayment(p) &&
         (p.invoiceId === inv.id ||
-          p.feeItemId === `invoice-${inv.id}` ||
+          p.feeItemId === invoiceFeeItemId ||
           (!p.invoiceId &&
             !p.feeItemId &&
             !isDocumentProcessingInvoice({ title: p.feeTitle }) &&
-            (!p.session || !inv.session || p.session === inv.session)))
+            (!p.session || !inv.session || p.session === inv.session))) &&
+        recordOccurredAfterCorrection(p, invoiceCorrection)
     );
     const acceptancePaidPortion = inv.includesAcceptance
       ? Math.min(acceptanceSlice, accInfo.paidAmount)
       : 0;
-    const reconciledTotalPaid = normalizeMoney(inv.amountPaid);
-    const netPaidFromInv = Math.max(0, normalizeMoney(reconciledTotalPaid - acceptancePaidPortion));
     const directVerifiedPaid = normalizeMoney(
       directPayments.reduce((s, p) => s + normalizeMoney(p.amount), 0)
     );
+    const reconciledTotalPaid = invoiceCorrection
+      ? directVerifiedPaid
+      : normalizeMoney(inv.amountPaid);
+    const netPaidFromInv = Math.max(0, normalizeMoney(reconciledTotalPaid - acceptancePaidPortion));
     let paid = Math.max(netPaidFromInv, directVerifiedPaid);
-    if (inv.status === 'PAID') {
+    if (!invoiceCorrection && inv.status === 'PAID') {
       paid = Math.max(paid, netAmountDue);
     }
     paid = Math.min(netAmountDue, paid);
@@ -761,14 +823,18 @@ export function buildStudentFeeSummary(
     }
     const itemId = `invoice-${inv.id}`;
     const amountDue = normalizeMoney(inv.amount);
+    const invoiceCorrection = latestUnpaidFeeCorrection(state, String(student.id), itemId);
     const invPayments = verifiedPayments.filter(
-      (p) => p.feeItemId === itemId || p.invoiceId === inv.id
+      (p) => (p.feeItemId === itemId || p.invoiceId === inv.id) &&
+        recordOccurredAfterCorrection(p, invoiceCorrection)
     );
     const paymentsSum = normalizeMoney(
       invPayments.reduce((sum, p) => sum + normalizeMoney(p.amount), 0)
     );
-    let paid = Math.max(normalizeMoney(inv.amountPaid), paymentsSum);
-    if (inv.status === 'PAID') {
+    let paid = invoiceCorrection
+      ? paymentsSum
+      : Math.max(normalizeMoney(inv.amountPaid), paymentsSum);
+    if (!invoiceCorrection && inv.status === 'PAID') {
       paid = Math.max(paid, amountDue);
     }
     paid = Math.min(amountDue, paid);
@@ -833,11 +899,13 @@ export function buildStudentFeeSummary(
 
   // 4. Apply active fee waivers & finalize balances/statuses
   for (const item of items) {
+    const itemCorrection = latestUnpaidFeeCorrection(state, String(student.id), item.id);
     const itemWaivers = activeWaivers.filter(
       (w) =>
-        w.feeItemId === item.id ||
-        (item.invoiceId && w.feeItemId === `invoice-${item.invoiceId}`) ||
-        (item.sourceType === 'OBLIGATION' && w.feeItemId === item.sourceId)
+        (w.feeItemId === item.id ||
+          (item.invoiceId && w.feeItemId === `invoice-${item.invoiceId}`) ||
+          (item.sourceType === 'OBLIGATION' && w.feeItemId === item.sourceId)) &&
+        recordOccurredAfterCorrection(w, itemCorrection)
     );
     const rawWaived = itemWaivers.reduce((sum, w) => sum + normalizeMoney(w.amount), 0);
     const maxWaivable = Math.max(0, normalizeMoney(item.amountDue - item.amountPaid));
@@ -865,7 +933,48 @@ export function buildStudentFeeSummary(
     }
   }
 
-  const paidItems = items.filter((item) => item.balanceRemaining <= 0);
+  const feeStatusCorrections = Array.isArray(state.feeStatusCorrections)
+  ? state.feeStatusCorrections
+  : [];
+
+for (const item of items) {
+  const correction = feeStatusCorrections.find(
+    (entry: any) =>
+      String(entry.studentId) === String(student.id) &&
+      String(entry.feeItemId) === String(item.id)
+  );
+
+  if (!correction || !['PAID', 'UNPAID'].includes(String(correction.status))) {
+    continue;
+  }
+
+  item.adminStatusOverride = {
+    status: correction.status,
+    reason: correction.reason,
+    correctedAt: correction.correctedAt,
+    correctedBy: correction.correctedBy,
+  };
+
+  if (correction.status === 'PAID') {
+    item.balanceRemaining = 0;
+    item.status = 'PAID';
+  } else {
+    item.balanceRemaining = Math.max(
+      0,
+      normalizeMoney(
+        item.amountDue - item.amountPaid - item.amountWaived
+      )
+    );
+
+    item.status = item.balanceRemaining <= 0
+      ? 'PAID'
+      : item.amountPaid > 0 || item.amountWaived > 0
+        ? 'PARTIAL'
+        : 'UNPAID';
+  }
+}
+
+const paidItems = items.filter((item) => item.balanceRemaining <= 0);
   const outstandingItems = items.filter((item) => item.balanceRemaining > 0);
   const outstandingCompulsoryItems = outstandingItems.filter((item) => item.isCompulsory);
 
@@ -875,12 +984,27 @@ export function buildStudentFeeSummary(
   const compulsoryItems = items.filter((i) => i.isCompulsory);
   const totalOutstandingCompulsory = sumBy(compulsoryItems, (i) => i.balanceRemaining);
   const acceptanceItem = items.find((i) => i.sourceType === 'ACCEPTANCE');
-  const acceptanceFeePaid = Boolean(
-    student.acceptanceFeePaid ||
-      (acceptanceItem &&
-        acceptanceItem.amountDue > 0 &&
-        acceptanceItem.balanceRemaining <= 0)
-  );
+  const acceptanceCorrection = acceptanceItem
+  ? feeStatusCorrections.find(
+      (entry: any) =>
+        String(entry.studentId) === String(student.id) &&
+        String(entry.feeItemId) === String(acceptanceItem.id)
+    )
+  : undefined;
+
+const acceptanceFeePaid = acceptanceCorrection
+  ? Boolean(
+      acceptanceItem &&
+      acceptanceItem.amountDue > 0 &&
+      acceptanceItem.balanceRemaining <= 0 &&
+      acceptanceItem.amountPaid > 0
+    )
+  : Boolean(
+      student.acceptanceFeePaid ||
+        (acceptanceItem &&
+          acceptanceItem.amountDue > 0 &&
+          acceptanceItem.balanceRemaining <= 0)
+    );
 
   const sortedPayments = [...verifiedPayments].sort(
     (a, b) => new Date(b.paidAt || 0).getTime() - new Date(a.paidAt || 0).getTime()

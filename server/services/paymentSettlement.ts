@@ -21,20 +21,50 @@ function money(value: unknown): number {
   return Number.isFinite(amount) ? Math.round(amount * 100) / 100 : 0;
 }
 
+function unpaidCorrectionForPayment(
+  state: Record<string, any>,
+  payment: Record<string, any>,
+  invoice?: Record<string, any> | null
+): Record<string, any> | null {
+  const corrections = Array.isArray(state.feeStatusCorrections) ? state.feeStatusCorrections : [];
+  const targets = new Set([
+    String(payment.feeItemId || ''),
+    invoice?.id ? `invoice-${invoice.id}` : '',
+  ].filter(Boolean));
+  const latest = corrections.find((entry: any) =>
+    String(entry.studentId) === String(payment.studentId) &&
+    targets.has(String(entry.feeItemId))
+  );
+  return latest && String(latest.status || '').toUpperCase() === 'UNPAID' ? latest : null;
+}
+
+function occurredAfterCorrection(
+  payment: Record<string, any>,
+  correction: Record<string, any> | null
+): boolean {
+  if (!correction) return true;
+  const timestamp = payment.verifiedAt || payment.paidAt || payment.createdAt;
+  const paidAt = timestamp ? Date.parse(String(timestamp)) : NaN;
+  const correctedAt = Date.parse(String(correction.correctedAt || ''));
+  return Number.isFinite(paidAt) && Number.isFinite(correctedAt) && paidAt > correctedAt;
+}
+
 function invoiceOutstandingBeforePayment(
   state: Record<string, any>,
   invoice: Record<string, any>,
   currentPayment: Record<string, any>
 ): number {
-  if (String(invoice.status || '').toUpperCase() === 'PAID') return 0;
+  const correction = unpaidCorrectionForPayment(state, currentPayment, invoice);
+  if (!correction && String(invoice.status || '').toUpperCase() === 'PAID') return 0;
   const verifiedAmount = (state.payments || [])
     .filter((item: any) =>
       item !== currentPayment &&
       item.invoiceId === invoice.id &&
-      String(item.status || '').toUpperCase() === 'VERIFIED'
+      String(item.status || '').toUpperCase() === 'VERIFIED' &&
+      occurredAfterCorrection(item, correction)
     )
     .reduce((sum: number, item: any) => sum + Math.max(0, money(item.amount)), 0);
-  const paid = Math.max(money(invoice.amountPaid), money(verifiedAmount));
+  const paid = correction ? money(verifiedAmount) : Math.max(money(invoice.amountPaid), money(verifiedAmount));
   return Math.max(0, money(money(invoice.amount) - paid));
 }
 
@@ -102,21 +132,49 @@ export function applyVerifiedPaymentToLedger(
   let obligation: Record<string, any> | null = null;
   let nextObligationPaid = 0;
   let nextObligationBalance = 0;
-  if (feeItem?.sourceType === 'OBLIGATION') {
+  const acceptanceObligations = feeItem?.sourceType === 'ACCEPTANCE'
+    ? (state.studentFeeObligations || []).filter((item: any) =>
+        String(item.studentId ?? item.student_id) === String(student.id) &&
+        String(item.source || '').toUpperCase() === 'ADMISSION' &&
+        /acceptance/i.test(String(item.feeNameSnapshot ?? item.fee_name_snapshot ?? item.title ?? ''))
+      )
+    : [];
+  if (feeItem?.sourceType === 'ACCEPTANCE' && acceptanceObligations.length > 1 && !payment.obligationId) {
+    return { ok: false, message: 'Multiple admission acceptance-fee obligations require reconciliation.' };
+  }
+  const explicitObligationExists = payment.obligationId &&
+    (state.studentFeeObligations || []).some((item: any) =>
+      String(item.id) === String(payment.obligationId) &&
+      String(item.studentId ?? item.student_id) === String(student.id)
+    );
+  const linkedObligationId = feeItem?.sourceType === 'OBLIGATION'
+    ? feeItem.sourceId
+    : explicitObligationExists
+      ? payment.obligationId
+      : acceptanceObligations.length === 1
+        ? acceptanceObligations[0].id
+        : null;
+  if (linkedObligationId) {
     obligation = (state.studentFeeObligations || []).find(
-      (item: any) => item.id === feeItem.sourceId && item.studentId === student.id
+      (item: any) =>
+        String(item.id) === String(linkedObligationId) &&
+        String(item.studentId ?? item.student_id) === String(student.id)
     ) || null;
-    if (!obligation) {
+    if (!obligation && feeItem?.sourceType === 'OBLIGATION') {
       return { ok: false, message: 'The linked student fee obligation could not be found.' };
     }
-    const currentBalance = obligation.balance === undefined
-      ? Math.max(0, money(obligation.amountDue) - money(obligation.amountPaid))
-      : Math.max(0, money(obligation.balance));
-    if (amount > currentBalance + 0.001) {
-      return { ok: false, message: 'The payment exceeds the current obligation balance.' };
+    if (obligation) {
+      const obligationAmountDue = money(obligation.amountDue ?? obligation.amount_due);
+      const currentAmountPaid = money(obligation.amountPaid ?? obligation.amount_paid);
+      const currentBalance = obligation.balance === undefined
+        ? Math.max(0, money(obligationAmountDue - currentAmountPaid))
+        : Math.max(0, money(obligation.balance));
+      if (amount > currentBalance + 0.001) {
+        return { ok: false, message: 'The payment exceeds the current obligation balance.' };
+      }
+      nextObligationPaid = Math.min(obligationAmountDue, money(currentAmountPaid + amount));
+      nextObligationBalance = Math.max(0, money(currentBalance - amount));
     }
-    nextObligationPaid = Math.min(money(obligation.amountDue), money(money(obligation.amountPaid) + amount));
-    nextObligationBalance = Math.max(0, money(currentBalance - amount));
   }
 
   const acceptanceItem = feeItem?.sourceType === 'ACCEPTANCE' ||
@@ -131,7 +189,8 @@ export function applyVerifiedPaymentToLedger(
 
   // Mutations begin only after all checks above have passed.
   if (obligation) {
-    obligation.amountPaid = nextObligationPaid;
+    if ('amount_paid' in obligation) obligation.amount_paid = nextObligationPaid;
+    else obligation.amountPaid = nextObligationPaid;
     obligation.balance = nextObligationBalance;
     obligation.status = nextObligationBalance <= 0
       ? 'PAID'
@@ -143,7 +202,10 @@ export function applyVerifiedPaymentToLedger(
   }
 
   if (invoice && !input.consolidatedInvoice) {
-    const paidBefore = Math.max(money(invoice.amountPaid), money(money(invoice.amount) - invoiceOutstanding));
+    const invoiceCorrection = unpaidCorrectionForPayment(state, payment, invoice);
+    const paidBefore = invoiceCorrection
+      ? money(money(invoice.amount) - invoiceOutstanding)
+      : Math.max(money(invoice.amountPaid), money(money(invoice.amount) - invoiceOutstanding));
     invoice.amountPaid = Math.min(money(invoice.amount), money(paidBefore + amount));
     invoice.status = invoice.amountPaid + 0.001 >= money(invoice.amount) ? 'PAID' : 'PARTIAL';
     invoice.lastPaymentAt = input.verifiedAt;

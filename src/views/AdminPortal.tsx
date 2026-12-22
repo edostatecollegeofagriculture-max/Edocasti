@@ -201,6 +201,17 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
 
+  const [editingPaymentReceipt, setEditingPaymentReceipt] = useState<{
+    payment: any;
+    studentName: string;
+    matricNumber: string;
+    feeDescription: string;
+    payerName: string;
+    reason: string;
+  } | null>(null);
+
+  const [receiptEditBusy, setReceiptEditBusy] = useState(false);
+
   const notify = (text: string, type: 'success' | 'error' = 'success') => {
     setFeedback({ type, text });
     setTimeout(() => setFeedback(null), 4000);
@@ -371,6 +382,12 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
   const [selectedStudentLedger, setSelectedStudentLedger] = useState<StudentFeeSummary | null>(null);
   const [waiverForm, setWaiverForm] = useState({ feeItemId: '', amount: '', reason: '' });
   const [waiverBusy, setWaiverBusy] = useState(false);
+  const [feeStatusForm, setFeeStatusForm] = useState({
+    feeItemId: '',
+    status: 'PAID' as 'PAID' | 'UNPAID',
+    reason: '',
+  });
+  const [feeStatusBusy, setFeeStatusBusy] = useState(false);
 
   // Separate state for the new PostgreSQL fee-management module.
   const [newFeeCatalog, setNewFeeCatalog] = useState<FeeCatalogItem[]>([]);
@@ -1587,6 +1604,50 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
       notify(err.message || 'Failed to grant fee waiver', 'error');
     } finally {
       setWaiverBusy(false);
+    }
+  };
+
+  const handleCorrectFeeStatus = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (user?.role !== 'SUPER_ADMIN') {
+      notify('Only SUPER_ADMIN can correct fee status.', 'error');
+      return;
+    }
+
+    if (!ledgerStudentId || !feeStatusForm.feeItemId) {
+      notify('Select a student fee item.', 'error');
+      return;
+    }
+
+    if (feeStatusForm.reason.trim().length < 3) {
+      notify('Enter a reason of at least three characters.', 'error');
+      return;
+    }
+
+    setFeeStatusBusy(true);
+    try {
+      await api.correctStudentFeeStatus(
+        ledgerStudentId,
+        feeStatusForm.feeItemId,
+        feeStatusForm.status,
+        feeStatusForm.reason.trim()
+      );
+
+      notify(
+        feeStatusForm.status === 'UNPAID'
+          ? 'Fee reset to the full configured amount. Historical payment records were preserved and pending checkout attempts were closed.'
+          : 'Fee status corrected. Original payment records were preserved.',
+        'success'
+      );
+
+      setFeeStatusForm((prev) => ({ ...prev, reason: '' }));
+      await loadStudentFeeLedger(ledgerStudentId);
+      await loadData();
+    } catch (err: any) {
+      notify(err.message || 'Failed to correct fee status.', 'error');
+    } finally {
+      setFeeStatusBusy(false);
     }
   };
 
@@ -4072,13 +4133,13 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                     </div>
                   )}
 
-                  {role !== 'BURSAR' && (
+                  {!(role === 'BURSAR' || isExactSuperAdmin) && (
                     <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 p-3 text-xs text-slate-600 dark:text-slate-300">
                       Read-only view: Only authorized <strong>Bursary (BURSAR)</strong> personnel can create, designate, edit, or activate/deactivate items in the PostgreSQL Fee Catalog.
                     </div>
                   )}
 
-                  {role === 'BURSAR' && (
+                  {(role === 'BURSAR' || isExactSuperAdmin) && (
                     <form
                       className="grid grid-cols-1 md:grid-cols-2 gap-3 rounded-xl border border-slate-200 dark:border-slate-700 p-4"
                       onSubmit={async (event) => {
@@ -4252,7 +4313,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                           <th className="p-3">Type</th>
                           <th className="p-3">Category</th>
                           <th className="p-3">Status</th>
-                          {role === 'BURSAR' && <th className="p-3">Actions</th>}
+                          {(role === 'BURSAR' || isExactSuperAdmin) && <th className="p-3">Actions</th>}
                         </tr>
                       </thead>
                       <tbody>
@@ -4275,7 +4336,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                             <td className="p-3">{item.feeType === 'ONE_TIME' ? 'One Time' : 'Per Session'}</td>
                             <td className="p-3">{item.category}</td>
                             <td className="p-3">{item.isActive ? 'Active' : 'Inactive'}</td>
-                            {role === 'BURSAR' && (
+                            {(role === 'BURSAR' || isExactSuperAdmin) && (
                               <td className="p-3">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <button
@@ -4321,6 +4382,10 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                       className="rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-1.5 py-0.5 text-[11px] font-semibold"
                                     >
                                       <option value="">Designate Code...</option>
+                                      <option value="APPLICATION_FEE_BASIC">APPLICATION_FEE_BASIC</option>
+                                      <option value="APPLICATION_FEE_ND">APPLICATION_FEE_ND</option>
+                                      <option value="APPLICATION_FEE_HND">APPLICATION_FEE_HND</option>
+                                      <option value="ACCEPTANCE_FEE">ACCEPTANCE_FEE</option>
                                       <option value="TRANSCRIPT_PROCESSING_FEE">TRANSCRIPT_PROCESSING_FEE</option>
                                       <option value="FINAL_GRADUATION_CERTIFICATE_FEE">FINAL_GRADUATION_CERTIFICATE_FEE</option>
                                     </select>
@@ -4376,7 +4441,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                         ))}
                         {newFeeCatalog.length === 0 && (
                           <tr>
-                            <td colSpan={role === 'BURSAR' ? 7 : 6} className="p-5 text-center text-slate-500">
+                            <td colSpan={(role === 'BURSAR' || isExactSuperAdmin) ? 7 : 6} className="p-5 text-center text-slate-500">
                               No fee catalog records loaded. Use Refresh Catalog to load records.
                             </td>
                           </tr>
@@ -5172,6 +5237,22 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                 >
                                   Receipt
                                 </button>
+                                {user?.role === 'SUPER_ADMIN' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingPaymentReceipt({
+                                      payment: p,
+                                      studentName: (p as any).receiptDetails?.studentName || std?.fullName || '',
+                                      matricNumber: (p as any).receiptDetails?.matricNumber || std?.matricNumber || '',
+                                      feeDescription: (p as any).receiptDetails?.feeDescription || p.feeTitle || '',
+                                      payerName: (p as any).receiptDetails?.payerName || '',
+                                      reason: ''
+                                    })}
+                                    className="px-2.5 py-1 text-xs bg-amber-100 text-amber-900 dark:bg-amber-900/30 dark:text-amber-200 rounded font-semibold cursor-pointer"
+                                  >
+                                    Edit Receipt
+                                  </button>
+                                )}
                                 {isSuperAdmin &&
                                   renderDeleteButton(`pay-${p.id}`, async () => {
                                     await api.deletePayment(p.id);
@@ -5185,6 +5266,134 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                         })}
                     </tbody>
                   </table>
+                </div>
+              )}
+
+              {editingPaymentReceipt && (
+                <div className="fixed inset-0 z-[100] bg-black/60 flex items-center justify-center p-4">
+                  <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-xl bg-white dark:bg-slate-900 shadow-2xl border border-slate-200 dark:border-slate-700">
+                    <div className="p-5 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
+                      <div>
+                        <h3 className="text-lg font-bold text-slate-900 dark:text-white">Correct Receipt Details</h3>
+                        <p className="text-xs text-slate-500 mt-1">Presentation metadata only. The verified payment will not be changed.</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => !receiptEditBusy && setEditingPaymentReceipt(null)}
+                        disabled={receiptEditBusy}
+                        className="text-slate-500 hover:text-slate-900 text-xl"
+                        aria-label="Close"
+                      >
+                        ×
+                      </button>
+                    </div>
+
+                    <div className="p-5 space-y-4">
+                      <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-3 text-xs">
+                        <div><strong>Transaction reference:</strong> {editingPaymentReceipt.payment.reference || editingPaymentReceipt.payment.id}</div>
+                        <div><strong>Payment amount:</strong> ₦{Number(editingPaymentReceipt.payment.amount || 0).toLocaleString('en-NG')}</div>
+                        <div><strong>Status:</strong> {editingPaymentReceipt.payment.status}</div>
+                      </div>
+
+                      <label className="block text-sm font-semibold">
+                        Student name
+                        <input
+                          value={editingPaymentReceipt.studentName}
+                          onChange={(e) => setEditingPaymentReceipt(v => v ? {...v, studentName: e.target.value} : v)}
+                          maxLength={200}
+                          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 p-2.5 font-normal"
+                        />
+                      </label>
+
+                      <label className="block text-sm font-semibold">
+                        Matriculation number
+                        <input
+                          value={editingPaymentReceipt.matricNumber}
+                          onChange={(e) => setEditingPaymentReceipt(v => v ? {...v, matricNumber: e.target.value} : v)}
+                          maxLength={80}
+                          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 p-2.5 font-normal"
+                        />
+                      </label>
+
+                      <label className="block text-sm font-semibold">
+                        Fee description
+                        <input
+                          value={editingPaymentReceipt.feeDescription}
+                          onChange={(e) => setEditingPaymentReceipt(v => v ? {...v, feeDescription: e.target.value} : v)}
+                          maxLength={255}
+                          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 p-2.5 font-normal"
+                        />
+                      </label>
+
+                      <label className="block text-sm font-semibold">
+                        Payer name
+                        <input
+                          value={editingPaymentReceipt.payerName}
+                          onChange={(e) => setEditingPaymentReceipt(v => v ? {...v, payerName: e.target.value} : v)}
+                          maxLength={200}
+                          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 p-2.5 font-normal"
+                        />
+                      </label>
+
+                      <label className="block text-sm font-semibold">
+                        Reason for correction <span className="text-red-600">*</span>
+                        <textarea
+                          value={editingPaymentReceipt.reason}
+                          onChange={(e) => setEditingPaymentReceipt(v => v ? {...v, reason: e.target.value} : v)}
+                          minLength={5}
+                          maxLength={1000}
+                          rows={3}
+                          placeholder="Explain why these receipt details need correction."
+                          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 p-2.5 font-normal"
+                        />
+                      </label>
+
+                      <div className="flex justify-end gap-2 pt-2">
+                        <button
+                          type="button"
+                          disabled={receiptEditBusy}
+                          onClick={() => setEditingPaymentReceipt(null)}
+                          className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-semibold"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={receiptEditBusy}
+                          onClick={async () => {
+                            const edit = editingPaymentReceipt;
+                            if (!edit) return;
+
+                            if (!edit.studentName.trim() || !edit.feeDescription.trim() || edit.reason.trim().length < 5) {
+                              notify('Student name, fee description and a correction reason of at least 5 characters are required.');
+                              return;
+                            }
+
+                            setReceiptEditBusy(true);
+                            try {
+                              await api.updatePaymentReceiptDetails(String(edit.payment.id), {
+                                studentName: edit.studentName,
+                                matricNumber: edit.matricNumber,
+                                feeDescription: edit.feeDescription,
+                                payerName: edit.payerName,
+                                reason: edit.reason
+                              });
+                              setEditingPaymentReceipt(null);
+                              notify('Receipt details corrected. The payment transaction was not changed.');
+                              loadData();
+                            } catch (error: any) {
+                              notify(error?.message || 'Unable to update receipt details.');
+                            } finally {
+                              setReceiptEditBusy(false);
+                            }
+                          }}
+                          className="px-4 py-2 rounded-lg bg-emerald-700 text-white text-sm font-semibold disabled:opacity-50"
+                        >
+                          {receiptEditBusy ? 'Saving...' : 'Save Receipt Correction'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -5228,6 +5437,89 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
 
                   {selectedStudentLedger && (
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                      {user?.role === 'SUPER_ADMIN' && (
+                        <form
+                          onSubmit={handleCorrectFeeStatus}
+                          className="lg:col-span-1 rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-3"
+                        >
+                          <div>
+                            <h3 className="font-semibold text-gray-900">Administrative Fee Status Correction</h3>
+                            <p className="text-xs text-gray-600 mt-1">
+                              Correct one fee item only. Setting UNPAID reopens its full configured amount and closes pending checkout attempts. Historical payments, allocations and receipts remain unchanged.
+                            </p>
+                          </div>
+
+                          <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">
+                              Student fee item
+                            </label>
+                            <select
+                              value={feeStatusForm.feeItemId}
+                              onChange={(e) =>
+                                setFeeStatusForm((prev) => ({ ...prev, feeItemId: e.target.value }))
+                              }
+                              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+                              required
+                            >
+                              <option value="">Select fee item</option>
+                              {selectedStudentLedger.items.map((item: any) => (
+                                <option key={item.id} value={item.id}>
+                                  {item.title} — {item.status}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">
+                              Corrected status
+                            </label>
+                            <select
+                              value={feeStatusForm.status}
+                              onChange={(e) =>
+                                setFeeStatusForm((prev) => ({
+                                  ...prev,
+                                  status: e.target.value as 'PAID' | 'UNPAID',
+                                }))
+                              }
+                              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+                            >
+                              <option value="PAID">PAID</option>
+                              <option value="UNPAID">UNPAID — Reset full configured balance</option>
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">
+                              Mandatory reason
+                            </label>
+                            <textarea
+                              value={feeStatusForm.reason}
+                              onChange={(e) =>
+                                setFeeStatusForm((prev) => ({ ...prev, reason: e.target.value }))
+                              }
+                              minLength={3}
+                              required
+                              rows={3}
+                              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+                              placeholder="Explain why this fee status requires correction"
+                            />
+                          </div>
+
+                          <button
+                            type="submit"
+                            disabled={
+                              feeStatusBusy ||
+                              !feeStatusForm.feeItemId ||
+                              feeStatusForm.reason.trim().length < 3
+                            }
+                            className="w-full rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                          >
+                            {feeStatusBusy ? 'Applying correction...' : 'Correct fee status'}
+                          </button>
+                        </form>
+                      )}
+
                       <form onSubmit={handleGrantWaiver} className="lg:col-span-1 rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 text-xs">
                         <h3 className="font-black text-slate-900 dark:text-white flex items-center gap-1.5">
                           <Tag className="w-4 h-4 text-emerald-700" /> Apply Fee Waiver

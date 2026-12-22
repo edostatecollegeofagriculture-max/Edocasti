@@ -127,6 +127,12 @@ export class SqliteStateStore {
     return expectedRevision + 1;
   }
 
+  withDatabase<T>(operation: (database: DatabaseSync) => T): T {
+    if (typeof operation !== 'function') {
+      throw new Error('[EDOCASTI] SQLite database operation must be a function.');
+    }
+    return operation(this.database);
+  }
   close(): void {
     this.database.close();
   }

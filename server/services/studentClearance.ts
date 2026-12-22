@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { getPgClient } from '../neon';
 import { db } from '../db';
+import { resolveAcceptanceFeeAmount } from './acceptanceFee';
 import {
   getStudentFeesPg,
   getStudentPaymentHistoryPg,
@@ -142,6 +143,64 @@ function normalizeFeeCatalogItem(row: Record<string, any>): Record<string, any> 
   };
 }
 
+function latestAcceptanceReset(
+  state: Record<string, any>,
+  student: Record<string, any>,
+  obligationId?: string
+): Record<string, any> | null {
+  const targets = new Set([
+    `acceptance-${String(student.id)}`,
+    obligationId ? `obligation-${String(obligationId)}` : '',
+  ].filter(Boolean));
+  const corrections = Array.isArray(state.feeStatusCorrections) ? state.feeStatusCorrections : [];
+  const latest = corrections.find((entry: any) =>
+    String(entry.studentId) === String(student.id) &&
+    targets.has(String(entry.feeItemId))
+  );
+  return latest && String(latest.status || '').toUpperCase() === 'UNPAID' ? latest : null;
+}
+
+function paymentOccurredAfterReset(
+  payment: Record<string, any>,
+  reset: Record<string, any> | null
+): boolean {
+  if (!reset) return true;
+  const verifiedAt = Date.parse(String(payment.verifiedAt || payment.paidAt || ''));
+  const resetAt = Date.parse(String(reset.correctedAt || ''));
+  return Number.isFinite(verifiedAt) && Number.isFinite(resetAt) && verifiedAt > resetAt;
+}
+
+function findLegacyVerifiedAcceptancePayment(
+  state: Record<string, any>,
+  student: Record<string, any>
+): Record<string, any> | null {
+  const expectedFeeItemId = `acceptance-${String(student.id)}`;
+  const reset = latestAcceptanceReset(state, student);
+
+  const matches = (state.payments || []).filter((payment: any) =>
+    String(payment.status || '').toUpperCase() === 'VERIFIED' &&
+    String(payment.provider || '').toUpperCase() === 'PAYSTACK' &&
+    String(payment.studentId || '') === String(student.id) &&
+    String(payment.feeItemId || '') === expectedFeeItemId &&
+    String(payment.currency || '').toUpperCase() === 'NGN' &&
+    /acceptance\s+fee/i.test(text(payment.title)) &&
+    Boolean(text(payment.reference)) &&
+    Boolean(text(payment.verifiedAt)) &&
+    Boolean(text(payment.providerTransactionId)) &&
+    money(payment.amount) > 0 &&
+    paymentOccurredAfterReset(payment, reset)
+  );
+
+  if (matches.length > 1) {
+    throw new ClearanceError(
+      'Multiple verified legacy acceptance-fee payments require reconciliation.',
+      'ACCEPTANCE_FEE_PAYMENT_AMBIGUOUS',
+      409
+    );
+  }
+
+  return matches[0] || null;
+}
 function resolveStateAcceptanceFee(
   state: Record<string, any>,
   student: Record<string, any>
@@ -156,6 +215,44 @@ function resolveStateAcceptanceFee(
         item.feeType.toUpperCase() === 'ONE_TIME'
     );
 
+  // Recognise an existing, server-verified legacy acceptance payment.
+  if (catalogItems.length === 0) {
+    const reset = latestAcceptanceReset(state, student);
+    const legacyPayment = findLegacyVerifiedAcceptancePayment(state, student);
+
+    if (legacyPayment) {
+      const verifiedAmount = money(legacyPayment.amount);
+      return {
+        feeCatalogItemId: text(legacyPayment.feeItemId),
+        feeName: text(legacyPayment.title),
+        feeCode: 'ACCEPTANCE_FEE',
+        amount: verifiedAmount,
+        obligationId: text(legacyPayment.feeItemId),
+        obligationAmountDue: verifiedAmount,
+        obligationAmountPaid: verifiedAmount,
+        obligationBalance: 0,
+        obligationStatus: 'PAID',
+        source: 'LEGACY_VERIFIED_PAYMENT',
+      };
+    }
+    if (reset) {
+      const configuredAmount = money(resolveAcceptanceFeeAmount(state, student));
+      if (configuredAmount > 0) {
+        return {
+          feeCatalogItemId: `legacy-acceptance-${String(student.id)}`,
+          feeName: 'Admission Acceptance Fee',
+          feeCode: 'ACCEPTANCE_FEE',
+          amount: configuredAmount,
+          obligationId: `acceptance-${String(student.id)}`,
+          obligationAmountDue: configuredAmount,
+          obligationAmountPaid: 0,
+          obligationBalance: configuredAmount,
+          obligationStatus: 'UNPAID',
+          source: 'LEGACY_VERIFIED_PAYMENT',
+        };
+      }
+    }
+  }
   if (catalogItems.length !== 1) {
     throw new ClearanceError(
       'A single active, compulsory, one-time ACCEPTANCE_FEE catalog item is required.',
@@ -271,16 +368,36 @@ function resolveStateAcceptanceFee(
     );
   }
 
+  const obligationId = text(field(obligation, 'id', 'id'));
+  const reset = latestAcceptanceReset(state, student, obligationId);
+  const storedPaid = money(field(obligation, 'amountPaid', 'amount_paid'));
+  const lastPaymentAt = text(field(obligation, 'lastPaymentAt', 'last_payment_at'));
+  const paidAfterReset = Boolean(
+    reset && lastPaymentAt &&
+    Date.parse(lastPaymentAt) > Date.parse(String(reset.correctedAt || ''))
+  );
+  const obligationAmountPaid = reset && !paidAfterReset ? 0 : storedPaid;
+  const obligationBalance = reset
+    ? Math.max(0, money(amountDue - obligationAmountPaid))
+    : money(field(obligation, 'balance', 'balance'));
+  const obligationStatus = reset
+    ? obligationBalance <= 0
+      ? 'PAID'
+      : obligationAmountPaid > 0
+        ? 'PARTIALLY_PAID'
+        : 'UNPAID'
+    : text(field(obligation, 'status', 'status')).toUpperCase();
+
   return {
     feeCatalogItemId: catalogItem.id,
     feeName: catalogItem.name,
     feeCode: 'ACCEPTANCE_FEE',
     amount: catalogItem.amount,
-    obligationId: text(field(obligation, 'id', 'id')),
+    obligationId,
     obligationAmountDue: amountDue,
-    obligationAmountPaid: money(field(obligation, 'amountPaid', 'amount_paid')),
-    obligationBalance: money(field(obligation, 'balance', 'balance')),
-    obligationStatus: text(field(obligation, 'status', 'status')).toUpperCase(),
+    obligationAmountPaid,
+    obligationBalance,
+    obligationStatus,
     source: text(field(obligation, 'source', 'source')).toUpperCase(),
   };
 }
@@ -429,6 +546,20 @@ async function findVerifiedPayment(
 ): Promise<VerifiedClearancePayment | null> {
   const adapter = db.getDatabaseAdapter();
 
+  if (resolution.source === 'LEGACY_VERIFIED_PAYMENT') {
+    const legacyPayment = findLegacyVerifiedAcceptancePayment(state, student);
+    if (!legacyPayment) return null;
+
+    return {
+      reference: text(legacyPayment.reference),
+      provider: 'Paystack',
+      status: 'VERIFIED',
+      amount: money(legacyPayment.amount),
+      verifiedAt: text(legacyPayment.verifiedAt),
+      providerTransactionId: text(legacyPayment.providerTransactionId),
+      source: 'STATE_PAYMENTS',
+    };
+  }
   if (adapter === 'mysql') {
     const history = await getStudentPaymentHistoryPg(String(student.id));
     const allocations = (history as any).allocations || [];
@@ -494,6 +625,7 @@ async function findVerifiedPayment(
     };
   }
 
+  const reset = latestAcceptanceReset(state, student, resolution.obligationId);
   const payment = (state.payments || []).find((item: any) => {
     if (
       String(item.status || '').toUpperCase() !== 'VERIFIED' ||
@@ -501,13 +633,15 @@ async function findVerifiedPayment(
       String(item.studentId || '') !== String(student.id) ||
       text(item.currency).toUpperCase() !== 'NGN' ||
       !text(item.verifiedAt) ||
-      !text(item.providerTransactionId)
+      !text(item.providerTransactionId) ||
+      !paymentOccurredAfterReset(item, reset)
     ) {
       return false;
     }
 
     const exactObligationMatch =
-      text(item.obligationId) === resolution.obligationId;
+      text(item.obligationId) === resolution.obligationId ||
+      text(item.feeItemId) === `acceptance-${String(student.id)}`;
 
     return exactObligationMatch &&
       money(item.amount) >= resolution.amount - 0.001;

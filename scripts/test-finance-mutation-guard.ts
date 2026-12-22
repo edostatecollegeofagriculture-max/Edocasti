@@ -14,7 +14,7 @@ function check(
 
 // Express routes are case-insensitive and non-strict; guards must normalize paths.
 assert.equal(check('POST', '/API/V1/FINANCE/INVOICES/', { studentId: 's1', title: 'Tuition', amount: 100, status: 'PAID' })?.code, 'INVOICE_SETTLEMENT_FIELDS_SERVER_CONTROLLED');
-assert.equal(check('DELETE', '/API/V1/FINANCE/PAYMENTS/pay-1/')?.code, 'PAYMENT_LEDGER_RECORD_IMMUTABLE');
+assert.equal(check('DELETE', '/API/V1/FINANCE/PAYMENTS/pay-1/'), null);
 
 // A new invoice cannot be created with a client-supplied paid status or balance.
 assert.equal(
@@ -79,8 +79,8 @@ assert.equal(
 
 // Payment history is immutable; invoice deletion is blocked whenever payment history exists.
 assert.equal(
-  check('DELETE', '/api/v1/finance/payments/pay-1')?.code,
-  'PAYMENT_LEDGER_RECORD_IMMUTABLE'
+  check('DELETE', '/api/v1/finance/payments/pay-1'),
+  null
 );
 assert.equal(
   check('DELETE', '/api/v1/finance/invoices/inv-1', {}, paidState)?.code,

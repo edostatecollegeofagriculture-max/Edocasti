@@ -39,7 +39,7 @@ import {
   validatePaystackTransaction,
   verifyPaystackTransaction,
 } from '../services/paystack';
-import { resolveDocumentCatalogFeeSafe, getStudentFeesPg, getStudentPaymentHistoryPg } from '../services/fees';
+import { resolveDocumentCatalogFeeSafe, getStudentFeesPg, getStudentPaymentHistoryPg, resolveMysqlApplicationFee } from '../services/fees';
 import { evaluateMysqlAcceptanceFeeEligibility } from '../services/registrationEligibility';
 import {
   buildStudentFeeSummary,
@@ -7048,6 +7048,21 @@ apiRouter.delete(
 
 // ==================== LEGACY FINANCE & PAYMENTS ====================
 
+/**
+ * The MySQL deployment uses the relational fee catalogue and obligation ledger.
+ * Prevent legacy JSON-backed finance mutations from creating a second source of
+ * truth or bypassing published programme fee schedules.
+ */
+function rejectLegacyFinanceMutationOnMysql(res: Response, action: string): boolean {
+  if (db.getDatabaseAdapter() !== 'mysql') return false;
+  res.status(409).json({
+    success: false,
+    code: 'AUTHORITATIVE_FEE_LEDGER_REQUIRED',
+    message: `${action} is disabled on the MySQL deployment. Manage fee items in the Bursary Fee Catalogue, publish the applicable programme fee schedule, and use the student fee ledger.`,
+  });
+  return true;
+}
+
 const ALLOWED_FEE_LEVELS = new Set(['All', 'ND I', 'ND II', 'HND I', 'HND II']);
 const ALLOWED_FEE_CATS = new Set(['Tuition', 'Acceptance', 'Registration', 'Laboratory', 'Hostel', 'Other']);
 
@@ -7060,6 +7075,7 @@ apiRouter.post(
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
   async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy fee schedule creation')) return;
     const body = req.body || {};
     const state = db.getState();
     const cleanTitle = String(body.title || '').trim();
@@ -7122,6 +7138,7 @@ apiRouter.put(
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
   async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy fee schedule editing')) return;
     const feeId = String(req.params.feeId || '');
     const state = db.getState();
     const fee = (state.feeSchedules || []).find((f: any) => f.id === feeId);
@@ -7202,6 +7219,7 @@ apiRouter.delete(
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
   async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy fee schedule deletion')) return;
     const feeId = String(req.params.feeId || '');
     const schedules = db.getState().feeSchedules || [];
     const idx = schedules.findIndex((f: any) => f.id === feeId);
@@ -7327,8 +7345,317 @@ apiRouter.get(
     }
     const rec = reconcileStudentInvoicesAndPayments(state, student);
     if (rec.changed) db.saveState();
+    if (db.getDatabaseAdapter() === 'mysql') {
+      try {
+        const [obligations, history] = await Promise.all([
+          getStudentFeesPg(String(student.id)),
+          getStudentPaymentHistoryPg(String(student.id)),
+        ]);
+        const items = (obligations as any[]).map((row) => {
+          const amountDue = Number(row.amount_due);
+          const amountPaid = Number(row.amount_paid);
+          const balanceRemaining = Number(row.balance);
+          if (![amountDue, amountPaid, balanceRemaining].every(Number.isFinite)) {
+            throw new Error('MySQL returned an invalid fee obligation amount.');
+          }
+          return {
+            id: String(row.id), sourceType: 'OBLIGATION', sourceId: String(row.id),
+            title: String(row.fee_name_snapshot), category: String(row.fee_category_snapshot),
+            feeCode: row.fee_code ? String(row.fee_code) : undefined,
+            session: String(row.session), level: String(row.level), dueDate: row.due_date || undefined,
+            isCompulsory: String(row.fee_category_snapshot) === 'COMPULSORY',
+            amountDue, amountPaid, amountWaived: 0, balanceRemaining,
+            status: balanceRemaining <= 0 ? 'PAID' : amountPaid > 0 ? 'PARTIAL' : 'UNPAID',
+          };
+        });
+        const outstandingItems = items.filter((item) => item.balanceRemaining > 0);
+        const paidItems = items.filter((item) => item.balanceRemaining <= 0);
+        const outstandingCompulsoryItems = outstandingItems.filter((item) => item.isCompulsory);
+        const compulsoryItems = items.filter((item) => item.isCompulsory);
+        const totalApplicableAll = items.reduce((sum, item) => sum + item.amountDue, 0);
+        const totalPaidAll = items.reduce((sum, item) => sum + item.amountPaid, 0);
+        const totalOutstandingAll = outstandingItems.reduce((sum, item) => sum + item.balanceRemaining, 0);
+        const totalApplicableCompulsory = compulsoryItems.reduce((sum, item) => sum + item.amountDue, 0);
+        const totalPaidCompulsory = compulsoryItems.reduce((sum, item) => sum + item.amountPaid, 0);
+        const totalOutstandingCompulsory = outstandingCompulsoryItems.reduce((sum, item) => sum + item.balanceRemaining, 0);
+        const allocations = (history as any).allocations || [];
+        const payments = ((history as any).payments || []).map((payment: any) => ({
+          id: String(payment.id), reference: String(payment.notes || payment.receipt_number || payment.id),
+          invoiceId: '', feeItemId: undefined, feeTitle: 'Student Fee Payment',
+          studentId: String(payment.student_id), amount: Number(payment.amount), channel: String(payment.method),
+          status: 'VERIFIED', providerReference: String(payment.notes || payment.receipt_number || payment.id),
+          paidAt: payment.recorded_at instanceof Date ? payment.recorded_at.toISOString() : String(payment.recorded_at || ''),
+          verifiedBy: String(payment.recorded_by || ''),
+          allocations: allocations.filter((a: any) => String(a.payment_id) === String(payment.id)).map((a: any) => ({
+            obligationId: String(a.obligation_id), feeTitle: String(a.fee_name_snapshot), amount: Number(a.amount_allocated),
+          })),
+        }));
+        const acceptance = items.find((item) => item.feeCode === 'ACCEPTANCE_FEE');
+        const summary = {
+          studentId: String(student.id), session: String(student.progressionSession || state.settings?.currentSession || ''),
+          level: String(student.level || ''), items, paidItems, outstandingItems, outstandingCompulsoryItems,
+          totalApplicableAll, totalPaidAll, totalWaivedAll: 0, totalOutstandingAll,
+          totalApplicableCompulsory, totalPaidCompulsory, totalWaivedCompulsory: 0, totalOutstandingCompulsory,
+          acceptanceFeePaid: Boolean(acceptance && acceptance.balanceRemaining <= 0),
+          acceptanceFeeAmount: acceptance?.amountDue || 0,
+          idCardEligible: Boolean(acceptance && acceptance.balanceRemaining <= 0) && totalOutstandingCompulsory <= 0,
+          payments, pendingPayments: [], totalPendingVerification: 0, waivers: [], reconciliationNotes: [],
+        };
+        return await sendJsonAfterPersistence(res, { success: true, summary });
+      } catch (error) {
+        console.error('[EDOCASTI] Relational staff fee summary failed:', error instanceof Error ? error.message : 'Unknown error');
+        res.status(503);
+        return await sendJsonAfterPersistence(res, { success: false, code: 'RELATIONAL_FEE_SUMMARY_UNAVAILABLE', message: 'The student fee ledger is temporarily unavailable. No financial status was changed.' });
+      }
+    }
     const summary = buildStudentFeeSummary(state, student);
     return await sendJsonAfterPersistence(res, { success: true, summary });
+  }
+);
+
+apiRouter.put(
+  '/finance/students/:studentId/fee-items/:feeItemId/status-correction',
+  authenticateToken,
+  requireRoles('SUPER_ADMIN'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy fee status correction')) return;
+    const studentId = String(req.params.studentId || '').trim();
+    const feeItemId = String(req.params.feeItemId || '').trim();
+    const body = req.body || {};
+    const status = String(body.status || '').trim().toUpperCase();
+    const reason = String(body.reason || '').trim();
+
+    if (
+      !studentId ||
+      !feeItemId ||
+      !['PAID', 'UNPAID'].includes(status) ||
+      reason.length < 3
+    ) {
+      res.status(400);
+      return await sendJsonAfterPersistence(res, {
+        success: false,
+        message: 'Student, fee item, valid status, and reason of at least three characters are required.',
+      });
+    }
+
+    const state = db.getState();
+    const student = (state.students || []).find(
+      (s: any) => String(s.id) === studentId
+    );
+
+    if (!student) {
+      res.status(404);
+      return await sendJsonAfterPersistence(res, {
+        success: false,
+        message: 'Student not found.',
+      });
+    }
+
+    const summary = buildStudentFeeSummary(state, student);
+    const targetItem = summary.items.find(
+      (item) => String(item.id) === feeItemId
+    );
+
+    if (!targetItem) {
+      res.status(404);
+      return await sendJsonAfterPersistence(res, {
+        success: false,
+        message: 'Fee item not found on this student ledger.',
+      });
+    }
+
+    const actor = req.user!;
+    const correctedAt = utcNowIso();
+    const previousAmountPaid = Number(targetItem.amountPaid || 0);
+    const previousAmountWaived = Number(targetItem.amountWaived || 0);
+    const previousBalance = Number(targetItem.balanceRemaining || 0);
+    const abandonedPaymentReferences: string[] = [];
+    let resetObligationId: string | null = null;
+
+    if (status === 'UNPAID') {
+      // Reopen the ledger balance without deleting or modifying any payment or allocation history.
+      if (targetItem.sourceType === 'OBLIGATION') {
+        const obligation = (state.studentFeeObligations || []).find(
+          (item: any) => String(item.id) === String(targetItem.sourceId) &&
+            String(item.studentId ?? item.student_id) === studentId
+        );
+        if (!obligation) {
+          res.status(409);
+          return await sendJsonAfterPersistence(res, {
+            success: false,
+            message: 'The underlying student fee obligation could not be reopened safely.',
+          });
+        }
+        resetObligationId = String(obligation.id);
+        const amountDue = Number(obligation.amountDue ?? obligation.amount_due);
+        if (!Number.isFinite(amountDue) || amountDue <= 0) {
+          res.status(409);
+          return await sendJsonAfterPersistence(res, {
+            success: false,
+            message: 'The configured obligation amount is invalid; no reset was applied.',
+          });
+        }
+        if ('amount_due' in obligation) obligation.amount_due = amountDue;
+        else obligation.amountDue = amountDue;
+        if ('amount_paid' in obligation) obligation.amount_paid = 0;
+        else obligation.amountPaid = 0;
+        obligation.balance = amountDue;
+        obligation.status = 'UNPAID';
+        obligation.lastAdminResetAt = correctedAt;
+      } else if (targetItem.sourceType === 'INVOICE') {
+        const invoice = (state.invoices || []).find(
+          (item: any) => String(item.id) === String(targetItem.sourceId) &&
+            String(item.studentId) === studentId
+        );
+        if (invoice) {
+          invoice.amountPaid = 0;
+          invoice.status = 'UNPAID';
+          invoice.lastAdminResetAt = correctedAt;
+        }
+      } else if (targetItem.sourceType === 'ACCEPTANCE') {
+        const configuredAcceptanceAmount = Number(resolveAcceptanceFeeAmount(state, student));
+        if (!Number.isFinite(configuredAcceptanceAmount) || configuredAcceptanceAmount <= 0) {
+          res.status(409);
+          return await sendJsonAfterPersistence(res, {
+            success: false,
+            message: 'The configured acceptance-fee amount is unavailable; no reset was applied.',
+          });
+        }
+        targetItem.amountDue = configuredAcceptanceAmount;
+        const acceptanceObligations = (state.studentFeeObligations || []).filter(
+          (item: any) =>
+            String(item.studentId ?? item.student_id) === studentId &&
+            String(item.source || '').toUpperCase() === 'ADMISSION' &&
+            /acceptance/i.test(String(item.feeNameSnapshot ?? item.fee_name_snapshot ?? item.title ?? ''))
+        );
+        if (acceptanceObligations.length > 1) {
+          res.status(409);
+          return await sendJsonAfterPersistence(res, {
+            success: false,
+            message: 'Multiple admission acceptance-fee obligations exist; no reset was applied.',
+          });
+        }
+        if (acceptanceObligations.length === 1) {
+          const obligation = acceptanceObligations[0];
+          const amountDue = Number(obligation.amountDue ?? obligation.amount_due);
+          if (!Number.isFinite(amountDue) || amountDue <= 0 ||
+              Math.abs(amountDue - configuredAcceptanceAmount) > 0.001) {
+            res.status(409);
+            return await sendJsonAfterPersistence(res, {
+              success: false,
+              message: 'The acceptance-fee obligation does not match the configured fee amount; no reset was applied.',
+            });
+          }
+          resetObligationId = String(obligation.id);
+          if ('amount_paid' in obligation) obligation.amount_paid = 0;
+          else obligation.amountPaid = 0;
+          obligation.balance = amountDue;
+          obligation.status = 'UNPAID';
+          obligation.lastAdminResetAt = correctedAt;
+        }
+        student.acceptanceFeePaid = false;
+        student.acceptanceFeeAmount = Number(targetItem.amountDue);
+        for (const application of state.applications || []) {
+          if (String(application.userId) === String(student.userId)) {
+            application.acceptanceFeePaid = false;
+          }
+        }
+        const acceptanceInvoice = (state.invoices || []).find(
+          (item: any) => String(item.id) === String(targetItem.invoiceId) &&
+            String(item.studentId) === studentId &&
+            /acceptance/i.test(String(item.title || '')) &&
+            !/consolidated/i.test(String(item.title || ''))
+        );
+        if (acceptanceInvoice) {
+          acceptanceInvoice.amountPaid = 0;
+          acceptanceInvoice.status = 'UNPAID';
+          acceptanceInvoice.lastAdminResetAt = correctedAt;
+        }
+      }
+
+      for (const payment of state.payments || []) {
+        const matchesFee = String(payment.feeItemId || '') === feeItemId;
+        const matchesObligation = Boolean(resetObligationId) &&
+          String(payment.obligationId || '') === String(resetObligationId);
+        const matchesInvoice = Boolean(targetItem.invoiceId) &&
+          String(payment.invoiceId || '') === String(targetItem.invoiceId);
+        if (
+          String(payment.studentId) === studentId &&
+          String(payment.status || '').toUpperCase() === 'PENDING' &&
+          (matchesFee || matchesObligation || matchesInvoice)
+        ) {
+          payment.status = 'ABANDONED';
+          payment.failureReason = 'ADMINISTRATIVE_FEE_RESET';
+          payment.updatedAt = correctedAt;
+          if (payment.reference) abandonedPaymentReferences.push(String(payment.reference));
+        }
+      }
+    }
+
+    const resultingBalance = status === 'UNPAID' ? Number(targetItem.amountDue || 0) : 0;
+    const correction = {
+      id: `fsc-${Date.now()}-${randomInt(100, 999)}`,
+      studentId,
+      feeItemId,
+      feeTitle: targetItem.title,
+      sourceType: targetItem.sourceType,
+      sourceId: targetItem.sourceId,
+      previousStatus: targetItem.status,
+      newStatus: status,
+      status,
+      previousAmountPaid,
+      newAmountPaid: status === 'UNPAID' ? 0 : Number(targetItem.amountDue || 0),
+      previousAmountWaived,
+      newAmountWaived: status === 'UNPAID' ? 0 : previousAmountWaived,
+      previousBalance,
+      newBalance: resultingBalance,
+      reason,
+      correctedBy: `${actor.fullName || actor.email || actor.id} (${actor.role})`,
+      correctedByUserId: actor.id,
+      correctedAt,
+      abandonedPaymentReferences,
+    };
+
+    if (!Array.isArray(state.feeStatusCorrections)) {
+      state.feeStatusCorrections = [];
+    }
+
+    state.feeStatusCorrections.unshift(correction);
+    db.saveState();
+
+    db.logAudit({
+      userId: actor.id,
+      userEmail: actor.email,
+      action: status === 'UNPAID' ? 'FEE_OBLIGATION_RESET_TO_UNPAID' : 'FEE_STATUS_ADMIN_CORRECTED',
+      resource: 'FINANCE',
+      details: {
+        correctionId: correction.id,
+        studentId,
+        feeItemId,
+        feeTitle: targetItem.title,
+        sourceType: targetItem.sourceType,
+        sourceId: targetItem.sourceId,
+        previousStatus: targetItem.status,
+        newStatus: status,
+        previousAmountPaid,
+        newAmountPaid: correction.newAmountPaid,
+        previousAmountWaived,
+        newAmountWaived: correction.newAmountWaived,
+        previousBalance,
+        newBalance: resultingBalance,
+        abandonedPaymentReferences,
+        reason,
+        correctedAt,
+      },
+      ipAddress: clientIp(req),
+    });
+
+    res.status(201);
+    return await sendJsonAfterPersistence(res, {
+      success: true,
+      correction,
+      summary: buildStudentFeeSummary(state, student),
+    });
   }
 );
 
@@ -7354,6 +7681,7 @@ apiRouter.post(
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
   async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy fee waiver creation')) return;
     const body = req.body || {};
     const studentId = String(body.studentId || '').trim();
     const feeItemId = String(body.feeItemId || '').trim();
@@ -7418,6 +7746,7 @@ apiRouter.delete(
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
   async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy fee waiver deletion')) return;
     const waiverId = String(req.params.waiverId || '');
     const state = db.getState();
     const waivers = syncFeeWaiverCollection(state);
@@ -7460,12 +7789,145 @@ apiRouter.get(
     return res.json({ success: true, payments });
   }
 );
+apiRouter.put(
+  '/finance/payments/:payId/receipt-details',
+  authenticateToken,
+  requireRoles('SUPER_ADMIN'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy payment receipt editing')) return;
+    const payId = String(req.params.payId || '');
+    const body = req.body || {};
+
+    const allowedFields = new Set([
+      'studentName',
+      'matricNumber',
+      'feeDescription',
+      'payerName',
+      'reason',
+    ]);
+
+    const unexpectedFields = Object.keys(body).filter(
+      (key) => !allowedFields.has(key)
+    );
+
+    if (unexpectedFields.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Unexpected receipt correction fields were supplied.',
+      });
+    }
+
+    const studentName =
+      typeof body.studentName === 'string' ? body.studentName.trim() : '';
+    const matricNumber =
+      typeof body.matricNumber === 'string' ? body.matricNumber.trim() : '';
+    const feeDescription =
+      typeof body.feeDescription === 'string' ? body.feeDescription.trim() : '';
+    const payerName =
+      typeof body.payerName === 'string' ? body.payerName.trim() : '';
+    const reason =
+      typeof body.reason === 'string' ? body.reason.trim() : '';
+
+    if (
+      !studentName ||
+      studentName.length > 200 ||
+      matricNumber.length > 80 ||
+      !feeDescription ||
+      feeDescription.length > 255 ||
+      payerName.length > 200 ||
+      reason.length < 5 ||
+      reason.length > 1000
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid receipt details or correction reason.',
+      });
+    }
+
+    const state = db.getState();
+    const payment = (state.payments || []).find(
+      (item: any) => String(item.id) === payId
+    );
+
+    if (!payment) {
+      return res.status(404).json({
+        success: false,
+        message: 'Payment transaction not found.',
+      });
+    }
+
+    // Require evidence of verification. The endpoint does not alter
+    // payment status, amount, provider, references or verification fields.
+    const paymentStatus = String(payment.status || '').toUpperCase();
+    const hasVerificationTimestamp = Boolean(
+      payment.verifiedAt || payment.verified_at
+    );
+
+    if (
+      !['VERIFIED', 'PAID'].includes(paymentStatus) ||
+      !hasVerificationTimestamp
+    ) {
+      return res.status(409).json({
+        success: false,
+        message: 'Only verified and settled payments can have receipt details corrected.',
+      });
+    }
+
+    const before = {
+      studentName: payment.receiptDetails?.studentName || '',
+      matricNumber: payment.receiptDetails?.matricNumber || '',
+      feeDescription: payment.receiptDetails?.feeDescription || '',
+      payerName: payment.receiptDetails?.payerName || '',
+    };
+
+    const after = {
+      studentName,
+      matricNumber,
+      feeDescription,
+      payerName,
+    };
+
+    const actor = req.user!;
+    const now = utcNowIso();
+
+    // Only the separate receipt metadata object is modified.
+    payment.receiptDetails = {
+      ...after,
+      updatedAt: now,
+      updatedBy: actor.id,
+    };
+
+    db.logAudit({
+      userId: actor.id,
+      userEmail: actor.email,
+      action: 'PAYMENT_RECEIPT_DETAILS_UPDATED',
+      resource: 'PAYMENT',
+      details: {
+        paymentId: payment.id,
+        transactionReference: payment.reference,
+        reason,
+        before,
+        after,
+        financialFieldsChanged: false,
+      },
+      ipAddress: clientIp(req),
+    });
+
+    return await sendJsonAfterPersistence(res, {
+      success: true,
+      message: 'Payment receipt details updated.',
+      payment,
+    });
+  }
+);
+
 
 apiRouter.post(
   '/finance/invoices',
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
   async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Manual legacy invoice creation')) return;
     const body = req.body || {};
     const { studentId, title, amount } = body;
     if (!studentId || !title || amount === undefined || amount === null) {
@@ -7502,6 +7964,7 @@ apiRouter.put(
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
   async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy invoice editing')) return;
     const invId = String(req.params.invId || '');
     const inv = (db.getState().invoices || []).find((i: any) => i.id === invId);
     if (!inv) {
@@ -7524,6 +7987,7 @@ apiRouter.delete(
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
   async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy invoice deletion')) return;
     const invId = String(req.params.invId || '');
     const invoices = db.getState().invoices || [];
     const idx = invoices.findIndex((item: any) => item.id === invId);
@@ -7539,8 +8003,9 @@ apiRouter.delete(
 apiRouter.delete(
   '/finance/payments/:payId',
   authenticateToken,
-  requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
+  requireRoles('SUPER_ADMIN'),
   async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy payment deletion')) return;
     const payId = String(req.params.payId || '');
     const payments = db.getState().payments || [];
     const idx = payments.findIndex((p: any) => p.id === payId);
@@ -8336,7 +8801,8 @@ apiRouter.patch(
 
 
 // Guest and authenticated applicant application-fee Paystack checkout.
-// The fee is always read from CMS; client-supplied amounts are ignored.
+// MySQL reads the amount from the Bursary Fee Catalogue; other adapters retain
+// the legacy CMS setting until their fee catalogue migration is completed.
 apiRouter.post(
   '/admissions/application-fee/paystack/initialize',
   async (req: AuthenticatedRequest, res: Response) => {
@@ -8356,11 +8822,23 @@ apiRouter.post(
 
     const settingKey = level === 'Basic' ? 'basicApplicationFee' : level === 'HND' ? 'hndApplicationFee' : 'ndApplicationFee';
     let amount: number;
+    let feeCatalogItemId: string | null = null;
+    let feeCodeSnapshot: string | null = null;
     try {
-      amount = Number(requireSetting(state, settingKey, `${level} Application Fee`));
+      if (db.getDatabaseAdapter() === 'mysql') {
+        const designatedFee = await resolveMysqlApplicationFee(level);
+        amount = designatedFee.amount;
+        feeCatalogItemId = designatedFee.id;
+        feeCodeSnapshot = designatedFee.feeCode;
+      } else {
+        amount = Number(requireSetting(state, settingKey, `${level} Application Fee`));
+      }
       if (!Number.isFinite(amount) || amount <= 0) throw new Error('Invalid configured fee.');
-    } catch {
-      return res.status(400).json({ success: false, message: 'The selected application fee is not configured in CMS. No payment was initialized.' });
+    } catch (error: any) {
+      return res.status(error?.statusCode || 400).json({
+        success: false,
+        message: error?.message || 'The selected application fee is not configured. No payment was initialized.',
+      });
     }
 
     let paymentAttemptAdded = false;
@@ -8384,6 +8862,8 @@ apiRouter.post(
         id: `appfee-${crypto.randomUUID()}`,
         provider: 'Paystack',
         feeType: 'APPLICATION_FEE',
+        feeCatalogItemId,
+        feeCodeSnapshot,
         level,
         email,
         userId: req.user?.id || null,
@@ -8405,7 +8885,7 @@ apiRouter.post(
         userEmail: email,
         action: 'APPLICATION_FEE_PAYSTACK_INITIALIZED',
         resource: 'APPLICATION_PAYMENT',
-        details: { reference: payment.reference, level, amount, currency: 'NGN' },
+        details: { reference: payment.reference, level, amount, currency: 'NGN', feeCatalogItemId, feeCodeSnapshot },
         ipAddress: clientIp(req),
       });
       await db.flushPendingWrites();

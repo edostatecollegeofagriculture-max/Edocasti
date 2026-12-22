@@ -1656,7 +1656,21 @@ class ApiService {
     return this.request<{ success: boolean; waivers: any[] }>(`/finance/waivers${q}`);
   }
 
-  createFeeWaiver(payload: { studentId: string; feeItemId: string; amount: number; reason: string }) {
+    correctStudentFeeStatus(
+    studentId: string,
+    feeItemId: string,
+    status: 'PAID' | 'UNPAID',
+    reason: string
+  ) {
+    return this.request<{ success: boolean; correction: any; summary: any }>(
+      `/finance/students/${encodeURIComponent(studentId)}/fee-items/${encodeURIComponent(feeItemId)}/status-correction`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ status, reason }),
+      }
+    );
+  }
+createFeeWaiver(payload: { studentId: string; feeItemId: string; amount: number; reason: string }) {
     return this.request<{ success: boolean; waiver: any; summary: any }>('/finance/waivers', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -1687,6 +1701,24 @@ class ApiService {
     });
   }
 
+  updatePaymentReceiptDetails(
+    id: string,
+    payload: {
+      studentName: string;
+      matricNumber: string;
+      feeDescription: string;
+      payerName: string;
+      reason: string;
+    }
+  ) {
+    return this.request<{ success: boolean; message: string; payment: any }>(
+      `/finance/payments/${encodeURIComponent(id)}/receipt-details`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }
+    );
+  }
   deletePayment(id: string) {
     return this.request<{ success: boolean; message: string }>(`/finance/payments/${id}`, {
       method: 'DELETE',

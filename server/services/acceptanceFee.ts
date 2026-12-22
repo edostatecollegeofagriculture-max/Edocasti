@@ -40,9 +40,44 @@ export function resolveAcceptanceFeeAmount(state: Record<string, any>, student?:
 
 export function hasStudentPaidAcceptanceFee(state: Record<string, any>, student?: Record<string, any> | null): boolean {
   if (!student) return false;
-  if (student.acceptanceFeePaid === true) return true;
 
   const studentId = student.id;
+  const corrections = Array.isArray(state.feeStatusCorrections) ? state.feeStatusCorrections : [];
+  const latestCorrection = corrections.find((entry: any) =>
+    String(entry.studentId) === String(studentId) &&
+    (
+      String(entry.feeItemId) === `acceptance-${studentId}` ||
+      (state.studentFeeObligations || []).some((ob: any) =>
+        String(entry.feeItemId) === `obligation-${ob.id}` &&
+        String(ob.studentId ?? ob.student_id) === String(studentId) &&
+        /acceptance/i.test(String(ob.feeNameSnapshot ?? ob.fee_name_snapshot ?? ob.title ?? ''))
+      )
+    )
+  );
+  const reset = latestCorrection && String(latestCorrection.status || '').toUpperCase() === 'UNPAID'
+    ? latestCorrection
+    : null;
+  if (reset) {
+    const obligation = (state.studentFeeObligations || []).find((ob: any) =>
+      String(ob.studentId ?? ob.student_id) === String(studentId) &&
+      /acceptance/i.test(String(ob.feeNameSnapshot ?? ob.fee_name_snapshot ?? ob.title ?? ''))
+    );
+    const obligationPaidAt = obligation?.lastPaymentAt || obligation?.last_payment_at;
+    const obligationPaidAfterReset = Boolean(
+      obligation &&
+      Number(obligation.balance ?? obligation.balance) <= 0 &&
+      String(obligation.status || '').toUpperCase() === 'PAID' &&
+      obligationPaidAt &&
+      Date.parse(String(obligationPaidAt)) > Date.parse(String(reset.correctedAt || ''))
+    );
+    const studentPaidAfterReset = Boolean(
+      student.acceptanceFeePaid === true &&
+      student.acceptancePaidAt &&
+      Date.parse(String(student.acceptancePaidAt)) > Date.parse(String(reset.correctedAt || ''))
+    );
+    return obligationPaidAfterReset || studentPaidAfterReset;
+  }
+  if (student.acceptanceFeePaid === true) return true;
   for (const inv of state.invoices || []) {
     if (
       inv.studentId === studentId &&
