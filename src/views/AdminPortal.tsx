@@ -4162,7 +4162,11 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                             });
                             notify('Fee catalog item updated.');
                           } else {
-                            if (newFeeForm.scope !== 'GENERAL' && !newFeeForm.programmeId) {
+                            if (newFeeForm.chargeMode === 'ACADEMIC' && newFeeForm.scope === 'GENERAL' && programmes.length === 0) {
+                              notify('There are no programmes available for general fee assignment.', 'error');
+                              return;
+                            }
+                            if (newFeeForm.chargeMode === 'ACADEMIC' && newFeeForm.scope !== 'GENERAL' && !newFeeForm.programmeId) {
                               notify('Select a programme for this fee.', 'error');
                               return;
                             }
@@ -4245,7 +4249,10 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                           setNewFeeCatalog(result.items || []);
                         } catch (error: any) {
                           if (createdFeeWasSaved) {
-                            setNewFeeError('The fee item was saved, but its billing rules could not be fully updated: ' + (error.message || 'Unknown error') + '. Refresh the Fee Items list before retrying.');
+                            setNewFeeError('The fee item was saved, but its billing rules could not be fully updated: ' + (error.message || 'Unknown error') + '. The item has been refreshed in the list; do not create it again.');
+                            setNewFeeEditingId(null);
+                            setNewFeeEditingCode(null);
+                            setNewFeeForm({ name: '', amount: '0', feeType: 'PER_SESSION', category: 'COMPULSORY', description: '', feeCode: '', chargeMode: 'ACADEMIC', scope: 'PROGRAMME_LEVEL', programmeId: '', level: 'ND I', session: settingsForm.currentSession || '2026/2027' });
                             try {
                               const savedItems = await api.getNewFeeCatalog({ includeInactive: true });
                               setNewFeeCatalog(savedItems.items || []);
@@ -4349,7 +4356,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                             onChange={(event) =>
                               setNewFeeForm({
                                 ...newFeeForm,
-                                feeCode: event.target.value as '' | 'TRANSCRIPT_PROCESSING_FEE' | 'FINAL_GRADUATION_CERTIFICATE_FEE',
+                                feeCode: event.target.value as '' | 'TRANSCRIPT_PROCESSING_FEE' | 'FINAL_GRADUATION_CERTIFICATE_FEE' | 'ACCEPTANCE_FEE' | 'APPLICATION_FEE_BASIC' | 'APPLICATION_FEE_ND' | 'APPLICATION_FEE_HND',
                               })
                             }
                             className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-2 text-sm"
