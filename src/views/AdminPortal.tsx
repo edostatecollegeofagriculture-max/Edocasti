@@ -4382,6 +4382,10 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                       className="rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-1.5 py-0.5 text-[11px] font-semibold"
                                     >
                                       <option value="">Designate Code...</option>
+                                      <option value="APPLICATION_FEE_BASIC">APPLICATION_FEE_BASIC</option>
+                                      <option value="APPLICATION_FEE_ND">APPLICATION_FEE_ND</option>
+                                      <option value="APPLICATION_FEE_HND">APPLICATION_FEE_HND</option>
+                                      <option value="ACCEPTANCE_FEE">ACCEPTANCE_FEE</option>
                                       <option value="TRANSCRIPT_PROCESSING_FEE">TRANSCRIPT_PROCESSING_FEE</option>
                                       <option value="FINAL_GRADUATION_CERTIFICATE_FEE">FINAL_GRADUATION_CERTIFICATE_FEE</option>
                                     </select>
