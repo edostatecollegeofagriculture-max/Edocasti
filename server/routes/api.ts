@@ -7048,6 +7048,21 @@ apiRouter.delete(
 
 // ==================== LEGACY FINANCE & PAYMENTS ====================
 
+/**
+ * The MySQL deployment uses the relational fee catalogue and obligation ledger.
+ * Prevent legacy JSON-backed finance mutations from creating a second source of
+ * truth or bypassing published programme fee schedules.
+ */
+function rejectLegacyFinanceMutationOnMysql(res: Response, action: string): boolean {
+  if (db.getDatabaseAdapter() !== 'mysql') return false;
+  res.status(409).json({
+    success: false,
+    code: 'AUTHORITATIVE_FEE_LEDGER_REQUIRED',
+    message: `${action} is disabled on the MySQL deployment. Manage fee items in the Bursary Fee Catalogue, publish the applicable programme fee schedule, and use the student fee ledger.`,
+  });
+  return true;
+}
+
 const ALLOWED_FEE_LEVELS = new Set(['All', 'ND I', 'ND II', 'HND I', 'HND II']);
 const ALLOWED_FEE_CATS = new Set(['Tuition', 'Acceptance', 'Registration', 'Laboratory', 'Hostel', 'Other']);
 
@@ -7060,6 +7075,7 @@ apiRouter.post(
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
   async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy fee schedule creation')) return;
     const body = req.body || {};
     const state = db.getState();
     const cleanTitle = String(body.title || '').trim();
@@ -7122,6 +7138,7 @@ apiRouter.put(
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
   async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy fee schedule editing')) return;
     const feeId = String(req.params.feeId || '');
     const state = db.getState();
     const fee = (state.feeSchedules || []).find((f: any) => f.id === feeId);
@@ -7202,6 +7219,7 @@ apiRouter.delete(
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
   async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy fee schedule deletion')) return;
     const feeId = String(req.params.feeId || '');
     const schedules = db.getState().feeSchedules || [];
     const idx = schedules.findIndex((f: any) => f.id === feeId);
@@ -7337,6 +7355,7 @@ apiRouter.put(
   authenticateToken,
   requireRoles('SUPER_ADMIN'),
   async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy fee status correction')) return;
     const studentId = String(req.params.studentId || '').trim();
     const feeItemId = String(req.params.feeItemId || '').trim();
     const body = req.body || {};
@@ -7599,6 +7618,7 @@ apiRouter.post(
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
   async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy fee waiver creation')) return;
     const body = req.body || {};
     const studentId = String(body.studentId || '').trim();
     const feeItemId = String(body.feeItemId || '').trim();
@@ -7663,6 +7683,7 @@ apiRouter.delete(
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
   async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy fee waiver deletion')) return;
     const waiverId = String(req.params.waiverId || '');
     const state = db.getState();
     const waivers = syncFeeWaiverCollection(state);
@@ -7710,6 +7731,7 @@ apiRouter.put(
   authenticateToken,
   requireRoles('SUPER_ADMIN'),
   async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy payment receipt editing')) return;
     const payId = String(req.params.payId || '');
     const body = req.body || {};
 
@@ -7842,6 +7864,7 @@ apiRouter.post(
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
   async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Manual legacy invoice creation')) return;
     const body = req.body || {};
     const { studentId, title, amount } = body;
     if (!studentId || !title || amount === undefined || amount === null) {
@@ -7878,6 +7901,7 @@ apiRouter.put(
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
   async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy invoice editing')) return;
     const invId = String(req.params.invId || '');
     const inv = (db.getState().invoices || []).find((i: any) => i.id === invId);
     if (!inv) {
@@ -7900,6 +7924,7 @@ apiRouter.delete(
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
   async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy invoice deletion')) return;
     const invId = String(req.params.invId || '');
     const invoices = db.getState().invoices || [];
     const idx = invoices.findIndex((item: any) => item.id === invId);
@@ -7917,6 +7942,7 @@ apiRouter.delete(
   authenticateToken,
   requireRoles('SUPER_ADMIN'),
   async (req: AuthenticatedRequest, res: Response) => {
+    if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy payment deletion')) return;
     const payId = String(req.params.payId || '');
     const payments = db.getState().payments || [];
     const idx = payments.findIndex((p: any) => p.id === payId);
