@@ -122,12 +122,21 @@ export type DesignatedDocumentFeeCode =
   (typeof DOCUMENT_FEE_CODES)[keyof typeof DOCUMENT_FEE_CODES];
 
 export const ACCEPTANCE_FEE_CODE = 'ACCEPTANCE_FEE' as const;
-export type DesignatedFeeCode = DesignatedDocumentFeeCode | typeof ACCEPTANCE_FEE_CODE;
+export const APPLICATION_FEE_CODES = {
+  BASIC: 'APPLICATION_FEE_BASIC',
+  ND: 'APPLICATION_FEE_ND',
+  HND: 'APPLICATION_FEE_HND',
+} as const;
+export type DesignatedFeeCode =
+  | DesignatedDocumentFeeCode
+  | typeof ACCEPTANCE_FEE_CODE
+  | (typeof APPLICATION_FEE_CODES)[keyof typeof APPLICATION_FEE_CODES];
 
 export const ALLOWED_DESIGNATED_FEE_CODES = new Set<string>([
   DOCUMENT_FEE_CODES.TRANSCRIPT,
   DOCUMENT_FEE_CODES.FINAL_CERTIFICATE,
   ACCEPTANCE_FEE_CODE,
+  ...Object.values(APPLICATION_FEE_CODES),
 ]);
 
 export class DocumentFeeCatalogError extends Error {
@@ -163,7 +172,7 @@ function normalizeOptionalFeeCode(value: unknown): DesignatedFeeCode | null {
   if (!clean) return null;
   if (!ALLOWED_DESIGNATED_FEE_CODES.has(clean)) {
     throw new Error(
-      `Invalid fee code "${clean}". Allowed designated codes are ${DOCUMENT_FEE_CODES.TRANSCRIPT}, ${DOCUMENT_FEE_CODES.FINAL_CERTIFICATE}, and ${ACCEPTANCE_FEE_CODE}.`
+      `Invalid fee code "${clean}". Select one of the supported designated fee codes.`
     );
   }
   return clean as DesignatedFeeCode;
@@ -173,7 +182,7 @@ function normalizeRequiredFeeCode(value: unknown): DesignatedFeeCode {
   const code = normalizeOptionalFeeCode(value);
   if (!code) {
     throw new Error(
-      `A valid designated fee code is required (${DOCUMENT_FEE_CODES.TRANSCRIPT}, ${DOCUMENT_FEE_CODES.FINAL_CERTIFICATE}, or ${ACCEPTANCE_FEE_CODE}).`
+      `A valid designated fee code is required.`
     );
   }
   return code;
@@ -531,6 +540,39 @@ export async function designateFeeCatalogItem(
     throw err;
   } finally {
     client.release();
+  }
+}
+
+export async function resolveMysqlApplicationFee(level: string) {
+  const normalizedLevel = String(level || '').trim().toUpperCase();
+  const feeCode = normalizedLevel === 'BASIC'
+    ? APPLICATION_FEE_CODES.BASIC
+    : normalizedLevel === 'ND'
+      ? APPLICATION_FEE_CODES.ND
+      : normalizedLevel === 'HND'
+        ? APPLICATION_FEE_CODES.HND
+        : null;
+  if (!feeCode) throw new Error('A valid application certification level is required.');
+  if (db.getDatabaseAdapter() !== 'mysql') {
+    throw new Error('Designated application fees are currently supported on the MySQL fee ledger only.');
+  }
+  try {
+    const item = await resolveMysqlDesignatedDocumentFee(
+      feeCode,
+      normalizedLevel + ' Application Fee',
+      (_code, status, message) => Object.assign(new Error(message), { statusCode: status })
+    );
+    if (item.feeType !== 'ONE_TIME' || item.category !== 'COMPULSORY') {
+      const error: any = new Error('The designated application fee must be a compulsory, one-time fee catalogue item.');
+      error.statusCode = 409;
+      throw error;
+    }
+    return item;
+  } catch (error: any) {
+    if (error?.statusCode) throw error;
+    const unavailable: any = new Error('The MySQL Bursary Fee Catalogue is unavailable. No application payment was initialized.');
+    unavailable.statusCode = 503;
+    throw unavailable;
   }
 }
 
