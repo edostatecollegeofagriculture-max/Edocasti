@@ -219,7 +219,14 @@ export function designateSqliteFeeCatalogItem(
   const id = text(itemId, 'Fee item ID');
   const feeCode = text(feeCodeInput, 'Fee code', 64).toUpperCase();
 
-  if (!['TRANSCRIPT_PROCESSING_FEE', 'FINAL_GRADUATION_CERTIFICATE_FEE', 'ACCEPTANCE_FEE'].includes(feeCode)) {
+  if (![
+    'TRANSCRIPT_PROCESSING_FEE',
+    'FINAL_GRADUATION_CERTIFICATE_FEE',
+    'ACCEPTANCE_FEE',
+    'APPLICATION_FEE_BASIC',
+    'APPLICATION_FEE_ND',
+    'APPLICATION_FEE_HND',
+  ].includes(feeCode)) {
     throw new Error('Unsupported designated fee code.');
   }
 
