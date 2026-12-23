@@ -4122,6 +4122,20 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                         try {
                           const result = await api.getNewFeeCatalog({ includeInactive: true });
                           setNewFeeCatalog(result.items || []);
+                          const scheduleResult = await api.getNewFeeSchedules({ includeInactive: true });
+                          const schedules = scheduleResult.schedules || [];
+                          setNewFeeSchedules(schedules);
+                          const details = await Promise.all(schedules.map(async (schedule) => ({ schedule, detail: await api.getNewFeeSchedule(schedule.id) })));
+                          const preview: Record<string, Array<{ scheduleId: string; programmeName: string; session: string; level: string; status: string }>> = {};
+                          for (const entry of details) {
+                            for (const scheduleItem of entry.detail.items || []) {
+                              const programme = programmes.find((candidate) => candidate.id === entry.schedule.programmeId);
+                              const rows = preview[scheduleItem.feeCatalogItemId] || [];
+                              rows.push({ scheduleId: entry.schedule.id, programmeName: programme?.name || entry.schedule.programmeId, session: entry.schedule.session, level: entry.schedule.level, status: entry.schedule.status });
+                              preview[scheduleItem.feeCatalogItemId] = rows;
+                            }
+                          }
+                          setNewFeeAssignmentPreview(preview);
                         } catch (error: any) {
                           setNewFeeError(error.message || 'Unable to load the new fee catalog.');
                         } finally {
