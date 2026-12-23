@@ -4188,6 +4188,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                               category: newFeeForm.category,
                               description: newFeeForm.description,
                               feeCode: newFeeForm.feeCode || null,
+                              chargeMode: ['TRANSCRIPT_PROCESSING_FEE', 'FINAL_GRADUATION_CERTIFICATE_FEE', 'ACCEPTANCE_FEE', 'APPLICATION_FEE_BASIC', 'APPLICATION_FEE_ND', 'APPLICATION_FEE_HND'].includes(newFeeForm.feeCode) ? null : newFeeForm.chargeMode,
                             });
                             createdFeeWasSaved = true;
                             const requestBasedCode = [
