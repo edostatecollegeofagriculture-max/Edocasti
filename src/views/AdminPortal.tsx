@@ -4188,6 +4188,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                             });
                             notify('Fee catalog item updated.');
                           } else {
+                            if (!newFeeForm.chargeMode) { notify('Choose how this fee should be charged.', 'error'); return; }
                             if (newFeeForm.chargeMode === 'ACADEMIC' && newFeeForm.scope === 'GENERAL' && programmes.length === 0) {
                               notify('There are no programmes available for general fee assignment.', 'error');
                               return;
