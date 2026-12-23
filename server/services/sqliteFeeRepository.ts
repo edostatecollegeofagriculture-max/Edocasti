@@ -74,6 +74,7 @@ function mapCatalog(row: SqliteRow) {
     isActive: Number(row.is_active) === 1,
     description: String(row.description ?? ''),
     feeCode: row.fee_code == null ? null : String(row.fee_code),
+    chargeMode: row.charge_mode == null ? null : String(row.charge_mode),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -135,9 +136,9 @@ export function createSqliteFeeCatalogItem(
     return transaction(database, () => {
       database.prepare(`
         INSERT INTO fee_catalog
-          (id, name, amount, fee_type, category, is_active, description, fee_code, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
-      `).run(id, name, feeAmount, feeType, category, description, feeCode, timestamp, timestamp);
+          (id, name, amount, fee_type, category, is_active, description, fee_code, charge_mode, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
+      `).run(id, name, feeAmount, feeType, category, description, feeCode, params.chargeMode ?? null, timestamp, timestamp);
 
       audit(database, actor, 'FEE_CATALOG_CREATED', 'FEE_CATALOG', id, {
         name, amount: feeAmount, feeType, category, feeCode,
@@ -161,7 +162,7 @@ export function updateSqliteFeeCatalogItem(
 ) {
   const actor = text(actorUserId, 'Actor user ID', 256);
   const id = text(itemId, 'Fee item ID');
-  const allowed = ['name', 'amount', 'feeType', 'category', 'isActive', 'description'];
+  const allowed = ['name', 'amount', 'feeType', 'category', 'isActive', 'description', 'chargeMode'];
 
   for (const key of Object.keys(updates)) {
     if (!allowed.includes(key)) throw new Error(`Unsupported fee catalogue field: ${key}`);
@@ -186,15 +187,17 @@ export function updateSqliteFeeCatalogItem(
     if (!['ONE_TIME', 'PER_SESSION'].includes(next.feeType)) throw new Error('Invalid fee type.');
     if (!['COMPULSORY', 'OPTIONAL'].includes(next.category)) throw new Error('Invalid fee category.');
     if (next.description.length > 5000) throw new Error('Description cannot exceed 5000 characters.');
+    const chargeMode = 'chargeMode' in updates ? updates.chargeMode : (existing.charge_mode ?? null);
+    if (chargeMode !== null && !['ACADEMIC', 'ON_REQUEST'].includes(chargeMode)) throw new Error('Invalid fee charging mode.');
 
     database.prepare(`
       UPDATE fee_catalog
       SET name = ?, amount = ?, fee_type = ?, category = ?,
-          is_active = ?, description = ?, updated_at = ?
+          is_active = ?, description = ?, charge_mode = ?, updated_at = ?
       WHERE id = ?
     `).run(
       next.name, next.amount, next.feeType, next.category,
-      next.isActive ? 1 : 0, next.description, now(), id
+      next.isActive ? 1 : 0, next.description, chargeMode, now(), id
     );
 
     audit(database, actor, 'FEE_CATALOG_UPDATED', 'FEE_CATALOG', id, {
