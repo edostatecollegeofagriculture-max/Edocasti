@@ -9,6 +9,7 @@ export interface FeeCatalogItem {
   isActive: boolean;
   description: string;
   feeCode?: 'TRANSCRIPT_PROCESSING_FEE' | 'FINAL_GRADUATION_CERTIFICATE_FEE' | string | null;
+  chargeMode?: 'ACADEMIC' | 'ON_REQUEST' | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1239,6 +1240,7 @@ class ApiService {
     category: 'COMPULSORY' | 'OPTIONAL';
     description?: string;
     feeCode?: string | null;
+    chargeMode?: 'ACADEMIC' | 'ON_REQUEST' | null;
   }) {
     return this.request<{
       success: boolean;
@@ -1258,6 +1260,7 @@ class ApiService {
       category: 'COMPULSORY' | 'OPTIONAL';
       isActive: boolean;
       description: string;
+      chargeMode: 'ACADEMIC' | 'ON_REQUEST' | null;
     }>
   ) {
     return this.request<{
