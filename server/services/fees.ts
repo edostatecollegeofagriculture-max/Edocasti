@@ -198,6 +198,7 @@ function mapCatalogRow(row: Record<string, any>) {
     isActive: Boolean(row.is_active),
     description: row.description,
     feeCode: row.fee_code ?? null,
+    chargeMode: row.charge_mode ?? null,
     createdAt: isoOrNull(row.created_at),
     updatedAt: isoOrNull(row.updated_at),
   };
@@ -213,7 +214,7 @@ export async function listFeeCatalogItems(includeInactive = false) {
     const res = await client.query(
       `
       SELECT id, name, amount, fee_type, category, is_active,
-             description, fee_code, created_at, updated_at
+             description, fee_code, charge_mode, created_at, updated_at
         FROM fee_catalog
        WHERE ($1::boolean OR is_active = TRUE)
        ORDER BY created_at DESC, name ASC
@@ -234,10 +235,12 @@ export async function createFeeCatalogItem(params: {
   category: string;
   description?: string | null;
   feeCode?: string | null;
+  chargeMode?: 'ACADEMIC' | 'ON_REQUEST' | null;
   ipAddress?: string | null;
 }) {
   const actor = reqText(params.actorUserId, 'Actor user ID', 256);
   const cleanName = reqText(params.name, 'Fee name');
+  if (params.chargeMode != null && params.chargeMode !== 'ACADEMIC' && params.chargeMode !== 'ON_REQUEST') throw new Error('Invalid fee charging mode.');
   const cleanAmount = validateAmount(params.amount);
   if (params.feeType !== 'ONE_TIME' && params.feeType !== 'PER_SESSION') {
     throw new Error('Invalid fee type.');
@@ -253,8 +256,8 @@ export async function createFeeCatalogItem(params: {
     }
     cleanDesc = params.description.trim();
   }
-  if (db.getDatabaseAdapter() === 'sqlite') return db.withSqliteDatabase(database => createSqliteFeeCatalogItem(database, { actorUserId: actor, name: cleanName, amount: cleanAmount, feeType: params.feeType, category: params.category, description: cleanDesc, feeCode: cleanFeeCode, ipAddress: params.ipAddress ?? null }));
-  if (db.getDatabaseAdapter() === 'mysql') return createMysqlFeeCatalogItem({ actorUserId: actor, name: cleanName, amount: cleanAmount, feeType: params.feeType, category: params.category, description: cleanDesc, feeCode: cleanFeeCode, ipAddress: params.ipAddress ?? null });
+  if (db.getDatabaseAdapter() === 'sqlite') return db.withSqliteDatabase(database => createSqliteFeeCatalogItem(database, { actorUserId: actor, name: cleanName, amount: cleanAmount, feeType: params.feeType, category: params.category, description: cleanDesc, feeCode: cleanFeeCode, chargeMode: params.chargeMode ?? null, ipAddress: params.ipAddress ?? null }));
+  if (db.getDatabaseAdapter() === 'mysql') return createMysqlFeeCatalogItem({ actorUserId: actor, name: cleanName, amount: cleanAmount, feeType: params.feeType, category: params.category, description: cleanDesc, feeCode: cleanFeeCode, chargeMode: params.chargeMode ?? null, ipAddress: params.ipAddress ?? null });
 
   const itemId = crypto.randomUUID();
   const client = await getPgClient();
@@ -278,13 +281,13 @@ export async function createFeeCatalogItem(params: {
       `
       INSERT INTO fee_catalog (
         id, name, amount, fee_type, category, is_active,
-        description, fee_code, created_at, updated_at
+        description, fee_code, charge_mode, created_at, updated_at
       )
-      VALUES ($1, $2, $3, $4, $5, TRUE, $6, $7, NOW(), NOW())
+      VALUES ($1, $2, $3, $4, $5, TRUE, $6, $7, $8, NOW(), NOW())
       RETURNING id, name, amount, fee_type, category, is_active,
                 description, fee_code, created_at, updated_at
       `,
-      [itemId, cleanName, cleanAmount, params.feeType, params.category, cleanDesc, cleanFeeCode]
+      [itemId, cleanName, cleanAmount, params.feeType, params.category, cleanDesc, cleanFeeCode, params.chargeMode ?? null]
     );
     const item = mapCatalogRow(res.rows[0]);
     await writeFeeAuditLog(
@@ -329,11 +332,13 @@ export async function updateFeeCatalogItem(
   const cid = reqText(itemId, 'Fee catalog ID', 256);
   if (db.getDatabaseAdapter() === 'sqlite') {
     const clean: Record<string, any> = {};
-    const allowed = new Set(['name', 'amount', 'feeType', 'category', 'isActive', 'description']);
+    const allowed = new Set(['name', 'amount', 'feeType', 'category', 'isActive', 'description', 'chargeMode']);
     for (const key of Object.keys(updates || {})) {
       if (!allowed.has(key)) throw new Error('Unsupported fee catalog field: ' + key);
     }
     if ('name' in updates) clean.name = reqText(updates.name, 'Fee name', 255);
+    if ('chargeMode' in updates) { if (updates.chargeMode !== null && updates.chargeMode !== 'ACADEMIC' && updates.chargeMode !== 'ON_REQUEST') throw new Error('Invalid fee charging mode.'); clean.chargeMode = updates.chargeMode; }
+    if ('chargeMode' in updates) { if (updates.chargeMode !== null && updates.chargeMode !== 'ACADEMIC' && updates.chargeMode !== 'ON_REQUEST') throw new Error('Invalid fee charging mode.'); clean.chargeMode = updates.chargeMode; }
     if ('amount' in updates) clean.amount = validateAmount(updates.amount);
     if ('feeType' in updates) { if (updates.feeType !== 'ONE_TIME' && updates.feeType !== 'PER_SESSION') throw new Error('Invalid fee type.'); clean.feeType = updates.feeType; }
     if ('category' in updates) { if (updates.category !== 'COMPULSORY' && updates.category !== 'OPTIONAL') throw new Error('Invalid fee category.'); clean.category = updates.category; }
@@ -343,7 +348,7 @@ export async function updateFeeCatalogItem(
   }
   if (db.getDatabaseAdapter() === 'mysql') {
     const clean: Record<string, any> = {};
-    const allowed = new Set(['name', 'amount', 'feeType', 'category', 'isActive', 'description', 'feeCode']);
+    const allowed = new Set(['name', 'amount', 'feeType', 'category', 'isActive', 'description', 'feeCode', 'chargeMode']);
     for (const key of Object.keys(updates || {})) {
       if (!allowed.has(key)) throw new Error('Unsupported fee catalog field: ' + key);
     }
@@ -397,6 +402,8 @@ export async function updateFeeCatalogItem(
     }
 
     const name = 'name' in updates ? reqText(updates.name, 'Fee name') : existing.name;
+    const chargeMode = 'chargeMode' in updates ? updates.chargeMode : existing.chargeMode;
+    if (chargeMode !== null && chargeMode !== 'ACADEMIC' && chargeMode !== 'ON_REQUEST') throw new Error('Invalid fee charging mode.');
     const amount = 'amount' in updates ? validateAmount(updates.amount) : existing.amount;
     const feeType = 'feeType' in updates ? updates.feeType : existing.feeType;
     if (feeType !== 'ONE_TIME' && feeType !== 'PER_SESSION') {
@@ -427,12 +434,12 @@ export async function updateFeeCatalogItem(
       UPDATE fee_catalog
          SET name = $1, amount = $2, fee_type = $3,
              category = $4, is_active = $5,
-             description = $6, updated_at = NOW()
-       WHERE id = $7
+             description = $6, charge_mode = $7, updated_at = NOW()
+       WHERE id = $8
        RETURNING id, name, amount, fee_type, category, is_active,
                  description, fee_code, created_at, updated_at
       `,
-      [name, amount, feeType, category, isActive, description, cid]
+      [name, amount, feeType, category, isActive, description, chargeMode, cid]
     );
     const item = mapCatalogRow(updatedRes.rows[0]);
     const changed = ['name', 'amount', 'feeType', 'category', 'isActive', 'description'].filter(
