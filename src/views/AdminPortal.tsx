@@ -392,6 +392,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
   // Separate state for the new PostgreSQL fee-management module.
   const [newFeeCatalog, setNewFeeCatalog] = useState<FeeCatalogItem[]>([]);
   const [newFeeSchedules, setNewFeeSchedules] = useState<ProgramFeeSchedule[]>([]);
+  const [newFeeAssignmentPreview, setNewFeeAssignmentPreview] = useState<Record<string, Array<{ scheduleId: string; programmeName: string; session: string; level: string; status: string }>>>({});
   const [selectedNewSchedule, setSelectedNewSchedule] = useState<ProgramFeeSchedule | null>(null);
   const [selectedNewScheduleItems, setSelectedNewScheduleItems] = useState<ProgramFeeScheduleItem[]>([]);
   const [newFeeBusy, setNewFeeBusy] = useState(false);
@@ -4072,7 +4073,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
               </div>
 
               <div className="flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
-                {(['schedules', 'invoices', 'payments', 'waivers', 'new_catalog', 'admission_retries'] as const).filter((view) => view !== 'admission_retries' || canManageAdmissionFeeActivations).map((view) => (
+                {(['schedules', 'new_schedules', 'invoices', 'payments', 'waivers', 'new_catalog', 'admission_retries'] as const).filter((view) => view !== 'admission_retries' || canManageAdmissionFeeActivations).map((view) => (
                   <button
                     key={view}
                     onClick={() => setFinanceSubView(view)}
@@ -4084,6 +4085,8 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                   >
                     {view === 'schedules'
                       ? `Legacy Schedules (${feeSchedules.length})`
+                      : view === 'new_schedules'
+                      ? `Programme Fee Schedules (${newFeeSchedules.length})`
                       : view === 'invoices'
                       ? `Invoices (${invoices.length})`
                       : view === 'payments'
