@@ -399,6 +399,15 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
 
   const [newFeeEditingId, setNewFeeEditingId] = useState<string | null>(null);
   const [newFeeEditingCode, setNewFeeEditingCode] = useState<string | null>(null);
+  const getFeeLevelsForProgramme = (programme?: Programme | null): string[] => {
+    switch (programme?.qualification) {
+      case 'ND': return ['ND I', 'ND II'];
+      case 'HND': return ['HND I', 'HND II'];
+      case 'Certificate': return [];
+      case 'Basic': return ['Basic I'];
+      default: return [];
+    }
+  };
   const [newFeeForm, setNewFeeForm] = useState({
     name: '',
     amount: '0',
@@ -4083,8 +4092,6 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                       ? `Waivers & Student Ledger (${feeWaivers.filter((w) => w.isActive !== false).length})`
                       : view === 'new_catalog'
                       ? 'Fee Items'
-                      : view === 'new_schedules'
-                      ? 'Programme Fee Schedules'
                       : 'Admission Fee Activations'}
                   </button>
                 ))}
@@ -4109,7 +4116,6 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                       onClick={async () => {
                         setNewFeeBusy(true);
                         setNewFeeError('');
-                        let createdFeeWasSaved = false;
                         try {
                           const result = await api.getNewFeeCatalog({ includeInactive: true });
                           setNewFeeCatalog(result.items || []);
@@ -4151,6 +4157,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
 
                         setNewFeeBusy(true);
                         setNewFeeError('');
+                        let createdFeeWasSaved = false;
                         try {
                           if (newFeeEditingId) {
                             await api.updateNewFeeCatalogItem(newFeeEditingId, {
@@ -4192,16 +4199,26 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                               'APPLICATION_FEE_HND',
                             ].includes(newFeeForm.feeCode);
                             if (newFeeForm.chargeMode === 'ACADEMIC' && !requestBasedCode) {
-                              const levels = ['ND I', 'ND II', 'HND I', 'HND II', 'Certificate'];
+
                               const targetProgrammes = newFeeForm.scope === 'GENERAL'
                                 ? programmes
                                 : programmes.filter((programme) => programme.id === newFeeForm.programmeId);
-                              const targetLevels = newFeeForm.scope === 'PROGRAMME_LEVEL' ? [newFeeForm.level] : levels;
+
                               if (!targetProgrammes.length) {
                                 throw new Error('No matching programme was found. The fee item was created, but no billing rules were assigned.');
                               }
                               let linkedSchedules = 0;
+                              let skippedProgrammes = 0;
                               for (const programme of targetProgrammes) {
+                                const validProgrammeLevels = getFeeLevelsForProgramme(programme);
+                                const targetLevels = newFeeForm.scope === 'PROGRAMME_LEVEL'
+                                  ? (validProgrammeLevels.includes(newFeeForm.level) ? [newFeeForm.level] : [])
+                                  : validProgrammeLevels;
+
+                                if (!targetLevels.length) {
+                                  skippedProgrammes += 1;
+                                  continue;
+                                }
                                 for (const level of targetLevels) {
                                   let schedules = await api.getNewFeeSchedules({ includeInactive: true });
                                   let schedule = (schedules.schedules || []).find((entry) => entry.isActive && entry.programmeId === programme.id && entry.session === newFeeForm.session.trim() && entry.level === level);
@@ -4216,13 +4233,43 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                   if (!alreadyLinked) {
                                     const wasPublished = schedule.status === 'PUBLISHED';
                                     if (wasPublished) await api.unpublishNewFeeSchedule(schedule.id);
-                                    await api.addNewFeeScheduleItem(schedule.id, { feeCatalogItemId: created.item.id, amountOverride: null, allocationPriority: 100 });
-                                    await api.publishNewFeeSchedule(schedule.id);
+                                    try {
+                                      await api.addNewFeeScheduleItem(schedule.id, { feeCatalogItemId: created.item.id, amountOverride: null, allocationPriority: 100 });
+                                      await api.publishNewFeeSchedule(schedule.id);
+                                    } catch (updateError: any) {
+                                      if (wasPublished) {
+                                        try {
+                                          const current = await api.getNewFeeSchedule(schedule.id);
+                                          if (current.schedule?.status !== 'PUBLISHED') {
+                                            await api.publishNewFeeSchedule(schedule.id);
+                                          }
+                                          const restored = await api.getNewFeeSchedule(schedule.id);
+                                          if (restored.schedule?.status !== 'PUBLISHED') {
+                                            throw new Error('The schedule is still not published after the recovery attempt.');
+                                          }
+                                          const itemIsLinked = (restored.items || []).some(
+                                            (item) => item.feeCatalogItemId === created.item.id
+                                          );
+                                          if (!itemIsLinked) {
+                                            throw new Error('The schedule was republished, but the fee item is not present.');
+                                          }
+                                        } catch (recoveryError: any) {
+                                          const originalMessage = updateError instanceof Error ? updateError.message : String(updateError);
+                                          const recoveryMessage = recoveryError instanceof Error ? recoveryError.message : String(recoveryError);
+                                          throw new Error('Fee item linking failed: ' + originalMessage + '. The previous published state could not be confirmed or restored for schedule ' + schedule.id + ' (' + programme.name + ' / ' + level + '). Recovery error: ' + recoveryMessage);
+                                        }
+                                      } else {
+                                        throw updateError;
+                                      }
+                                    }
                                   }
                                   linkedSchedules += 1;
                                 }
                               }
-                              notify('Fee item created and assigned to ' + linkedSchedules + ' programme/level billing group(s). Student obligations will be generated by the normal admission or session-activation process.');
+                              if (!linkedSchedules) {
+                                throw new Error('The fee item was created, but no valid programme/level billing groups were available.');
+                              }
+                              notify('Fee item created and assigned to ' + linkedSchedules + ' programme/level billing group(s).' + (skippedProgrammes ? ' Skipped ' + skippedProgrammes + ' programme(s) without a verified fee level.' : '') + ' Student obligations will be generated by the normal admission or session-activation process.');
                             } else if (requestBasedCode) {
                               notify('Fee item created. Its designated admission/document workflow will charge it when applicable.');
                             } else {
@@ -4268,6 +4315,11 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                       <div className="md:col-span-2 font-bold text-sm text-slate-800 dark:text-white">
                         {newFeeEditingId ? 'Edit Fee Item' : 'Add Fee Item'}
                       </div>
+                      {newFeeEditingId && (
+                        <p className="md:col-span-2 text-xs text-slate-500 dark:text-slate-400">
+                          Editing changes the fee catalogue details only. Programme/level assignments and charging mode are not changed here.
+                        </p>
+                      )}
 
                       <input
                         required
@@ -4321,14 +4373,16 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                             <option value="PROGRAMME_LEVEL">Specific programme and level</option>
                           </select>
                           {newFeeForm.scope !== 'GENERAL' && (
-                            <select required value={newFeeForm.programmeId} onChange={(event) => setNewFeeForm({ ...newFeeForm, programmeId: event.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-2 text-sm">
+                            <select required value={newFeeForm.programmeId} onChange={(event) => { const programmeId = event.target.value; const selectedProgramme = programmes.find((programme) => programme.id === programmeId); const levels = getFeeLevelsForProgramme(selectedProgramme); setNewFeeForm({ ...newFeeForm, programmeId, level: levels[0] || '' }); }} className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-2 text-sm">
                               <option value="">Select Programme</option>
                               {programmes.map((programme) => <option key={programme.id} value={programme.id}>{programme.name}</option>)}
                             </select>
                           )}
                           {newFeeForm.scope === 'PROGRAMME_LEVEL' && (
-                            <select value={newFeeForm.level} onChange={(event) => setNewFeeForm({ ...newFeeForm, level: event.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-2 text-sm">
-                              {['ND I', 'ND II', 'HND I', 'HND II', 'Certificate'].map((level) => <option key={level}>{level}</option>)}
+                            <select required value={newFeeForm.level} onChange={(event) => setNewFeeForm({ ...newFeeForm, level: event.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-2 text-sm">
+                              {getFeeLevelsForProgramme(programmes.find((programme) => programme.id === newFeeForm.programmeId)).length > 0
+                                ? getFeeLevelsForProgramme(programmes.find((programme) => programme.id === newFeeForm.programmeId)).map((level) => <option key={level} value={level}>{level}</option>)
+                                : <option value="">No verified fee levels available</option>}
                             </select>
                           )}
                           <input required value={newFeeForm.session} onChange={(event) => setNewFeeForm({ ...newFeeForm, session: event.target.value })} placeholder="Academic session (e.g. 2026/2027)" className="rounded-lg border border-slate-300 dark:border-slate-600 bg-transparent p-2 text-sm" />
@@ -4401,6 +4455,11 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                 category: 'COMPULSORY',
                                 description: '',
                                 feeCode: '',
+                                chargeMode: 'ACADEMIC',
+                                scope: 'PROGRAMME_LEVEL',
+                                programmeId: '',
+                                level: 'ND I',
+                                session: settingsForm.currentSession || '2026/2027',
                               });
                             }}
                             className="px-4 py-2 rounded-lg bg-slate-200 dark:bg-slate-700 text-xs font-bold"
@@ -4459,7 +4518,12 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                         feeType: item.feeType,
                                         category: item.category,
                                         description: item.description || '',
-                                        feeCode: '',
+                                        feeCode: (['TRANSCRIPT_PROCESSING_FEE', 'FINAL_GRADUATION_CERTIFICATE_FEE', 'ACCEPTANCE_FEE', 'APPLICATION_FEE_BASIC', 'APPLICATION_FEE_ND', 'APPLICATION_FEE_HND'] as const).find((code) => code === item.feeCode) ?? '',
+                                        chargeMode: 'ACADEMIC',
+                                        scope: 'PROGRAMME_LEVEL',
+                                        programmeId: '',
+                                        level: 'ND I',
+                                        session: settingsForm.currentSession || '2026/2027',
                                       });
                                     }}
                                     className="text-emerald-700 dark:text-emerald-400 font-bold"

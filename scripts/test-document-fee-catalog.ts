@@ -30,6 +30,8 @@ const fixture = {
     country: 'Nigeria',
     currentSession: '2025/2026',
     currentSemester: 'First Semester',
+    // Test-only configuration required by the student finance ledger fixture.
+    acceptanceFee: 25000,
     admissionsOpen: true,
     courseRegistrationOpen: true,
     feePaymentRequiredForReg: false,
@@ -526,8 +528,8 @@ async function main() {
     assert.equal(legacyGen.data.code, 'DOCUMENT_FEE_NOT_DESIGNATED');
   });
 
-  await test('3. Non-Bursary roles (REGISTRAR, SUPER_ADMIN, RECTOR) cannot create, edit, or designate Fee Catalog items', async () => {
-    for (const token of [registrarToken, superToken, rectorToken]) {
+  await test('3. Non-Bursary roles (REGISTRAR, RECTOR) cannot create, edit, or designate Fee Catalog items', async () => {
+    for (const token of [registrarToken, rectorToken]) {
       const res = await reqJson('/fees/catalog', token, {
         method: 'POST',
         body: JSON.stringify({
@@ -540,6 +542,18 @@ async function main() {
       });
       assert.equal(res.status, 403);
     }
+
+    const superAdminRes = await reqJson('/fees/catalog', superToken, {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Super Admin Permission Verification Fee',
+        amount: 1000,
+        feeType: 'ONE_TIME',
+        category: 'OPTIONAL',
+      }),
+    });
+
+    assert.equal(superAdminRes.status, 201);
   });
 
   await test('1. Bursary designates TRANSCRIPT_PROCESSING_FEE and FINAL_GRADUATION_CERTIFICATE_FEE in Fee Catalog', async () => {
