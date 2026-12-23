@@ -194,6 +194,7 @@ feesRouter.post('/catalog', requireBursaryAuthority, async (req: AuthenticatedRe
       feeType: reqString(body.feeType, 'Fee type'),
       category: reqString(body.category, 'Fee category'),
       description: typeof body.description === 'string' ? body.description : null,
+      chargeMode: body.chargeMode === undefined || body.chargeMode === null ? null : String(body.chargeMode),
       feeCode:
         body.feeCode === undefined || body.feeCode === null
           ? null
@@ -213,7 +214,7 @@ feesRouter.patch('/catalog/:itemId', requireBursaryAuthority, async (req: Authen
     const body = bodyObject(req);
     const cid = reqString(req.params.itemId, 'Fee catalog ID');
     const updates: Record<string, any> = {};
-    for (const field of ['name', 'amount', 'feeType', 'category', 'isActive', 'description', 'feeCode']) {
+    for (const field of ['name', 'amount', 'feeType', 'category', 'isActive', 'description', 'feeCode', 'chargeMode']) {
       if (field in body) updates[field] = body[field];
     }
     if ('amount' in updates) {
