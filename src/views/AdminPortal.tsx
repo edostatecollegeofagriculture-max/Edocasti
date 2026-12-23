@@ -4163,14 +4163,14 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                         let createdFeeWasSaved = false;
                         try {
                           if (newFeeEditingId) {
-                            if (!newFeeForm.chargeMode) { notify('Choose how this existing fee should be charged before saving.', 'error'); return; }
+                            if (!newFeeEditingCode && !newFeeForm.chargeMode) { notify('Choose how this existing fee should be charged before saving.', 'error'); return; }
                             await api.updateNewFeeCatalogItem(newFeeEditingId, {
                               name: newFeeForm.name.trim(),
                               amount,
                               feeType: newFeeForm.feeType,
                               category: newFeeForm.category,
                               description: newFeeForm.description,
-                              chargeMode: newFeeForm.chargeMode,
+                              ...(!newFeeEditingCode ? { chargeMode: newFeeForm.chargeMode as 'ACADEMIC' | 'ON_REQUEST' } : {}),
                             });
                             notify('Fee catalog item updated.');
                           } else {
@@ -4364,7 +4364,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                         <option value="OPTIONAL">Optional</option>
                       </select>
 
-                      <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 p-3">
+                      {!newFeeEditingCode && <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 p-3">
                           <div className="md:col-span-2 text-xs font-bold text-slate-800 dark:text-slate-100">How should this fee be charged?</div>
                           <select required value={newFeeForm.chargeMode} onChange={(event) => setNewFeeForm({ ...newFeeForm, chargeMode: event.target.value as '' | 'ACADEMIC' | 'ON_REQUEST' })} className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-2 text-sm">
                             {newFeeEditingId && <option value="">Needs classification — choose a mode</option>}
@@ -4396,7 +4396,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                           </>
                           )}
                           {newFeeForm.chargeMode === 'ON_REQUEST' && <p className="md:col-span-2 text-[11px] text-slate-500">This fee will not be added to every student's bill. It remains available for an individual invoice when the service is requested.</p>}
-                        </div>
+                        </div>}
 
                       <div className="md:col-span-2">
                         <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
@@ -4495,6 +4495,29 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                             <td className="p-3">
                               <div className="font-bold">{item.name}</div>
                               {item.description && <div className="text-slate-500">{item.description}</div>}
+                              <div className="mt-1 text-[10px] text-slate-500">
+                                Charging: {item.feeCode ? 'Dedicated workflow' : item.chargeMode === 'ACADEMIC' ? 'Automatic student billing' : item.chargeMode === 'ON_REQUEST' ? 'On request' : 'Needs classification'}
+                              </div>
+                              <div className="mt-1 text-[10px] text-slate-600 dark:text-slate-300">
+                                Saved assignments: {(newFeeAssignmentPreview[item.id] || []).length === 0 ? 'None found' : (newFeeAssignmentPreview[item.id] || []).map((a) => `${a.programmeName} · ${a.level} · ${a.session} (${a.status})`).join('; ')}
+                              </div>
+                              {(role === 'BURSAR' || isExactSuperAdmin) && (newFeeAssignmentPreview[item.id] || []).length > 0 && (
+                                <button type="button" className="mt-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400" onClick={async () => {
+                                  const assignment = newFeeAssignmentPreview[item.id][0];
+                                  setNewFeeBusy(true);
+                                  setNewFeeError('');
+                                  try {
+                                    const detail = await api.getNewFeeSchedule(assignment.scheduleId);
+                                    setSelectedNewSchedule(detail.schedule || null);
+                                    setSelectedNewScheduleItems(detail.items || []);
+                                    const list = await api.getNewFeeSchedules({ includeInactive: true });
+                                    setNewFeeSchedules(list.schedules || []);
+                                    setFinanceSubView('new_schedules');
+                                    notify('Opened the saved programme schedule. Unpublish it before changing its items if it is currently published.');
+                                  } catch (error: any) { setNewFeeError(error.message || 'Unable to open saved assignment.'); }
+                                  finally { setNewFeeBusy(false); }
+                                }}>Edit saved assignments</button>
+                              )}
                             </td>
                             <td className="p-3">
                               {item.feeCode ? (
