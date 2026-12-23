@@ -285,7 +285,7 @@ export async function createFeeCatalogItem(params: {
       )
       VALUES ($1, $2, $3, $4, $5, TRUE, $6, $7, $8, NOW(), NOW())
       RETURNING id, name, amount, fee_type, category, is_active,
-                description, fee_code, created_at, updated_at
+                description, fee_code, charge_mode, created_at, updated_at
       `,
       [itemId, cleanName, cleanAmount, params.feeType, params.category, cleanDesc, cleanFeeCode, params.chargeMode ?? null]
     );
@@ -382,7 +382,7 @@ export async function updateFeeCatalogItem(
     const existingRes = await client.query(
       `
       SELECT id, name, amount, fee_type, category, is_active,
-             description, fee_code, created_at, updated_at
+             description, fee_code, charge_mode, created_at, updated_at
         FROM fee_catalog
        WHERE id = $1 FOR UPDATE
       `,
@@ -437,7 +437,7 @@ export async function updateFeeCatalogItem(
              description = $6, charge_mode = $7, updated_at = NOW()
        WHERE id = $8
        RETURNING id, name, amount, fee_type, category, is_active,
-                 description, fee_code, created_at, updated_at
+                 description, fee_code, charge_mode, created_at, updated_at
       `,
       [name, amount, feeType, category, isActive, description, chargeMode, cid]
     );
@@ -483,7 +483,7 @@ export async function designateFeeCatalogItem(
     const existingRes = await client.query(
       `
       SELECT id, name, amount, fee_type, category, is_active,
-             description, fee_code, created_at, updated_at
+             description, fee_code, charge_mode, created_at, updated_at
         FROM fee_catalog
        WHERE id = $1 FOR UPDATE
       `,
@@ -519,7 +519,7 @@ export async function designateFeeCatalogItem(
          SET fee_code = $1, updated_at = NOW()
        WHERE id = $2
        RETURNING id, name, amount, fee_type, category, is_active,
-                 description, fee_code, created_at, updated_at
+                 description, fee_code, charge_mode, created_at, updated_at
       `,
       [targetCode, cid]
     );
@@ -625,7 +625,7 @@ export async function resolveDesignatedDocumentFee(
     const res = await client.query(
       `
       SELECT id, name, amount, fee_type, category, is_active,
-             description, fee_code, created_at, updated_at
+             description, fee_code, charge_mode, created_at, updated_at
         FROM fee_catalog
        WHERE fee_code = $1
       `,
