@@ -416,7 +416,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
     category: 'COMPULSORY' as 'COMPULSORY' | 'OPTIONAL',
     description: '',
     feeCode: '' as '' | 'TRANSCRIPT_PROCESSING_FEE' | 'FINAL_GRADUATION_CERTIFICATE_FEE' | 'ACCEPTANCE_FEE' | 'APPLICATION_FEE_BASIC' | 'APPLICATION_FEE_ND' | 'APPLICATION_FEE_HND',
-    chargeMode: 'ACADEMIC' as 'ACADEMIC' | 'ON_REQUEST',
+    chargeMode: 'ACADEMIC' as '' | 'ACADEMIC' | 'ON_REQUEST',
     scope: 'PROGRAMME_LEVEL' as 'GENERAL' | 'PROGRAMME' | 'PROGRAMME_LEVEL',
     programmeId: '',
     level: 'ND I',
@@ -4163,12 +4163,14 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                         let createdFeeWasSaved = false;
                         try {
                           if (newFeeEditingId) {
+                            if (!newFeeForm.chargeMode) { notify('Choose how this existing fee should be charged before saving.', 'error'); return; }
                             await api.updateNewFeeCatalogItem(newFeeEditingId, {
                               name: newFeeForm.name.trim(),
                               amount,
                               feeType: newFeeForm.feeType,
                               category: newFeeForm.category,
                               description: newFeeForm.description,
+                              chargeMode: newFeeForm.chargeMode,
                             });
                             notify('Fee catalog item updated.');
                           } else {
@@ -4321,7 +4323,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                       </div>
                       {newFeeEditingId && (
                         <p className="md:col-span-2 text-xs text-slate-500 dark:text-slate-400">
-                          Editing changes the fee catalogue details only. Programme/level assignments and charging mode are not changed here.
+                          Update the charging mode here. Use the saved assignment preview below to open and edit the actual programme, level and session schedules.
                         </p>
                       )}
 
@@ -4362,14 +4364,14 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                         <option value="OPTIONAL">Optional</option>
                       </select>
 
-                      {!newFeeEditingId && (
-                        <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 p-3">
+                      <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 p-3">
                           <div className="md:col-span-2 text-xs font-bold text-slate-800 dark:text-slate-100">How should this fee be charged?</div>
-                          <select value={newFeeForm.chargeMode} onChange={(event) => setNewFeeForm({ ...newFeeForm, chargeMode: event.target.value as 'ACADEMIC' | 'ON_REQUEST' })} className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-2 text-sm">
+                          <select required value={newFeeForm.chargeMode} onChange={(event) => setNewFeeForm({ ...newFeeForm, chargeMode: event.target.value as '' | 'ACADEMIC' | 'ON_REQUEST' })} className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-2 text-sm">
+                            {newFeeEditingId && <option value="">Needs classification — choose a mode</option>}
                             <option value="ACADEMIC">Automatically through student billing</option>
                             <option value="ON_REQUEST">Only when a student requests the service</option>
                           </select>
-                          {newFeeForm.chargeMode === 'ACADEMIC' && (
+                          {!newFeeEditingId && newFeeForm.chargeMode === 'ACADEMIC' && (
                           <>
                           <select value={newFeeForm.scope} onChange={(event) => setNewFeeForm({ ...newFeeForm, scope: event.target.value as 'GENERAL' | 'PROGRAMME' | 'PROGRAMME_LEVEL' })} className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-2 text-sm">
                             <option value="GENERAL">General — all programmes and levels</option>
@@ -4395,7 +4397,6 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                           )}
                           {newFeeForm.chargeMode === 'ON_REQUEST' && <p className="md:col-span-2 text-[11px] text-slate-500">This fee will not be added to every student's bill. It remains available for an individual invoice when the service is requested.</p>}
                         </div>
-                      )}
 
                       <div className="md:col-span-2">
                         <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
