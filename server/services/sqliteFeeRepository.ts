@@ -174,6 +174,7 @@ export function updateSqliteFeeCatalogItem(
     ).get(id) as SqliteRow | undefined;
 
     if (!existing) throw new Error('Fee catalogue item was not found.');
+    if (existing.fee_code && 'chargeMode' in updates) throw new Error('Dedicated admission and document fee items must keep their designated workflow.');
 
     const next = {
       name: updates.name === undefined ? String(existing.name) : text(updates.name, 'Fee name'),
