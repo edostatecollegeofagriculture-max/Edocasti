@@ -392,6 +392,7 @@ export async function updateFeeCatalogItem(
       throw new Error('Fee catalog item was not found.');
     }
     const existing = mapCatalogRow(existingRes.rows[0]);
+    if (existing.feeCode && 'chargeMode' in updates) throw new Error('Dedicated admission and document fee items must keep their designated workflow.');
 
     if ('feeCode' in updates && updates.feeCode !== existing.feeCode) {
       const err = new Error(
