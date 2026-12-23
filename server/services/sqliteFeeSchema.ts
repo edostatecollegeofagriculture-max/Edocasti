@@ -13,6 +13,7 @@ export function initializeSqliteFeeSchema(database: DatabaseSync): void {
       is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
       description TEXT NOT NULL DEFAULT '',
       fee_code TEXT,
+      charge_mode TEXT CHECK (charge_mode IS NULL OR charge_mode IN ('ACADEMIC', 'ON_REQUEST')),
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -88,4 +89,15 @@ export function initializeSqliteFeeSchema(database: DatabaseSync): void {
         SELECT RAISE(ABORT, 'Fee audit logs cannot be deleted');
       END;
   `);
+
+  // Forward-compatible upgrade for databases created before charge_mode existed.
+  // NULL deliberately means the legacy item's charging behaviour is unclassified.
+  const feeCatalogColumns = database.prepare('PRAGMA table_info(fee_catalog)').all() as Array<{ name: string }>;
+  if (!feeCatalogColumns.some((column) => column.name === 'charge_mode')) {
+    database.exec(`
+      ALTER TABLE fee_catalog
+      ADD COLUMN charge_mode TEXT
+      CHECK (charge_mode IS NULL OR charge_mode IN ('ACADEMIC', 'ON_REQUEST'))
+    `);
+  }
 }
