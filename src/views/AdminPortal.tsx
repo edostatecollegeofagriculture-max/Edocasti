@@ -4561,7 +4561,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                         category: item.category,
                                         description: item.description || '',
                                         feeCode: (['TRANSCRIPT_PROCESSING_FEE', 'FINAL_GRADUATION_CERTIFICATE_FEE', 'ACCEPTANCE_FEE', 'APPLICATION_FEE_BASIC', 'APPLICATION_FEE_ND', 'APPLICATION_FEE_HND'] as const).find((code) => code === item.feeCode) ?? '',
-                                        chargeMode: 'ACADEMIC',
+                                        chargeMode: item.chargeMode || '',
                                         scope: 'PROGRAMME_LEVEL',
                                         programmeId: '',
                                         level: 'ND I',
