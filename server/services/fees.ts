@@ -338,7 +338,6 @@ export async function updateFeeCatalogItem(
     }
     if ('name' in updates) clean.name = reqText(updates.name, 'Fee name', 255);
     if ('chargeMode' in updates) { if (updates.chargeMode !== null && updates.chargeMode !== 'ACADEMIC' && updates.chargeMode !== 'ON_REQUEST') throw new Error('Invalid fee charging mode.'); clean.chargeMode = updates.chargeMode; }
-    if ('chargeMode' in updates) { if (updates.chargeMode !== null && updates.chargeMode !== 'ACADEMIC' && updates.chargeMode !== 'ON_REQUEST') throw new Error('Invalid fee charging mode.'); clean.chargeMode = updates.chargeMode; }
     if ('amount' in updates) clean.amount = validateAmount(updates.amount);
     if ('feeType' in updates) { if (updates.feeType !== 'ONE_TIME' && updates.feeType !== 'PER_SESSION') throw new Error('Invalid fee type.'); clean.feeType = updates.feeType; }
     if ('category' in updates) { if (updates.category !== 'COMPULSORY' && updates.category !== 'OPTIONAL') throw new Error('Invalid fee category.'); clean.category = updates.category; }
@@ -372,6 +371,7 @@ export async function updateFeeCatalogItem(
       else clean.description = updates.description.trim();
     }
     if ('feeCode' in updates) clean.feeCode = updates.feeCode;
+    if ('chargeMode' in updates) { if (updates.chargeMode !== null && updates.chargeMode !== 'ACADEMIC' && updates.chargeMode !== 'ON_REQUEST') throw new Error('Invalid fee charging mode.'); clean.chargeMode = updates.chargeMode; }
     return updateMysqlFeeCatalogItem(actor, cid, clean, ipAddress);
   }
 
@@ -442,7 +442,7 @@ export async function updateFeeCatalogItem(
       [name, amount, feeType, category, isActive, description, chargeMode, cid]
     );
     const item = mapCatalogRow(updatedRes.rows[0]);
-    const changed = ['name', 'amount', 'feeType', 'category', 'isActive', 'description'].filter(
+    const changed = ['name', 'amount', 'feeType', 'category', 'isActive', 'description', 'chargeMode'].filter(
       (k) => k in updates
     );
     await writeFeeAuditLog(
