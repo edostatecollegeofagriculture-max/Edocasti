@@ -4516,23 +4516,41 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                               <div className="mt-1 text-[10px] text-slate-600 dark:text-slate-300">
                                 Saved assignments: {(newFeeAssignmentPreview[item.id] || []).length === 0 ? 'None found' : (newFeeAssignmentPreview[item.id] || []).map((a) => `${a.programmeName} · ${a.level} · ${a.session} (${a.status})`).join('; ')}
                               </div>
-                              {(role === 'BURSAR' || isExactSuperAdmin) && (newFeeAssignmentPreview[item.id] || []).length > 0 && (
-                                <button type="button" className="mt-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400" onClick={async () => {
-                                  const assignment = newFeeAssignmentPreview[item.id][0];
-                                  setNewFeeBusy(true);
-                                  setNewFeeError('');
-                                  try {
-                                    const detail = await api.getNewFeeSchedule(assignment.scheduleId);
-                                    setSelectedNewSchedule(detail.schedule || null);
-                                    setSelectedNewScheduleItems(detail.items || []);
-                                    const list = await api.getNewFeeSchedules({ includeInactive: true });
-                                    setNewFeeSchedules(list.schedules || []);
-                                    setFinanceSubView('new_schedules');
-                                    notify('Opened the saved programme schedule. Unpublish it before changing its items if it is currently published.');
-                                  } catch (error: any) { setNewFeeError(error.message || 'Unable to open saved assignment.'); }
-                                  finally { setNewFeeBusy(false); }
-                                }}>Edit saved assignments</button>
+                              {(role === 'BURSAR' || isExactSuperAdmin) && (
+                                <div className="mt-1 flex flex-wrap gap-2">
+                                  {(newFeeAssignmentPreview[item.id] || []).map((assignment) => (
+                                    <button key={assignment.scheduleId} type="button" className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400" onClick={async () => {
+                                      setNewFeeBusy(true);
+                                      setNewFeeError('');
+                                      try {
+                                        const detail = await api.getNewFeeSchedule(assignment.scheduleId);
+                                        setSelectedNewSchedule(detail.schedule || null);
+                                        setSelectedNewScheduleItems(detail.items || []);
+                                        const list = await api.getNewFeeSchedules({ includeInactive: true });
+                                        setNewFeeSchedules(list.schedules || []);
+                                        setFinanceSubView('new_schedules');
+                                        notify('Opened the saved schedule. Unpublish it before changing its items if it is currently published.');
+                                      } catch (error: any) { setNewFeeError(error.message || 'Unable to open saved assignment.'); }
+                                      finally { setNewFeeBusy(false); }
+                                    }}>Edit {assignment.level} · {assignment.session}</button>
+                                  ))}
+                                  {(newFeeAssignmentPreview[item.id] || []).length === 0 && (
+                                    <button type="button" className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400" onClick={async () => {
+                                      setNewFeeBusy(true);
+                                      setNewFeeError('');
+                                      try {
+                                        const list = await api.getNewFeeSchedules({ includeInactive: true });
+                                        setNewFeeSchedules(list.schedules || []);
+                                        setSelectedNewSchedule(null);
+                                        setSelectedNewScheduleItems([]);
+                                        setFinanceSubView('new_schedules');
+                                      } catch (error: any) { setNewFeeError(error.message || 'Unable to load schedule manager.'); }
+                                      finally { setNewFeeBusy(false); }
+                                    }}>Manage assignments</button>
+                                  )}
+                                </div>
                               )}
+
                             </td>
                             <td className="p-3">
                               {item.feeCode ? (
