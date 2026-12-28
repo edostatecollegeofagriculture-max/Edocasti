@@ -1,6 +1,8 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { db } from '../server/db';
+import { DatabaseSync } from 'node:sqlite';
+import { initializeSqliteFeeSchema } from '../server/services/sqliteFeeSchema';
 import {
   buildClearanceFormData,
   evaluateStudentClearance,
@@ -145,6 +147,7 @@ async function main() {
     useSqliteState: mutableDb.useSqliteState,
     useJsonState: mutableDb.useJsonState,
     sqliteStateReady: mutableDb.sqliteStateReady,
+    withSqliteDatabase: mutableDb.withSqliteDatabase,
     state: mutableDb.state,
   };
 
@@ -154,8 +157,47 @@ async function main() {
   mutableDb.useJsonState = false;
   mutableDb.sqliteStateReady = true;
 
+  let testSqliteDatabase: DatabaseSync | null = null;
+
   try {
     const state = baseState();
+    testSqliteDatabase = new DatabaseSync(':memory:');
+    initializeSqliteFeeSchema(testSqliteDatabase);
+
+    mutableDb.withSqliteDatabase = (operation: (database: DatabaseSync) => unknown) =>
+      operation(testSqliteDatabase);
+
+    const timestamp = new Date().toISOString();
+
+    testSqliteDatabase.prepare(`
+      INSERT INTO fee_catalog (
+        id, name, amount, fee_type, category, is_active,
+        description, fee_code, charge_mode, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      'catalog-acceptance', 'Admission Acceptance Fee', 50000,
+      'ONE_TIME', 'COMPULSORY', 1, '', null, 'ACADEMIC',
+      timestamp, timestamp
+    );
+
+    testSqliteDatabase.prepare(
+      "INSERT INTO fee_workflow_key_options (id, workflow_key, context_key, is_active, created_at, updated_at, system_code) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    ).run(
+      'option-acceptance', 'ACCEPTANCE', 'GENERAL',
+      1, timestamp, timestamp, 'ACCEPTANCE_GENERAL'
+    );
+
+
+    testSqliteDatabase.prepare(`
+      INSERT INTO fee_workflow_assignments (
+        id, workflow_key, context_key, fee_catalog_item_id,
+        is_active, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      'assignment-acceptance', 'ACCEPTANCE', 'GENERAL',
+      'catalog-acceptance', 1, timestamp, timestamp
+    );
+
     mutableDb.state = state;
 
     const user = state.users[0];
@@ -467,6 +509,8 @@ async function main() {
     console.log('[PASS] duplicate transaction protection remains enforced by payment settlement');
     console.log('[PASS] persistence failure behavior remains fail-closed');
   } finally {
+    mutableDb.withSqliteDatabase = original.withSqliteDatabase;
+    testSqliteDatabase?.close();
     mutableDb.usePostgresState = original.usePostgresState;
     mutableDb.useMysqlState = original.useMysqlState;
     mutableDb.useSqliteState = original.useSqliteState;
@@ -480,3 +524,5 @@ main().catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });
+
+

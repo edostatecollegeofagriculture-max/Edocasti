@@ -374,7 +374,7 @@ function createMockPgPool() {
       return { rows: [{ ...row }], rowCount: 1 };
     }
     if (sql.startsWith('UPDATE fee_catalog SET name = $1')) {
-      const [name, amount, feeType, category, isActive, description, id] = params;
+      const [name, amount, feeType, category, isActive, description, chargeMode, id] = params;
       const row = catalogRows.find((r) => r.id === id);
       if (!row) return { rows: [], rowCount: 0 };
       row.name = name;
@@ -383,6 +383,7 @@ function createMockPgPool() {
       row.category = category;
       row.is_active = Boolean(isActive);
       row.description = description;
+      (row as any).charge_mode = chargeMode ?? null;
       row.updated_at = new Date();
       return { rows: [{ ...row }], rowCount: 1 };
     }

@@ -1,3 +1,19 @@
+import {
+  createFeeDesignation,
+  listFeeDesignations,
+  updateFeeDesignation,
+  updateFeeDesignationAmount,
+  setFeeDesignationActive,
+  deleteFeeDesignation,
+  listFeeWorkflowAssignments,
+  saveFeeWorkflowAssignment,
+  updateFeeWorkflowAssignment,
+  deleteFeeWorkflowAssignment,
+  listFeeWorkflowKeyOptions,
+  createFeeWorkflowKeyOption,
+  updateFeeWorkflowKeyOption,
+  deleteFeeWorkflowKeyOption,
+} from '../services/fees';
 import { Router, type NextFunction, type Response } from 'express';
 import {
   authenticateToken,
@@ -10,6 +26,7 @@ import {
   cloneProgramFeeSchedule,
   createFeeCatalogItem,
   createProgramFeeSchedule,
+  updateProgramFeeSchedule,
   deleteFeeCatalogItem,
   designateFeeCatalogItem,
   getProgramFeeSchedule,
@@ -24,6 +41,7 @@ import {
   unpublishProgramFeeSchedule,
   updateFeeCatalogItem,
   updateFeeScheduleItem,
+  deleteProgramFeeSchedule,
 } from '../services/fees';
 
 const feesRouter = Router();
@@ -62,16 +80,58 @@ function clientIp(req: AuthenticatedRequest): string {
   return String(raw).split(',')[0].trim();
 }
 
+feesRouter.get('/public-admission-fees', async (_req, res: Response) => {
+  try {
+    const [assignments, workflowOptions] = await Promise.all([
+      listFeeWorkflowAssignments(),
+      listFeeWorkflowKeyOptions(false),
+    ]);
+
+    const fees = assignments
+      .filter((assignment) =>
+        assignment.isActive === true &&
+        assignment.feeCatalogItemId &&
+        assignment.feeItem?.isActive === true &&
+        Number.isFinite(Number(assignment.feeItem?.amount)) &&
+        Number(assignment.feeItem?.amount) > 0
+      )
+      .map((assignment) => {
+        const option = workflowOptions.find((item) =>
+          item.workflowKey === assignment.workflowKey &&
+          item.contextKey === assignment.contextKey
+        );
+
+        return {
+          systemCode: option?.systemCode ?? null,
+          workflowKey: assignment.workflowKey,
+          contextKey: assignment.contextKey,
+          name: assignment.feeItem!.name,
+          amount: Number(assignment.feeItem?.amount),
+        };
+      });
+
+    return res.json({ success: true, fees });
+  } catch (err) {
+    return handleFeeError(res, err);
+  }
+});
 feesRouter.use((req: AuthenticatedRequest, res: Response, next) => {
   if (req.method === 'OPTIONS') return next();
   return authenticateToken(req, res, () => {
-    if (process.env.FEE_MANAGEMENT_ENABLED !== 'true') {
+    const isFeeConfigurationManagementRoute =
+      /^(?:\/designations(?:\/[^/]+(?:\/(?:amount|active))?)?|\/workflow-assignments(?:\/[^/]+)?|\/workflow-key-options(?:\/[^/]+)?)\/?$/.test(req.path);
+
+    if (
+      process.env.FEE_MANAGEMENT_ENABLED !== 'true' &&
+      !isFeeConfigurationManagementRoute
+    ) {
       return res.status(503).json({
         success: false,
         code: 'FEE_MANAGEMENT_DISABLED',
         message: 'The fee management system is not currently available.',
       });
     }
+
     return next();
   });
 });
@@ -171,6 +231,313 @@ function resolveStudentId(user: Record<string, any> | undefined, requestedStuden
   return reqString(requestedStudentId, 'Student ID');
 }
 
+feesRouter.post('/designations', requireRoles('SUPER_ADMIN'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const body = bodyObject(req);
+    const code = reqString(body.code, 'Designation code');
+    const displayName = reqString(body.displayName, 'Display name');
+    const description = typeof body.description === 'string' ? body.description : '';
+
+    const designation = await createFeeDesignation(
+      req.user?.id || '',
+      code,
+      displayName,
+      description,
+      req.ip
+    );
+
+    return res.status(201).json({ success: true, data: designation });
+  } catch (error: any) {
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || 'Unable to create fee designation.'
+    });
+  }
+});
+feesRouter.get('/designations', requireRoles('SUPER_ADMIN'), async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const result = await listFeeDesignations();
+    return res.json({ success: true, data: result, designations: result });
+  } catch (error: any) {
+    return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+  }
+});
+
+feesRouter.patch('/designations/:code', requireRoles('SUPER_ADMIN'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const body = bodyObject(req);
+    const result = await updateFeeDesignation(
+      req.user?.id || '',
+      reqString(req.params.code, 'Designation code'),
+      reqString(body.displayName, 'Display name'),
+      typeof body.description === 'string' ? body.description : '',
+      req.ip
+    );
+    return res.json({ success: true, data: result });
+  } catch (error: any) {
+    return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+  }
+});
+
+feesRouter.patch('/designations/:code/amount', requireRoles('SUPER_ADMIN'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const body = bodyObject(req);
+    const amount = body.amount;
+
+    if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || Math.round(amount * 100) !== amount * 100) {
+      return res.status(400).json({
+        success: false,
+        message: 'Amount must be a positive number with no more than two decimal places.'
+      });
+    }
+
+    const result = await updateFeeDesignationAmount(
+      req.user?.id || '',
+      reqString(req.params.code, 'Designation code'),
+      amount,
+      req.ip
+    );
+    return res.json({ success: true, data: result });
+  } catch (error: any) {
+    return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+  }
+});
+
+feesRouter.patch('/designations/:code/active', requireRoles('SUPER_ADMIN'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const body = bodyObject(req);
+    if (typeof body.active !== 'boolean') {
+      return res.status(400).json({ success: false, message: 'Active must be a boolean.' });
+    }
+    const result = await setFeeDesignationActive(
+      req.user?.id || '',
+      reqString(req.params.code, 'Designation code'),
+      body.active,
+      req.ip
+    );
+    return res.json({ success: true, data: result });
+  } catch (error: any) {
+    return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+  }
+});
+
+feesRouter.delete('/designations/:code', requireRoles('SUPER_ADMIN'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const result = await deleteFeeDesignation(
+      req.user?.id || '',
+      reqString(req.params.code, 'Designation code'),
+      req.ip
+    );
+    return res.json({ success: true, data: result });
+  } catch (error: any) {
+    return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+  }
+});
+feesRouter.get('/workflow-assignments', requireRoles('SUPER_ADMIN'), async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const assignments = await listFeeWorkflowAssignments();
+    return res.json({ success: true, data: assignments });
+  } catch (error: any) {
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || 'Unable to list workflow assignments.'
+    });
+  }
+});
+
+feesRouter.post('/workflow-assignments', requireRoles('SUPER_ADMIN'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const body = bodyObject(req);
+
+    if (typeof body.contextKey !== 'string' || !body.contextKey.trim()) {
+      return res.status(400).json({ success: false, message: 'Context key is required.' });
+    }
+
+    const workflowKey = reqString(body.workflowKey, 'Workflow key');
+    const contextKey = body.contextKey.trim();
+    const validWorkflowOptions = await listFeeWorkflowKeyOptions(false);
+    const validWorkflowPair = validWorkflowOptions.some(
+      (option) => option.workflowKey === workflowKey && option.contextKey === contextKey
+    );
+
+    if (!validWorkflowPair) {
+      return res.status(400).json({
+        success: false,
+        message: 'Select an active Workflow Key and Context Key combination.'
+      });
+    }
+    if (body.feeCatalogItemId !== null && typeof body.feeCatalogItemId !== 'string') {
+      return res.status(400).json({ success: false, message: 'Fee Item ID must be a string or null.' });
+    }
+    if (body.isActive !== undefined && typeof body.isActive !== 'boolean') {
+      return res.status(400).json({ success: false, message: 'isActive must be a boolean.' });
+    }
+
+    const assignment = await saveFeeWorkflowAssignment({
+      workflowKey,
+      contextKey: body.contextKey,
+      feeCatalogItemId: body.feeCatalogItemId,
+      isActive: body.isActive,
+      actorUserId: req.user?.id || '',
+      ipAddress: req.ip
+    });
+
+    return res.status(201).json({ success: true, data: assignment });
+  } catch (error: any) {
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || 'Unable to save workflow assignment.'
+    });
+  }
+});
+
+feesRouter.put('/workflow-assignments/:assignmentId', requireRoles('SUPER_ADMIN'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const body = bodyObject(req);
+
+    if (typeof body.contextKey !== 'string' || !body.contextKey.trim()) {
+      return res.status(400).json({ success: false, message: 'Context key is required.' });
+    }
+
+    const workflowKey = reqString(body.workflowKey, 'Workflow key');
+    const contextKey = body.contextKey.trim();
+    const validWorkflowOptions = await listFeeWorkflowKeyOptions(false);
+    const validWorkflowPair = validWorkflowOptions.some(
+      (option) => option.workflowKey === workflowKey && option.contextKey === contextKey
+    );
+
+    if (!validWorkflowPair) {
+      return res.status(400).json({
+        success: false,
+        message: 'Select an active Workflow Key and Context Key combination.'
+      });
+    }
+    if (body.feeCatalogItemId !== null && typeof body.feeCatalogItemId !== 'string') {
+      return res.status(400).json({ success: false, message: 'Fee Item ID must be a string or null.' });
+    }
+    if (body.isActive !== undefined && typeof body.isActive !== 'boolean') {
+      return res.status(400).json({ success: false, message: 'isActive must be a boolean.' });
+    }
+
+    const assignment = await updateFeeWorkflowAssignment(
+      reqString(req.params.assignmentId, 'Assignment ID'),
+      {
+        workflowKey,
+        contextKey: body.contextKey,
+        feeCatalogItemId: body.feeCatalogItemId,
+        isActive: body.isActive,
+        actorUserId: req.user?.id || '',
+        ipAddress: req.ip
+      }
+    );
+
+    return res.json({ success: true, data: assignment });
+  } catch (error: any) {
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || 'Unable to update workflow assignment.'
+    });
+  }
+});
+feesRouter.delete('/workflow-assignments/:assignmentId', requireRoles('SUPER_ADMIN'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const result = await deleteFeeWorkflowAssignment(
+      reqString(req.params.assignmentId, 'Assignment ID'),
+      req.user?.id || '',
+      req.ip
+    );
+    return res.json({ success: true, data: result });
+  } catch (error: any) {
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || 'Unable to delete workflow assignment.'
+    });
+  }
+});
+feesRouter.get('/workflow-key-options', requireRoles('SUPER_ADMIN'), async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const options = await listFeeWorkflowKeyOptions(true);
+    return res.json({ success: true, data: options });
+  } catch (error: any) {
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || 'Unable to list workflow key options.'
+    });
+  }
+});
+
+feesRouter.post('/workflow-key-options', requireRoles('SUPER_ADMIN'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const body = bodyObject(req);
+    if (typeof body.workflowKey !== 'string' || !body.workflowKey.trim()) {
+      return res.status(400).json({ success: false, message: 'Workflow key is required.' });
+    }
+    if (typeof body.contextKey !== 'string' || !body.contextKey.trim()) {
+      return res.status(400).json({ success: false, message: 'Context key is required.' });
+    }
+
+    const option = await createFeeWorkflowKeyOption({
+      workflowKey: body.workflowKey,
+      contextKey: body.contextKey,
+      actorUserId: req.user?.id || '',
+      ipAddress: clientIp(req)
+    });
+    return res.status(201).json({ success: true, data: option });
+  } catch (error: any) {
+    return res.status(error.statusCode || 400).json({
+      success: false,
+      message: error.message || 'Unable to create workflow key option.'
+    });
+  }
+});
+
+feesRouter.put('/workflow-key-options/:optionId', requireRoles('SUPER_ADMIN'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const body = bodyObject(req);
+    if (typeof body.workflowKey !== 'string' || !body.workflowKey.trim()) {
+      return res.status(400).json({ success: false, message: 'Workflow key is required.' });
+    }
+    if (typeof body.contextKey !== 'string' || !body.contextKey.trim()) {
+      return res.status(400).json({ success: false, message: 'Context key is required.' });
+    }
+    if (typeof body.isActive !== 'boolean') {
+      return res.status(400).json({ success: false, message: 'isActive must be a boolean.' });
+    }
+
+    const option = await updateFeeWorkflowKeyOption(
+      reqString(req.params.optionId, 'Option ID'),
+      {
+        workflowKey: body.workflowKey,
+        contextKey: body.contextKey,
+        isActive: body.isActive,
+        actorUserId: req.user?.id || '',
+        ipAddress: clientIp(req)
+      }
+    );
+    return res.json({ success: true, data: option });
+  } catch (error: any) {
+    return res.status(error.statusCode || 400).json({
+      success: false,
+      message: error.message || 'Unable to update workflow key option.'
+    });
+  }
+});
+
+feesRouter.delete('/workflow-key-options/:optionId', requireRoles('SUPER_ADMIN'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const result = await deleteFeeWorkflowKeyOption(
+      reqString(req.params.optionId, 'Option ID'),
+      req.user?.id || '',
+      clientIp(req)
+    );
+    return res.json({ success: true, data: result });
+  } catch (error: any) {
+    return res.status(error.statusCode || 400).json({
+      success: false,
+      message: error.message || 'Unable to delete workflow key option.'
+    });
+  }
+});
 feesRouter.get('/catalog', requireRoles(...VIEW_ROLES), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const includeInactive = optionalBool(req.query.includeInactive);
@@ -187,6 +554,15 @@ feesRouter.get('/catalog', requireRoles(...VIEW_ROLES), async (req: Authenticate
 feesRouter.post('/catalog', requireBursaryAuthority, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const body = bodyObject(req);
+    let chargeMode: 'ACADEMIC' | 'ON_REQUEST' | null = null;
+    if (body.chargeMode !== undefined && body.chargeMode !== null) {
+      if (body.chargeMode !== 'ACADEMIC' && body.chargeMode !== 'ON_REQUEST') {
+        const error = new Error('Invalid fee charging mode.');
+        (error as any).statusCode = 400;
+        throw error;
+      }
+      chargeMode = body.chargeMode;
+    }
     const item = await createFeeCatalogItem({
       actorUserId: req.user!.id,
       name: reqString(body.name, 'Fee name'),
@@ -194,7 +570,7 @@ feesRouter.post('/catalog', requireBursaryAuthority, async (req: AuthenticatedRe
       feeType: reqString(body.feeType, 'Fee type'),
       category: reqString(body.category, 'Fee category'),
       description: typeof body.description === 'string' ? body.description : null,
-      chargeMode: body.chargeMode === undefined || body.chargeMode === null ? null : String(body.chargeMode),
+      chargeMode,
       feeCode:
         body.feeCode === undefined || body.feeCode === null
           ? null
@@ -238,7 +614,7 @@ feesRouter.post('/catalog/:itemId/designate', requireBursaryAuthority, async (re
   }
 });
 
-feesRouter.delete('/catalog/:itemId', requireBursaryAuthority, async (req: AuthenticatedRequest, res: Response) => {
+feesRouter.delete('/catalog/:itemId', requireRoles('SUPER_ADMIN'), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const result = await deleteFeeCatalogItem(
       reqString(req.params.itemId, 'Fee catalog ID'),
@@ -286,6 +662,22 @@ feesRouter.post('/schedules', requireBursaryAuthority, async (req: Authenticated
   }
 });
 
+feesRouter.patch('/schedules/:scheduleId', requireBursaryAuthority, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const body = bodyObject(req);
+    const result = await updateProgramFeeSchedule({
+      scheduleId: reqString(req.params.scheduleId, 'Schedule ID'),
+      programmeId: validateProgrammeExists(body.programmeId),
+      session: reqString(body.session, 'Academic session'),
+      level: reqString(body.level, 'Level'),
+      actorUserId: req.user!.id,
+      ipAddress: clientIp(req),
+    });
+    return res.json({ success: true, schedule: result });
+  } catch (err) {
+    return handleFeeError(res, err);
+  }
+});
 feesRouter.post('/schedules/:scheduleId/items', requireBursaryAuthority, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const body = bodyObject(req);
@@ -419,6 +811,18 @@ feesRouter.patch('/schedules/:scheduleId/active', requireBursaryAuthority, async
   }
 });
 
+feesRouter.delete('/schedules/:scheduleId', requireRoles('SUPER_ADMIN'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const result = await deleteProgramFeeSchedule(
+      reqString(req.params.scheduleId, 'Schedule ID'),
+      req.user!.id,
+      clientIp(req)
+    );
+    return res.json({ success: true, ...result });
+  } catch (err) {
+    return handleFeeError(res, err);
+  }
+});
 feesRouter.get('/students/me/fees', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const studentId = resolveStudentId(req.user);
@@ -510,3 +914,6 @@ feesRouter.get('/students/:studentId/payments', async (req: AuthenticatedRequest
 });
 
 export default feesRouter;
+
+
+

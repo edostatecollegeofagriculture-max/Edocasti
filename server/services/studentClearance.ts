@@ -1,10 +1,12 @@
 import crypto from 'node:crypto';
 import { getPgClient } from '../neon';
 import { db } from '../db';
-import { resolveAcceptanceFeeAmount } from './acceptanceFee';
+
 import {
   getStudentFeesPg,
   getStudentPaymentHistoryPg,
+  listFeeWorkflowAssignments,
+  resolveSystemWorkflowFeeAmount,
 } from './fees';
 import {
   getMysqlPaystackAttempt,
@@ -29,7 +31,7 @@ export type ClearanceEvaluationStatus =
 export interface AcceptanceFeeResolution {
   feeCatalogItemId: string;
   feeName: string;
-  feeCode: 'ACCEPTANCE_FEE';
+  feeCode: string;
   amount: number;
   obligationId: string;
   obligationAmountDue: number;
@@ -201,18 +203,39 @@ function findLegacyVerifiedAcceptancePayment(
 
   return matches[0] || null;
 }
-function resolveStateAcceptanceFee(
+async function resolveStateAcceptanceFee(
   state: Record<string, any>,
   student: Record<string, any>
-): AcceptanceFeeResolution {
+): Promise<AcceptanceFeeResolution> {
+  const assignments = db.getDatabaseAdapter() === 'sqlite'
+    ? await listFeeWorkflowAssignments()
+    : [];
+
+  const acceptanceAssignments = assignments.filter(
+    (assignment: any) =>
+      assignment.systemCode === 'ACCEPTANCE_GENERAL' &&
+      assignment.isActive === true &&
+      Boolean(assignment.feeCatalogItemId) &&
+      assignment.feeItem?.isActive === true
+  );
+
+  if (acceptanceAssignments.length > 1) {
+    throw new ClearanceError(
+      'Multiple Fee Items are assigned to the acceptance workflow.',
+      'ACCEPTANCE_FEE_ASSIGNMENT_AMBIGUOUS',
+      409
+    );
+  }
+
+  const assignedFeeItemId = acceptanceAssignments[0]?.feeCatalogItemId || null;
+
   const catalogItems = (state.feeCatalogItems || [])
     .map(normalizeFeeCatalogItem)
     .filter(
       (item: Record<string, any>) =>
-        item.feeCode === 'ACCEPTANCE_FEE' &&
-        item.isActive &&
-        item.category.toUpperCase() === 'COMPULSORY' &&
-        item.feeType.toUpperCase() === 'ONE_TIME'
+        assignedFeeItemId !== null &&
+        item.id === assignedFeeItemId &&
+        item.isActive
     );
 
   // Recognise an existing, server-verified legacy acceptance payment.
@@ -236,7 +259,9 @@ function resolveStateAcceptanceFee(
       };
     }
     if (reset) {
-      const configuredAmount = money(resolveAcceptanceFeeAmount(state, student));
+      const configuredAmount = money(
+        (await resolveSystemWorkflowFeeAmount('ACCEPTANCE_GENERAL')) ?? 0
+      );
       if (configuredAmount > 0) {
         return {
           feeCatalogItemId: `legacy-acceptance-${String(student.id)}`,
@@ -312,32 +337,9 @@ function resolveStateAcceptanceFee(
     );
   }
 
+  // The published schedule establishes applicability only.
+  // The active Fee Item catalogue is the configured price source.
   const scheduleItem = scheduleItems[0];
-  const amountOverride = field(scheduleItem, 'amountOverride', 'amount_override');
-  const effectiveAmount = field(scheduleItem, 'effectiveAmount', 'effective_amount');
-  const baseAmount = field(scheduleItem, 'baseAmountSnapshot', 'base_amount_snapshot');
-  const scheduledAmount = money(
-    amountOverride !== null && amountOverride !== undefined
-      ? amountOverride
-      : effectiveAmount !== null && effectiveAmount !== undefined
-        ? effectiveAmount
-        : baseAmount
-  );
-  if (!Number.isFinite(scheduledAmount) || scheduledAmount <= 0) {
-    throw new ClearanceError(
-      'The published acceptance-fee schedule item has an invalid amount.',
-      'ACCEPTANCE_FEE_INVALID_SCHEDULE_AMOUNT',
-      409
-    );
-  }
-  if (Math.abs(scheduledAmount - catalogItem.amount) > 0.001) {
-    throw new ClearanceError(
-      'The catalog and published schedule acceptance-fee amounts do not match.',
-      'ACCEPTANCE_FEE_AMOUNT_MISMATCH',
-      409
-    );
-  }
-
   const obligations = (state.studentFeeObligations || []).filter(
     (obligation: any) =>
       text(field(obligation, 'studentId', 'student_id')) === text(student.id) &&
@@ -360,14 +362,13 @@ function resolveStateAcceptanceFee(
 
   const obligation = obligations[0];
   const amountDue = money(field(obligation, 'amountDue', 'amount_due'));
-  if (Math.abs(amountDue - catalogItem.amount) > 0.001) {
+  if (!Number.isFinite(amountDue) || amountDue <= 0) {
     throw new ClearanceError(
-      'The acceptance-fee obligation does not match the authoritative catalog amount.',
-      'ACCEPTANCE_FEE_OBLIGATION_AMOUNT_MISMATCH',
+      'The existing acceptance-fee obligation has an invalid amount.',
+      'ACCEPTANCE_FEE_OBLIGATION_INVALID_AMOUNT',
       409
     );
   }
-
   const obligationId = text(field(obligation, 'id', 'id'));
   const reset = latestAcceptanceReset(state, student, obligationId);
   const storedPaid = money(field(obligation, 'amountPaid', 'amount_paid'));
@@ -392,7 +393,7 @@ function resolveStateAcceptanceFee(
     feeCatalogItemId: catalogItem.id,
     feeName: catalogItem.name,
     feeCode: 'ACCEPTANCE_FEE',
-    amount: catalogItem.amount,
+    amount: amountDue,
     obligationId,
     obligationAmountDue: amountDue,
     obligationAmountPaid,
@@ -424,7 +425,7 @@ async function resolveRelationalAcceptanceFee(
       feeCatalogItemId: String(catalog.id),
       feeName: String(catalog.name),
       feeCode: 'ACCEPTANCE_FEE',
-      amount: money(catalog.amount),
+      amount: amountDue,
       obligationId: String(obligation.id),
       obligationAmountDue: amountDue,
       obligationAmountPaid: money(obligation.amount_paid),
@@ -486,18 +487,19 @@ async function resolveRelationalAcceptanceFee(
       }
       const row = result.rows[0];
       const catalogAmount = money(row.catalog_amount);
-      const scheduledAmount = money(
-        row.amount_override !== null && row.amount_override !== undefined
-          ? row.amount_override
-          : row.base_amount_snapshot
-      );
       const obligationAmount = money(row.amount_due);
       if (
         !Number.isFinite(catalogAmount) ||
         catalogAmount <= 0 ||
-        Math.abs(catalogAmount - scheduledAmount) > 0.001 ||
-        Math.abs(catalogAmount - obligationAmount) > 0.001
+        !Number.isFinite(obligationAmount) ||
+        obligationAmount <= 0
       ) {
+        throw new ClearanceError(
+          'The acceptance-fee catalogue or existing obligation amount is invalid.',
+          'ACCEPTANCE_FEE_INVALID_AMOUNT',
+          409
+        );
+      } {
         throw new ClearanceError(
           'The acceptance-fee catalog, schedule and obligation amounts do not match.',
           'ACCEPTANCE_FEE_AMOUNT_MISMATCH',
@@ -508,7 +510,7 @@ async function resolveRelationalAcceptanceFee(
         feeCatalogItemId: String(row.catalog_id),
         feeName: String(row.catalog_name),
         feeCode: 'ACCEPTANCE_FEE',
-        amount: catalogAmount,
+        amount: obligationAmount,
         obligationId: String(row.id),
         obligationAmountDue: obligationAmount,
         obligationAmountPaid: money(row.amount_paid),
@@ -534,7 +536,7 @@ export async function resolveAcceptanceFeeForStudent(
 ): Promise<AcceptanceFeeResolution> {
   const adapter = db.getDatabaseAdapter();
   if (adapter === 'sqlite' || adapter === 'json') {
-    return resolveStateAcceptanceFee(state, student);
+    return await resolveStateAcceptanceFee(state, student);
   }
   return resolveRelationalAcceptanceFee(student);
 }

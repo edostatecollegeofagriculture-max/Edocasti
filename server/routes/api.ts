@@ -39,7 +39,7 @@ import {
   validatePaystackTransaction,
   verifyPaystackTransaction,
 } from '../services/paystack';
-import { resolveDocumentCatalogFeeSafe, getStudentFeesPg, getStudentPaymentHistoryPg, resolveMysqlApplicationFee } from '../services/fees';
+import { resolveDocumentCatalogFeeSafe, getStudentFeesPg, getStudentPaymentHistoryPg, resolveMysqlApplicationFee, resolveAcceptanceFeeAmountFromRegistry, resolveApplicationFeeAmountFromRegistry } from '../services/fees';
 import { evaluateMysqlAcceptanceFeeEligibility } from '../services/registrationEligibility';
 import {
   buildStudentFeeSummary,
@@ -2474,43 +2474,6 @@ apiRouter.delete(
 
 // ==================== ADMISSIONS ====================
 
-function calculateAdmissionFeeTotal(
-  state: Record<string, any>,
-  programmeId: string,
-  level: string,
-  session: string
-): number | null {
-  const applicable: any[] = [];
-  for (const fee of state.feeSchedules || []) {
-    const amt = Number(fee.amount);
-    if (!Number.isFinite(amt)) continue;
-    if (
-      fee.session === session &&
-      (!fee.level || fee.level === 'All' || fee.level === level) &&
-      (!fee.programmeId || fee.programmeId === programmeId) &&
-      amt >= 0
-    ) {
-      applicable.push(fee);
-    }
-  }
-
-  const progCats = new Set(
-    applicable
-      .filter((fee) => fee.programmeId === programmeId)
-      .map((fee) => String(fee.category || '').trim().toLowerCase())
-  );
-
-  const toCharge = applicable.filter(
-    (fee) => Boolean(fee.programmeId) || !progCats.has(String(fee.category || '').trim().toLowerCase())
-  );
-  if (toCharge.length === 0) {
-    const acc = Number(requireSetting(state, 'acceptanceFee', 'Acceptance Fee'));
-    return acc + 45000;
-  }
-  const total = toCharge.reduce((sum, f) => sum + Number(f.amount), 0);
-  return total > 0 ? total : Number(requireSetting(state, 'acceptanceFee', 'Acceptance Fee')) + 45000;
-}
-
 function isFeeManagementEnabled(): boolean {
   return process.env.FEE_MANAGEMENT_ENABLED === 'true';
 }
@@ -2522,12 +2485,11 @@ function buildMatriculationNumber(state: Record<string, any>, qual: string, sess
   return `ECANR/${year}/${levelCode}/${seq}`;
 }
 
-function migrateApplicantToStudent(
+async function migrateApplicantToStudent(
   state: Record<string, any>,
   app: Record<string, any>,
-  applicantUser: Record<string, any>,
-  createLegacyInvoice = true
-): Record<string, any> {
+  applicantUser: Record<string, any>
+): Promise<Record<string, any>> {
   const prog = (state.programmes || []).find((p: any) => p.id === app.programmeId);
   const dept = (state.departments || []).find((d: any) => d.id === prog?.departmentId);
 
@@ -2550,6 +2512,10 @@ function migrateApplicantToStudent(
     : 'Parent/Guardian';
 
   const nowMs = Date.now();
+  const acceptanceFeeAmount = await resolveAcceptanceFeeAmountFromRegistry();
+  if (acceptanceFeeAmount == null || !Number.isFinite(acceptanceFeeAmount) || acceptanceFeeAmount <= 0) {
+    throw new Error('Acceptance Fee is not configured in the Fee Item catalogue. Student creation cannot continue.');
+  }
   const studentRecord: Record<string, any> = {
     id: `std-${nowMs}`,
     matricNumber: matric,
@@ -2572,7 +2538,7 @@ function migrateApplicantToStudent(
     cgpa: 0.0,
     totalCreditsEarned: 0,
     acceptanceFeePaid: Boolean(app.acceptanceFeePaid),
-    acceptanceFeeAmount: Number(requireSetting(state, 'acceptanceFee', 'Acceptance Fee')),
+    acceptanceFeeAmount,
     postAdmissionDocuments: Array.isArray(app.uploadedDocuments)
       ? app.uploadedDocuments.map((d: any) => ({ ...d }))
       : [],
@@ -2584,33 +2550,6 @@ function migrateApplicantToStudent(
     applicantUser.photoUrl = app.photoUrl;
   }
 
-  if (createLegacyInvoice) {
-    const legacyTotal = calculateAdmissionFeeTotal(state, app.programmeId, admissionLevel, admissionSession) || 60000;
-    const includesAcceptanceInLegacy = (state.feeSchedules || []).some(
-      (fee: any) =>
-        fee.session === admissionSession &&
-        (!fee.level || fee.level === 'All' || fee.level === admissionLevel) &&
-        (!fee.programmeId || fee.programmeId === app.programmeId) &&
-        String(fee.category || '').trim().toLowerCase() === 'acceptance'
-    );
-    const due = new Date(Date.now() + 30 * 86400 * 1000).toISOString().slice(0, 10);
-    const inv = {
-      id: `inv-${nowMs}`,
-      invoiceNumber: `INV/${admissionSession.slice(0, 4)}/${randomInt(10000, 99999)}`,
-      studentId: studentRecord.id,
-      session: admissionSession,
-      title: `${studentRecord.level} Academic Session Consolidated Fees`,
-      amount: legacyTotal,
-      amountPaid: 0,
-      status: 'UNPAID',
-      isConsolidatedGrouping: true,
-      includesAcceptance: includesAcceptanceInLegacy,
-      dueDate: due,
-      createdAt: utcNowIso(),
-    };
-    if (!Array.isArray(state.invoices)) state.invoices = [];
-    state.invoices.push(inv);
-  }
 
   return studentRecord;
 }
@@ -3293,12 +3232,8 @@ apiRouter.post('/admissions/apply', async (req: AuthenticatedRequest, res: Respo
     ? existing.applicationNumber
     : `ECANR/${sessionYear}/${levelCode}/${String(apps.length + 1).padStart(4, '0')}`;
 
-  const cmsFeeAmount =
-    certLevel === 'Basic'
-      ? Number(requireSetting(state, 'basicApplicationFee', 'Basic Application Fee'))
-      : certLevel === 'HND'
-      ? Number(requireSetting(state, 'hndApplicationFee', 'HND Application Fee'))
-      : Number(requireSetting(state, 'ndApplicationFee', 'ND Application Fee'));
+  const applicationFeeLevel = certLevel === 'Basic' ? 'Basic' : certLevel === 'HND' ? 'HND' : 'ND';
+  const cmsFeeAmount = Number((await resolveApplicationFeeAmountFromRegistry(applicationFeeLevel)) ?? 0);
 
   if (!Number.isFinite(cmsFeeAmount) || cmsFeeAmount <= 0) {
     return res.status(400).json({
@@ -3894,13 +3829,21 @@ apiRouter.post('/admissions/:appId/accept-offer', authenticateToken, async (req:
   }
 
   const feeEnabled = isFeeManagementEnabled();
+  if (!feeEnabled) {
+    res.status(503);
+    return await sendJsonAfterPersistence(res, {
+      success: false,
+      code: 'FEE_MANAGEMENT_DISABLED',
+      message: 'Admissions are temporarily unavailable because Fee Management is disabled. Enable Fee Management and configure the applicable fees in the Fee Item catalogue before accepting applicants.',
+    });
+  }
   const existingStudent = (state.students || []).some((s: any) => s.userId === user.id);
   const applicantUser = (state.users || []).find((u: any) => u.id === user.id) || user;
   try {
     app.status = 'ACCEPTED';
     app.offerResponse = 'ACCEPTED';
     app.offerRespondedAt = utcNowIso();
-    const studentRecord = migrateApplicantToStudent(state, app, applicantUser, !feeEnabled);
+    const studentRecord = await migrateApplicantToStudent(state, app, applicantUser);
     if (feeEnabled && !existingStudent) {
       app.feeActivationRequiredAt = utcNowIso();
     }
@@ -3992,21 +3935,18 @@ apiRouter.post(
     const existingStudent = (state.students || []).some((s: any) => s.userId === applicantUser.id);
 
     if (!feeEnabled) {
-      const total = calculateAdmissionFeeTotal(state, app.programmeId, admissionLevel, app.session);
-      if (total === null) {
-        const progCode = programme?.code || 'this programme';
-        res.status(400); return await sendJsonAfterPersistence(res, {
-          success: false,
-          message: `No applicable legacy fee schedule is configured for ${progCode} (${admissionLevel}) for ${app.session}.`,
-        });
-      }
+      res.status(503);
+      return await sendJsonAfterPersistence(res, {
+        success: false,
+        code: 'FEE_MANAGEMENT_DISABLED',
+        message: 'Admissions are temporarily unavailable because Fee Management is disabled. Enable Fee Management and configure the applicable fees in the Fee Item catalogue before accepting applicants.',
+      });
     }
-
     const actor = req.user!;
     const ip = clientIp(req);
     try {
       app.status = 'ACCEPTED';
-      const studentRecord = migrateApplicantToStudent(state, app, applicantUser, !feeEnabled);
+      const studentRecord = await migrateApplicantToStudent(state, app, applicantUser);
       if (feeEnabled && !existingStudent) {
         app.feeActivationRequiredAt = utcNowIso();
       }
@@ -6833,7 +6773,7 @@ apiRouter.post(
         res.status(409); return await sendJsonAfterPersistence(res, {
           success: false,
           message: eligibility.eligible
-            ? 'Final certificate can only be issued to graduated students. Student has met all academic graduation requirements Ã¢â‚¬â€ approve graduation in Registrar: Academic Progression Ã¢â€ â€™ Graduation Review first.'
+            ? 'Final certificate can only be issued to graduated students. Student has met all academic graduation requirements ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â approve graduation in Registrar: Academic Progression ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ Graduation Review first.'
             : eligibility.blockedReason
             ? `Final certificate can only be issued to graduated students. ${eligibility.blockedReason}`
             : 'Final certificate can only be issued to graduated students.',
@@ -6872,11 +6812,11 @@ apiRouter.post(
     if (!gate.eligible) {
       const docLabel = docType === 'FINAL_CERTIFICATE' ? 'certificate' : 'transcript';
       const detailText = gate.blockingItems
-        .map((b) => `${b.title}: â‚¦${b.balanceRemaining.toLocaleString('en-NG')}`)
+        .map((b) => `${b.title}: Ã¢â€šÂ¦${b.balanceRemaining.toLocaleString('en-NG')}`)
         .join('; ');
       res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
-        message: `Cannot generate ${docLabel}: ${gate.blockingItems.length} unpaid fee item(s) Ã¢â‚¬â€ ${detailText}.`,
+        message: `Cannot generate ${docLabel}: ${gate.blockingItems.length} unpaid fee item(s) ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â ${detailText}.`,
         blockingItems: gate.blockingItems,
         pendingVerificationItems: gate.pendingVerificationItems,
         statusLines: gate.statusLines,
@@ -7054,11 +6994,10 @@ apiRouter.delete(
  * truth or bypassing published programme fee schedules.
  */
 function rejectLegacyFinanceMutationOnMysql(res: Response, action: string): boolean {
-  if (db.getDatabaseAdapter() !== 'mysql') return false;
   res.status(409).json({
     success: false,
     code: 'AUTHORITATIVE_FEE_LEDGER_REQUIRED',
-    message: `${action} is disabled on the MySQL deployment. Manage fee items in the Bursary Fee Catalogue, publish the applicable programme fee schedule, and use the student fee ledger.`,
+    message: `${action} is disabled. Manage fee amounts through the Fee Item catalogue, publish the applicable programme fee schedule, and use the student fee ledger.`,
   });
   return true;
 }
@@ -7075,6 +7014,10 @@ apiRouter.post(
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
   async (req: AuthenticatedRequest, res: Response) => {
+    return res.status(409).json({
+      success: false,
+      message: 'Legacy fee schedules are read-only. Manage fees through Fee Items and Fee Schedules.',
+    });
     if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy fee schedule creation')) return;
     const body = req.body || {};
     const state = db.getState();
@@ -7138,6 +7081,10 @@ apiRouter.put(
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
   async (req: AuthenticatedRequest, res: Response) => {
+    return res.status(409).json({
+      success: false,
+      message: 'Legacy fee schedules are read-only. Manage fees through Fee Items and Fee Schedules.',
+    });
     if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy fee schedule editing')) return;
     const feeId = String(req.params.feeId || '');
     const state = db.getState();
@@ -7219,6 +7166,10 @@ apiRouter.delete(
   authenticateToken,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'BURSAR'),
   async (req: AuthenticatedRequest, res: Response) => {
+    return res.status(409).json({
+      success: false,
+      message: 'Legacy fee schedules are read-only. Manage fees through Fee Items and Fee Schedules.',
+    });
     if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy fee schedule deletion')) return;
     const feeId = String(req.params.feeId || '');
     const schedules = db.getState().feeSchedules || [];
@@ -8820,7 +8771,6 @@ apiRouter.post(
       return res.status(400).json({ success: false, message: 'Use the email address associated with your signed-in account.' });
     }
 
-    const settingKey = level === 'Basic' ? 'basicApplicationFee' : level === 'HND' ? 'hndApplicationFee' : 'ndApplicationFee';
     let amount: number;
     let feeCatalogItemId: string | null = null;
     let feeCodeSnapshot: string | null = null;
@@ -8831,7 +8781,11 @@ apiRouter.post(
         feeCatalogItemId = designatedFee.id;
         feeCodeSnapshot = designatedFee.feeCode;
       } else {
-        amount = Number(requireSetting(state, settingKey, `${level} Application Fee`));
+        const registryAmount = await resolveApplicationFeeAmountFromRegistry(level);
+        if (registryAmount == null) {
+          throw new Error('The selected application fee is not configured in the Fee Item catalogue.');
+        }
+        amount = registryAmount;
       }
       if (!Number.isFinite(amount) || amount <= 0) throw new Error('Invalid configured fee.');
     } catch (error: any) {

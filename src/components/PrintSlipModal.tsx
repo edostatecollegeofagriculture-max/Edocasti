@@ -540,16 +540,16 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
                         <tr>
                           <th className="p-2">Fee Item</th>
                           <th className="p-2">Description</th>
-                          <th className="p-2 text-right">Amount (â‚¦)</th>
+                          <th className="p-2 text-right">Amount (₦)</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200 tabular-nums">
                         {data.feeItems.map((item: any, idx: number) => (
                           <tr key={item.feeCode || item.id || idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
-                            <td className="p-2 font-semibold text-slate-900">{item.feeName || 'Unallocated payment â€“ see Bursary'}</td>
-                            <td className="p-2 text-slate-600">{item.description || 'â€”'}</td>
+                            <td className="p-2 font-semibold text-slate-900">{item.feeName || 'Unallocated payment - see Bursary'}</td>
+                            <td className="p-2 text-slate-600">{item.description || '-'}</td>
                             <td className="p-2 text-right font-bold text-slate-900">
-                              â‚¦{Number(item.amount || 0).toLocaleString('en-NG')}
+                              ₦{Number(item.amount || 0).toLocaleString('en-NG')}
                             </td>
                           </tr>
                         ))}
@@ -559,7 +559,7 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
                           <tr className="bg-emerald-50 border-t-2 border-emerald-800">
                             <td className="p-2 font-bold text-emerald-900" colSpan={2}>Total</td>
                             <td className="p-2 text-right font-black text-emerald-900 tabular-nums">
-                              â‚¦{Number(
+                              ₦{Number(
                                 data.feeItems.reduce((sum: number, it: any) => sum + Number(it.amount || 0), 0)
                               ).toLocaleString('en-NG')}
                             </td>
@@ -572,7 +572,7 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
                   <div className="border border-slate-200 rounded-lg bg-slate-50 px-3 py-2 flex items-center justify-between gap-3">
                     <div>
                       <div className="font-semibold text-slate-900">
-                        {data.receiptDetails?.feeDescription || data.feeName || data.feeItem || data.description || 'Unallocated payment â€“ see Bursary'}
+                        {data.receiptDetails?.feeDescription || data.feeName || data.feeItem || data.description || 'Unallocated payment - see Bursary'}
                       </div>
                       {data.feeCode && (
                         <div className="text-[10px] font-mono text-slate-500 mt-0.5">Code: {data.feeCode}</div>
@@ -581,7 +581,7 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
                     <div className="text-right">
                       <div className="text-[10px] uppercase text-slate-500">Amount</div>
                       <div className="font-black text-slate-900 tabular-nums">
-                        â‚¦{Number(data.amount || 0).toLocaleString('en-NG')}
+                        ₦{Number(data.amount || 0).toLocaleString('en-NG')}
                       </div>
                     </div>
                   </div>

@@ -1222,6 +1222,167 @@ class ApiService {
   // New PostgreSQL Fee Management API
   // Kept separate from the legacy Finance and Remita endpoints.
 
+  getFeeDesignations(params?: { includeInactive?: boolean }) {
+    const query = new URLSearchParams(
+      params as Record<string, string>
+    ).toString();
+
+    return this.request<{
+      success: boolean;
+      designations: Array<{
+        code: string;
+        displayName: string;
+        description?: string | null;
+        workflowType?: string | null;
+        amount?: number | null;
+        isActive: boolean;
+        isSystem: boolean;
+      }>;
+    }>(`/fees/designations${query ? `?${query}` : ''}`);
+  }
+
+  createFeeDesignation(payload: {
+    code: string;
+    displayName: string;
+    description?: string;
+  }) {
+    return this.request('/fees/designations', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateFeeDesignation(code: string, payload: {
+    displayName?: string;
+    description?: string;
+  }) {
+    return this.request(`/fees/designations/${encodeURIComponent(code)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateFeeDesignationAmount(code: string, amount: number) {
+    return this.request(`/fees/designations/${encodeURIComponent(code)}/amount`, {
+      method: 'PATCH',
+      body: JSON.stringify({ amount }),
+    });
+  }
+
+  setFeeDesignationActive(code: string, isActive: boolean) {
+    return this.request(`/fees/designations/${encodeURIComponent(code)}/active`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isActive }),
+    });
+  }
+
+  deleteFeeDesignation(code: string) {
+    return this.request(`/fees/designations/${encodeURIComponent(code)}`, {
+      method: 'DELETE',
+    });
+  }
+  getPublicAdmissionFees() {
+    return this.request<{
+      success: boolean;
+      fees: Array<{
+        systemCode: string | null;
+        workflowKey: string;
+        contextKey: string;
+        name: string;
+        amount: number;
+      }>;
+    }>('/fees/public-admission-fees');
+  }
+  getFeeWorkflowAssignments() {
+    return this.request<{
+      success: boolean;
+      data: Array<{
+        id: string;
+        workflowKey: string;
+        contextKey: string;
+        feeCatalogItemId: string | null;
+        isActive: boolean;
+        feeItem: { id: string; name: string; amount: number; isActive: boolean } | null;
+      }>;
+    }>('/fees/workflow-assignments');
+  }
+
+  saveFeeWorkflowAssignment(payload: {
+    workflowKey: string;
+    contextKey?: string;
+    feeCatalogItemId: string | null;
+    isActive?: boolean;
+  }) {
+    return this.request('/fees/workflow-assignments', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateFeeWorkflowAssignment(assignmentId: string, payload: {
+    workflowKey: string;
+    contextKey?: string;
+    feeCatalogItemId: string | null;
+    isActive?: boolean;
+  }) {
+    return this.request(
+      `/fees/workflow-assignments/${encodeURIComponent(assignmentId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+  deleteFeeWorkflowAssignment(assignmentId: string) {
+    return this.request(
+      `/fees/workflow-assignments/${encodeURIComponent(assignmentId)}`,
+      { method: 'DELETE' }
+    );
+  }
+  getFeeWorkflowKeyOptions() {
+    return this.request<{
+      success: boolean;
+      data: Array<{
+        id: string;
+        workflowKey: string;
+        contextKey: string;
+        isActive: boolean;
+        createdAt: string;
+        updatedAt: string;
+      }>;
+    }>('/fees/workflow-key-options');
+  }
+
+  createFeeWorkflowKeyOption(payload: {
+    workflowKey: string;
+    contextKey: string;
+  }) {
+    return this.request('/fees/workflow-key-options', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateFeeWorkflowKeyOption(optionId: string, payload: {
+    workflowKey: string;
+    contextKey: string;
+    isActive: boolean;
+  }) {
+    return this.request(
+      `/fees/workflow-key-options/${encodeURIComponent(optionId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  deleteFeeWorkflowKeyOption(optionId: string) {
+    return this.request(
+      `/fees/workflow-key-options/${encodeURIComponent(optionId)}`,
+      { method: 'DELETE' }
+    );
+  }
   getNewFeeCatalog(params?: { includeInactive?: boolean }) {
     const query = new URLSearchParams(
       params as Record<string, string>
@@ -1261,6 +1422,7 @@ class ApiService {
       isActive: boolean;
       description: string;
       chargeMode: 'ACADEMIC' | 'ON_REQUEST' | null;
+      feeCode: string | null;
     }>
   ) {
     return this.request<{
@@ -1326,6 +1488,23 @@ class ApiService {
     });
   }
 
+  updateNewFeeSchedule(
+    id: string,
+    payload: {
+      programmeId: string;
+      session: string;
+      level: string;
+    }
+  ) {
+    return this.request<{
+      success: boolean;
+      schedule?: ProgramFeeSchedule;
+      [key: string]: unknown;
+    }>(`/fees/schedules/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  }
   addNewFeeScheduleItem(
     scheduleId: string,
     payload: {
@@ -1418,6 +1597,17 @@ class ApiService {
     });
   }
 
+  deleteNewFeeSchedule(id: string) {
+    return this.request<{
+      success: boolean;
+      id: string;
+      deleted: boolean;
+      permanentlyDeleted: boolean;
+      detachedScheduleItems: number;
+    }>(`/fees/schedules/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  }
   getMyFeeObligations() {
     return this.request<{
       success: boolean;
@@ -1919,3 +2109,5 @@ createFeeWaiver(payload: { studentId: string; feeItemId: string; amount: number;
 }
 
 export const api = new ApiService();
+
+

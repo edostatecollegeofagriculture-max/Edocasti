@@ -50,6 +50,9 @@ const ALLOWED_MIGRATIONS: readonly string[] = [
   '011_staging_durable_application_state',
   '012_document_fee_catalog_codes',
   '013_fee_catalog_charge_mode',
+  '014_fee_designation_registry',
+  '015_fee_designation_amount',
+  '016_fee_designation_custom_workflow',
 ];
 
 /**

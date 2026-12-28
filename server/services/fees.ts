@@ -1,15 +1,35 @@
+import {
+  createSqliteFeeDesignation,
+  listSqliteFeeDesignations,
+  updateSqliteFeeDesignation,
+  updateSqliteFeeDesignationAmount,
+  setSqliteFeeDesignationActive,
+  deleteSqliteFeeDesignation
+} from './sqliteFeeRepository';
+
+import {
+  createMysqlFeeDesignation,
+  listMysqlFeeDesignations,
+  updateMysqlFeeDesignation,
+  updateMysqlFeeDesignationAmount,
+  setMysqlFeeDesignationActive,
+  deleteMysqlFeeDesignation
+} from './mysqlFeeRepository';
+
 import crypto from 'node:crypto';
 import { getPgClient } from '../neon';
 import { db } from '../db';
+
 import {
   listSqliteFeeCatalogItems,
   createSqliteFeeCatalogItem,
   updateSqliteFeeCatalogItem,
   designateSqliteFeeCatalogItem,
-  deactivateSqliteFeeCatalogItem,
+  deleteSqliteFeeCatalogItem,
   listSqliteProgramFeeSchedules,
   getSqliteProgramFeeSchedule,
   createSqliteProgramFeeSchedule,
+  updateSqliteProgramFeeSchedule,
   addSqliteFeeScheduleItem,
   updateSqliteFeeScheduleItem,
   removeSqliteFeeScheduleItem,
@@ -17,8 +37,24 @@ import {
   publishSqliteProgramFeeSchedule,
   unpublishSqliteProgramFeeSchedule,
   setSqliteFeeScheduleActive,
-} from './sqliteFeeRepository';
-import { listMysqlFeeCatalogItems, createMysqlFeeCatalogItem, updateMysqlFeeCatalogItem, designateMysqlFeeCatalogItem, resolveMysqlDesignatedDocumentFee, deleteMysqlFeeCatalogItem, listMysqlProgramFeeSchedules, getMysqlProgramFeeSchedule, createMysqlProgramFeeSchedule, addMysqlFeeScheduleItem, updateMysqlFeeScheduleItem, removeMysqlFeeScheduleItem, cloneMysqlProgramFeeSchedule, publishMysqlProgramFeeSchedule, unpublishMysqlProgramFeeSchedule, setMysqlFeeScheduleActive, getMysqlStudentFees, getMysqlStudentPaymentHistory, recordMysqlFeePayment, generateMysqlStudentFeeObligations, activateMysqlAdmissionFeeObligations, listMysqlRetryableAdmissionFeeActivations, createMysqlPaystackAttempt, getMysqlPaystackAttempt, settleMysqlPaystackAttempt, updateMysqlPaystackAttemptCheckout, closeMysqlPaystackAttempt, createMysqlDocumentFeeObligation, getMysqlDocumentRequests, getMysqlDocumentRequestByDocumentId, markMysqlDocumentRequestIssued } from './mysqlFeeRepository';
+  deleteSqliteFeeSchedule,
+  listSqliteFeeWorkflowAssignments,
+  saveSqliteFeeWorkflowAssignment,
+  updateSqliteFeeWorkflowAssignment,
+  deleteSqliteFeeWorkflowAssignment,
+  resolveSqliteWorkflowFeeAmount,
+  resolveSqliteSystemWorkflowFeeAmount,
+  listSqliteFeeWorkflowKeyOptions,
+  createSqliteFeeWorkflowKeyOption,
+  updateSqliteFeeWorkflowKeyOption,
+  deleteSqliteFeeWorkflowKeyOption,
+  generateSqliteStudentFeeObligations,
+  startSqliteAdmissionFeeActivation,
+  failSqliteAdmissionFeeActivation,
+  completeSqliteAdmissionFeeActivation,
+  listSqliteRetryableAdmissionFeeActivations,} from './sqliteFeeRepository';
+import { listMysqlFeeCatalogItems, createMysqlFeeCatalogItem, updateMysqlFeeCatalogItem, designateMysqlFeeCatalogItem, resolveMysqlDesignatedDocumentFee, deleteMysqlFeeCatalogItem, listMysqlProgramFeeSchedules, getMysqlProgramFeeSchedule, createMysqlProgramFeeSchedule, addMysqlFeeScheduleItem, updateMysqlFeeScheduleItem, removeMysqlFeeScheduleItem, cloneMysqlProgramFeeSchedule, publishMysqlProgramFeeSchedule, unpublishMysqlProgramFeeSchedule, setMysqlFeeScheduleActive, getMysqlStudentFees, getMysqlStudentPaymentHistory, recordMysqlFeePayment, generateMysqlStudentFeeObligations, activateMysqlAdmissionFeeObligations, listMysqlRetryableAdmissionFeeActivations, createMysqlPaystackAttempt, getMysqlPaystackAttempt, settleMysqlPaystackAttempt, updateMysqlPaystackAttemptCheckout, closeMysqlPaystackAttempt, createMysqlDocumentFeeObligation, getMysqlDocumentRequests, getMysqlDocumentRequestByDocumentId, markMysqlDocumentRequestIssued
+} from './mysqlFeeRepository';
 
 function reqText(value: unknown, field: string, maxLen = 150): string {
   if (typeof value !== 'string') {
@@ -130,7 +166,8 @@ export const APPLICATION_FEE_CODES = {
 export type DesignatedFeeCode =
   | DesignatedDocumentFeeCode
   | typeof ACCEPTANCE_FEE_CODE
-  | (typeof APPLICATION_FEE_CODES)[keyof typeof APPLICATION_FEE_CODES];
+  | (typeof APPLICATION_FEE_CODES)[keyof typeof APPLICATION_FEE_CODES]
+  | (string & {});
 
 export const ALLOWED_DESIGNATED_FEE_CODES = new Set<string>([
   DOCUMENT_FEE_CODES.TRANSCRIPT,
@@ -171,6 +208,12 @@ function normalizeOptionalFeeCode(value: unknown): DesignatedFeeCode | null {
   const clean = value.trim().toUpperCase();
   if (!clean) return null;
   if (!ALLOWED_DESIGNATED_FEE_CODES.has(clean)) {
+    if (
+      db.getDatabaseAdapter() === 'sqlite' &&
+      /^[A-Z0-9_]{1,64}$/.test(clean)
+    ) {
+      return null;
+    }
     throw new Error(
       `Invalid fee code "${clean}". Select one of the supported designated fee codes.`
     );
@@ -188,6 +231,34 @@ function normalizeRequiredFeeCode(value: unknown): DesignatedFeeCode {
   return code;
 }
 
+async function resolveOptionalFeeCode(value: unknown): Promise<DesignatedFeeCode | null> {
+  const normalized = normalizeOptionalFeeCode(value);
+  if (normalized) return normalized;
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') throw new Error('Fee code must be text.');
+
+  const clean = value.trim().toUpperCase();
+  if (!clean) return null;
+  if (!/^[A-Z0-9_]{1,64}$/.test(clean)) {
+    throw new Error('Invalid fee designation code.');
+  }
+
+  const designations = await listFeeDesignations();
+  const designation = designations.find((entry: any) => entry.code === clean);
+  const active = ['true', '1'].includes(String(designation?.isActive).toLowerCase());
+  const system = ['true', '1'].includes(String(designation?.isSystem).toLowerCase());
+
+  if (!designation || !active || system || designation.workflowType != null) {
+    throw new Error(`Fee designation "${clean}" is unavailable for Fee Item assignment.`);
+  }
+  return clean as DesignatedFeeCode;
+}
+
+async function resolveRequiredFeeCode(value: unknown): Promise<DesignatedFeeCode> {
+  const code = await resolveOptionalFeeCode(value);
+  if (!code) throw new Error('A valid designated fee code is required.');
+  return code;
+}
 function mapCatalogRow(row: Record<string, any>) {
   return {
     id: row.id,
@@ -248,7 +319,7 @@ export async function createFeeCatalogItem(params: {
   if (params.category !== 'COMPULSORY' && params.category !== 'OPTIONAL') {
     throw new Error('Invalid fee category.');
   }
-  const cleanFeeCode = normalizeOptionalFeeCode(params.feeCode);
+  const cleanFeeCode = await resolveOptionalFeeCode(params.feeCode);
   let cleanDesc = '';
   if (params.description !== undefined && params.description !== null) {
     if (typeof params.description !== 'string' || params.description.length > 5000) {
@@ -332,13 +403,14 @@ export async function updateFeeCatalogItem(
   const cid = reqText(itemId, 'Fee catalog ID', 256);
   if (db.getDatabaseAdapter() === 'sqlite') {
     const clean: Record<string, any> = {};
-    const allowed = new Set(['name', 'amount', 'feeType', 'category', 'isActive', 'description', 'chargeMode']);
+    const allowed = new Set(['name', 'amount', 'feeType', 'category', 'isActive', 'description', 'chargeMode', 'feeCode']);
     for (const key of Object.keys(updates || {})) {
       if (!allowed.has(key)) throw new Error('Unsupported fee catalog field: ' + key);
     }
     if ('name' in updates) clean.name = reqText(updates.name, 'Fee name', 255);
     if ('chargeMode' in updates) { if (updates.chargeMode !== null && updates.chargeMode !== 'ACADEMIC' && updates.chargeMode !== 'ON_REQUEST') throw new Error('Invalid fee charging mode.'); clean.chargeMode = updates.chargeMode; }
     if ('amount' in updates) clean.amount = validateAmount(updates.amount);
+    if ('feeCode' in updates) clean.feeCode = await resolveOptionalFeeCode(updates.feeCode);
     if ('feeType' in updates) { if (updates.feeType !== 'ONE_TIME' && updates.feeType !== 'PER_SESSION') throw new Error('Invalid fee type.'); clean.feeType = updates.feeType; }
     if ('category' in updates) { if (updates.category !== 'COMPULSORY' && updates.category !== 'OPTIONAL') throw new Error('Invalid fee category.'); clean.category = updates.category; }
     if ('isActive' in updates) { if (typeof updates.isActive !== 'boolean') throw new Error('Active status must be true or false.'); clean.isActive = updates.isActive; }
@@ -353,6 +425,7 @@ export async function updateFeeCatalogItem(
     }
     if ('name' in updates) clean.name = reqText(updates.name, 'Fee name', 255);
     if ('amount' in updates) clean.amount = validateAmount(updates.amount);
+    if ('feeCode' in updates) clean.feeCode = await resolveOptionalFeeCode(updates.feeCode);
     if ('feeType' in updates) {
       if (updates.feeType !== 'ONE_TIME' && updates.feeType !== 'PER_SESSION') throw new Error('Invalid fee type.');
       clean.feeType = updates.feeType;
@@ -473,7 +546,7 @@ export async function designateFeeCatalogItem(
 ) {
   const actor = reqText(actorUserId, 'Actor user ID', 256);
   const cid = reqText(itemId, 'Fee catalog ID', 256);
-  const targetCode = normalizeRequiredFeeCode(feeCodeInput);
+  const targetCode = await resolveRequiredFeeCode(feeCodeInput);
   if (db.getDatabaseAdapter() === 'sqlite') return db.withSqliteDatabase(database => designateSqliteFeeCatalogItem(database, actor, cid, targetCode, ipAddress));
   if (db.getDatabaseAdapter() === 'mysql') return designateMysqlFeeCatalogItem(actor, cid, targetCode, ipAddress);
 
@@ -575,6 +648,14 @@ export async function resolveMysqlApplicationFee(level: string) {
       error.statusCode = 409;
       throw error;
     }
+    const designations = await listFeeDesignations();
+    const designation = designations.find((entry: any) => entry.code === feeCode);
+    const configuredAmount = Number(designation?.amount);
+
+    if (Number.isFinite(configuredAmount) && configuredAmount > 0) {
+      return { ...item, amount: configuredAmount };
+    }
+
     return item;
   } catch (error: any) {
     if (error?.statusCode) throw error;
@@ -584,6 +665,148 @@ export async function resolveMysqlApplicationFee(level: string) {
   }
 }
 
+
+export async function listFeeWorkflowAssignments() {
+  if (db.getDatabaseAdapter() !== 'sqlite') {
+    throw new Error('Workflow assignments are currently available only with SQLite.');
+  }
+  return db.withSqliteDatabase(database =>
+    listSqliteFeeWorkflowAssignments(database)
+  );
+}
+
+export async function listFeeWorkflowKeyOptions(includeInactive = true) {
+  if (db.getDatabaseAdapter() !== 'sqlite') {
+    throw new Error('Workflow Key options are currently available only with SQLite.');
+  }
+  return db.withSqliteDatabase(database =>
+    listSqliteFeeWorkflowKeyOptions(database, includeInactive)
+  );
+}
+
+export async function createFeeWorkflowKeyOption(params: {
+  workflowKey: string;
+  contextKey: string;
+  actorUserId: string;
+  ipAddress?: string | null;
+}) {
+  if (db.getDatabaseAdapter() !== 'sqlite') {
+    throw new Error('Workflow Key options are currently available only with SQLite.');
+  }
+  return db.withSqliteDatabase(database =>
+    createSqliteFeeWorkflowKeyOption(database, params)
+  );
+}
+
+export async function updateFeeWorkflowKeyOption(
+  optionId: string,
+  params: {
+    workflowKey: string;
+    contextKey: string;
+    isActive: boolean;
+    actorUserId: string;
+    ipAddress?: string | null;
+  }
+) {
+  if (db.getDatabaseAdapter() !== 'sqlite') {
+    throw new Error('Workflow Key options are currently available only with SQLite.');
+  }
+  return db.withSqliteDatabase(database =>
+    updateSqliteFeeWorkflowKeyOption(database, optionId, params)
+  );
+}
+
+export async function deleteFeeWorkflowKeyOption(
+  optionId: string,
+  actorUserId: string,
+  ipAddress: string | null = null
+) {
+  if (db.getDatabaseAdapter() !== 'sqlite') {
+    throw new Error('Workflow Key options are currently available only with SQLite.');
+  }
+  return db.withSqliteDatabase(database =>
+    deleteSqliteFeeWorkflowKeyOption(database, optionId, actorUserId, ipAddress)
+  );
+}
+export async function saveFeeWorkflowAssignment(params: {
+  workflowKey: string;
+  contextKey?: string;
+  feeCatalogItemId: string | null;
+  isActive?: boolean;
+  actorUserId: string;
+  ipAddress?: string | null;
+}) {
+  if (db.getDatabaseAdapter() !== 'sqlite') {
+    throw new Error('Workflow assignments are currently available only with SQLite.');
+  }
+  return db.withSqliteDatabase(database =>
+    saveSqliteFeeWorkflowAssignment(database, params)
+  );
+}
+
+export async function updateFeeWorkflowAssignment(
+  assignmentId: string,
+  params: {
+    workflowKey: string;
+    contextKey?: string;
+    feeCatalogItemId: string | null;
+    isActive?: boolean;
+    actorUserId: string;
+    ipAddress?: string | null;
+  }
+) {
+  if (db.getDatabaseAdapter() !== 'sqlite') {
+    throw new Error('Workflow assignments are currently available only with SQLite.');
+  }
+  return db.withSqliteDatabase(database =>
+    updateSqliteFeeWorkflowAssignment(database, assignmentId, params)
+  );
+}
+export async function deleteFeeWorkflowAssignment(
+  assignmentId: string,
+  actorUserId: string,
+  ipAddress: string | null = null
+) {
+  if (db.getDatabaseAdapter() !== 'sqlite') {
+    throw new Error('Workflow assignments are currently available only with SQLite.');
+  }
+  return db.withSqliteDatabase(database =>
+    deleteSqliteFeeWorkflowAssignment(database, assignmentId, actorUserId, ipAddress)
+  );
+}
+
+export async function resolveWorkflowFeeAmount(
+  workflowKey: string,
+  contextKey = ''
+): Promise<number | null> {
+  if (db.getDatabaseAdapter() !== 'sqlite') {
+    throw new Error('Workflow assignments are currently available only with SQLite.');
+  }
+  return db.withSqliteDatabase(database =>
+    resolveSqliteWorkflowFeeAmount(database, workflowKey, contextKey)
+  );
+}
+export async function resolveSystemWorkflowFeeAmount(systemCode: string): Promise<number | null> {
+  if (db.getDatabaseAdapter() !== 'sqlite') {
+    throw new Error('System workflow fee resolution is currently available only with SQLite.');
+  }
+
+  return db.withSqliteDatabase(database =>
+    resolveSqliteSystemWorkflowFeeAmount(database, systemCode)
+  );
+}
+export async function resolveApplicationFeeAmountFromRegistry(level: string): Promise<number | null> {
+  const normalizedLevel = String(level || '').trim().toUpperCase();
+
+  if (!['BASIC', 'ND', 'HND'].includes(normalizedLevel)) {
+    throw new Error('A valid application certification level is required.');
+  }
+
+  return resolveSystemWorkflowFeeAmount(`APPLICATION_${normalizedLevel}`);
+}
+export async function resolveAcceptanceFeeAmountFromRegistry(): Promise<number | null> {
+  return resolveSystemWorkflowFeeAmount('ACCEPTANCE_GENERAL');
+}
 export async function resolveDesignatedDocumentFee(
   docType: 'TRANSCRIPT' | 'FINAL_CERTIFICATE'
 ) {
@@ -734,7 +957,7 @@ export async function deleteFeeCatalogItem(
 ) {
   const cid = reqText(itemId, 'Fee catalog ID', 256);
   const actor = reqText(actorUserId, 'Actor user ID', 256);
-  if (db.getDatabaseAdapter() === 'sqlite') return db.withSqliteDatabase(database => deactivateSqliteFeeCatalogItem(database, cid, actor, ipAddress));
+  if (db.getDatabaseAdapter() === 'sqlite') return db.withSqliteDatabase(database => deleteSqliteFeeCatalogItem(database, cid, actor, ipAddress));
   if (db.getDatabaseAdapter() === 'mysql') return deleteMysqlFeeCatalogItem(cid, actor, ipAddress);
 
   const client = await getPgClient();
@@ -932,6 +1155,35 @@ export async function getProgramFeeSchedule(scheduleId: string) {
   }
 }
 
+export async function updateProgramFeeSchedule(params: {
+  scheduleId: string;
+  programmeId: string;
+  session: string;
+  level: string;
+  actorUserId: string;
+  ipAddress?: string | null;
+}) {
+  if (db.getDatabaseAdapter() !== 'sqlite') {
+    throw new Error('Draft schedule editing is currently supported only with SQLite.');
+  }
+
+  const actor = reqText(params.actorUserId, 'Actor user ID');
+  const scheduleId = reqText(params.scheduleId, 'Schedule ID');
+  const programmeId = reqText(params.programmeId, 'Programme ID');
+  const session = reqText(params.session, 'Academic session');
+  const level = reqText(params.level, 'Level');
+
+  return db.withSqliteDatabase(database =>
+    updateSqliteProgramFeeSchedule(database, {
+      scheduleId,
+      programmeId,
+      session,
+      level,
+      actorUserId: actor,
+      ipAddress: params.ipAddress ?? null,
+    })
+  );
+}
 export async function createProgramFeeSchedule(params: {
   programmeId: string;
   session: string;
@@ -1270,6 +1522,22 @@ export async function cloneProgramFeeSchedule(params: {
   }
 }
 
+export async function deleteProgramFeeSchedule(
+  scheduleId: string,
+  actorUserId: string,
+  ipAddress: string | null = null
+) {
+  const actor = reqText(actorUserId, 'Actor user ID');
+  const sid = reqText(scheduleId, 'Schedule ID');
+
+  if (db.getDatabaseAdapter() !== 'sqlite') {
+    throw new Error('Permanent programme fee schedule deletion is supported only with SQLite.');
+  }
+
+  return db.withSqliteDatabase((database) =>
+    deleteSqliteFeeSchedule(database, sid, actor, ipAddress)
+  );
+}
 export async function publishProgramFeeSchedule(
   scheduleId: string,
   actorUserId: string,
@@ -1772,7 +2040,6 @@ export async function generateStudentFeeObligations(
   actorUserId: string,
   ipAddress: string | null = null
 ) {
-  assertSqliteFeeOperationUnavailable('Student fee obligation generation');
 
   const actor = reqText(actorUserId, 'Actor user ID');
   const sid = reqText(studentId, 'Student ID');
@@ -1781,6 +2048,19 @@ export async function generateStudentFeeObligations(
   const lvl = reqText(level, 'Student level');
   if (source !== 'ADMISSION' && source !== 'NEW_SESSION') {
     throw new Error('Invalid obligation generation source.');
+  }
+  if (db.getDatabaseAdapter() === 'sqlite') {
+    return db.withSqliteDatabase((database) =>
+      generateSqliteStudentFeeObligations(database, {
+        studentId: sid,
+        programmeId: pid,
+        session: sess,
+        level: lvl,
+        source,
+        actorUserId: actor,
+        ipAddress,
+      })
+    );
   }
 
   if (db.getDatabaseAdapter() === 'mysql') return generateMysqlStudentFeeObligations(sid, pid, sess, lvl, source, actor, ipAddress);
@@ -1822,6 +2102,26 @@ export async function generateStudentFeeObligations(
       );
     }
 
+    const invalidCatalogRes = await client.query(
+      `
+      SELECT COUNT(*)::integer AS invalid_count
+        FROM program_fee_schedule_items AS item
+        LEFT JOIN fee_catalog AS fc ON fc.id = item.fee_catalog_item_id
+       WHERE item.schedule_id = $1 ${feeCond}
+         AND (
+           fc.id IS NULL
+           OR fc.is_active IS DISTINCT FROM TRUE
+           OR fc.amount IS NULL
+           OR fc.amount <= 0
+         )
+      `,
+      [schedId]
+    );
+    if (Number(invalidCatalogRes.rows[0].invalid_count) > 0) {
+      throw new Error(
+        'A scheduled fee item is missing an active Fee Item catalogue entry with a valid amount. Correct the catalogue before generating student obligations.'
+      );
+    }
     const insRes = await client.query(
       `
       INSERT INTO student_fee_obligations (
@@ -1832,12 +2132,15 @@ export async function generateStudentFeeObligations(
       )
       SELECT gen_random_uuid()::text, $1, $2, $3, $4, item.fee_catalog_item_id,
              item.fee_name_snapshot, item.fee_category_snapshot, item.fee_type_snapshot,
-             item.allocation_priority, COALESCE(item.amount_override, item.base_amount_snapshot),
-             0, COALESCE(item.amount_override, item.base_amount_snapshot),
+             item.allocation_priority, fc.amount,
+             0, fc.amount,
              'UNPAID', NULL, $5, NOW()
         FROM program_fee_schedule_items AS item
+        INNER JOIN fee_catalog AS fc ON fc.id = item.fee_catalog_item_id
        WHERE item.schedule_id = $6 ${feeCond}
-       ON CONFLICT DO NOTHING
+       ON CONFLICT (student_id, fee_catalog_item_id)
+       WHERE fee_type_snapshot = 'ONE_TIME'
+       DO NOTHING
        RETURNING id, amount_due
       `,
       [sid, pid, sess, lvl, source, schedId]
@@ -1898,7 +2201,7 @@ export async function activateAdmissionFeeObligations(params: {
   activatedBy: string;
   ipAddress?: string | null;
 }) {
-  assertSqliteFeeOperationUnavailable('Admission fee obligation activation');
+
 
   const appId = reqText(params.applicationId, 'Application ID', 200);
   const sid = reqText(params.studentId, 'Student ID', 200);
@@ -1908,6 +2211,79 @@ export async function activateAdmissionFeeObligations(params: {
   const actor = reqText(params.activatedBy, 'Activating user ID', 200);
   const ipAddr = (params.ipAddress || '').trim() || null;
 
+  if (db.getDatabaseAdapter() === 'sqlite') {
+    return db.withSqliteDatabase(async (database) => {
+      const started = startSqliteAdmissionFeeActivation(database, {
+        applicationId: appId,
+        studentId: sid,
+        programmeId: pid,
+        session: sess,
+        level: lvl,
+        activatedBy: actor,
+        ipAddress: ipAddr,
+      });
+
+      if (started.alreadyCompleted) {
+        return {
+          applicationId: appId,
+          studentId: sid,
+          status: 'COMPLETED',
+          alreadyCompleted: true,
+          obligations: null,
+        };
+      }
+
+      let obligations;
+
+      try {
+        obligations = generateSqliteStudentFeeObligations(database, {
+          studentId: sid,
+          programmeId: pid,
+          session: sess,
+          level: lvl,
+          source: 'ADMISSION',
+          actorUserId: actor,
+          ipAddress: ipAddr,
+        });
+      } catch {
+        try {
+          failSqliteAdmissionFeeActivation(database, {
+            applicationId: appId,
+            studentId: sid,
+            activatedBy: actor,
+            ipAddress: ipAddr,
+          });
+        } catch {
+          // Keep the original generation failure as the primary error.
+        }
+
+        throw new Error(
+          'Fee obligation generation failed. The admission activation is recorded for retry.'
+        );
+      }
+
+      completeSqliteAdmissionFeeActivation(database, {
+        applicationId: appId,
+        studentId: sid,
+        programmeId: pid,
+        session: sess,
+        level: lvl,
+        activatedBy: actor,
+        generatedCount: obligations.generatedCount,
+        skippedCount: obligations.skippedCount,
+        totalAmount: obligations.totalAmount,
+        ipAddress: ipAddr,
+      });
+
+      return {
+        applicationId: appId,
+        studentId: sid,
+        status: 'COMPLETED',
+        alreadyCompleted: false,
+        obligations,
+      };
+    });
+  }
   if (db.getDatabaseAdapter() === 'mysql') {
     return activateMysqlAdmissionFeeObligations({
       applicationId: appId,
@@ -2105,9 +2481,15 @@ export async function activateAdmissionFeeObligations(params: {
 }
 
 export async function listRetryableAdmissionFeeActivations(limit = 50) {
-  assertSqliteFeeOperationUnavailable('Admission fee activation retries');
+
 
   const safeLimit = Math.min(Math.max(Number.isFinite(limit) ? Math.trunc(limit) : 50, 1), 200);
+  if (db.getDatabaseAdapter() === 'sqlite') {
+    return db.withSqliteDatabase((database) =>
+      listSqliteRetryableAdmissionFeeActivations(database, safeLimit)
+    );
+  }
+
   if (db.getDatabaseAdapter() === 'mysql') return listMysqlRetryableAdmissionFeeActivations(limit);
 
   const client = await getPgClient();
@@ -2174,3 +2556,518 @@ export async function markRelationalDocumentRequestIssued(documentId:string,acto
  if(db.getDatabaseAdapter()!=='mysql')throw new Error('Relational document requests require the MySQL adapter.');
  return markMysqlDocumentRequestIssued(documentId,actor,ipAddress);
 }
+
+const ALLOWED_FEE_DESIGNATION_WORKFLOWS = [
+  'TRANSCRIPT',
+  'FINAL_CERTIFICATE',
+  'ACCEPTANCE',
+  'APPLICATION_BASIC',
+  'APPLICATION_ND',
+  'APPLICATION_HND'
+] as const;
+
+function validateFeeDesignationCode(code: string): string {
+  const value = String(code ?? '').trim();
+  if (!/^[A-Z0-9_]{1,64}$/.test(value)) {
+    const error: any = new Error('A valid designation code is required.');
+    error.statusCode = 400;
+    throw error;
+  }
+  return value;
+}
+
+function validateFeeDesignationActor(actor: string): string {
+  const value = String(actor ?? '').trim();
+  if (!value) {
+    const error: any = new Error('A Super Admin actor is required.');
+    error.statusCode = 400;
+    throw error;
+  }
+  return value;
+}
+
+function validateFeeDesignationFields(displayName: string, description: string) {
+  const name = String(displayName ?? '').trim();
+  const detail = String(description ?? '').trim();
+
+  if (!name || name.length > 150) {
+    const error: any = new Error('Display name is required and must not exceed 150 characters.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (detail.length > 5000) {
+    const error: any = new Error('Description must not exceed 5000 characters.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  return { displayName: name, description: detail };
+}
+
+function assertFeeDesignationAdapterSupported(): void {
+  if (['sqlite', 'mysql', 'postgres'].includes(db.getDatabaseAdapter())) return;
+
+  const error: any = new Error('Fee designation management is not supported by the configured database adapter.');
+  error.statusCode = 503;
+  error.code = 'FEE_DESIGNATION_ADAPTER_UNAVAILABLE';
+  throw error;
+}
+
+export async function listFeeDesignations() {
+  assertFeeDesignationAdapterSupported();
+
+  if (db.getDatabaseAdapter() === 'sqlite') {
+    return db.withSqliteDatabase(database => listSqliteFeeDesignations(database));
+  }
+
+  if (db.getDatabaseAdapter() === 'mysql') {
+    return listMysqlFeeDesignations();
+  }
+
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+
+  try {
+    const result = await client.query(
+      `SELECT code,
+              display_name AS "displayName",
+              description,
+              workflow_type AS "workflowType",
+              is_active AS "isActive",
+              is_system AS "isSystem",
+              amount,
+              created_at AS "createdAt",
+              updated_at AS "updatedAt"
+       FROM fee_designation_registry
+       ORDER BY is_system DESC, display_name ASC`
+    );
+    return result.rows;
+  } finally {
+    (client as any).release?.();
+  }
+}
+
+
+export async function createFeeDesignation(
+  actorUserId: string,
+  code: string,
+  displayName: string,
+  description: string,
+  ipAddress?: string
+) {
+  assertFeeDesignationAdapterSupported();
+
+  const actor = validateFeeDesignationActor(actorUserId);
+  const designationCode = validateFeeDesignationCode(code);
+  const fields = validateFeeDesignationFields(displayName, description);
+  const ip = ipAddress ?? null;
+
+  if (db.getDatabaseAdapter() === 'sqlite') {
+    return db.withSqliteDatabase(database =>
+      createSqliteFeeDesignation(
+        database,
+        actor,
+        designationCode,
+        fields.displayName,
+        fields.description,
+        ip
+      )
+    );
+  }
+
+  if (db.getDatabaseAdapter() === 'mysql') {
+    return createMysqlFeeDesignation(
+      actor,
+      designationCode,
+      fields.displayName,
+      fields.description,
+      ip
+    );
+  }
+
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+
+  try {
+    await client.query('BEGIN');
+
+    await client.query(
+      `INSERT INTO fee_designation_registry (
+         code, display_name, description, workflow_type,
+         is_active, is_system, amount, created_at, updated_at
+       )
+       VALUES ($1, $2, $3, NULL, TRUE, FALSE, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+      [designationCode, fields.displayName, fields.description]
+    );
+
+    await writeFeeAuditLog(
+      client,
+      actor,
+      'FEE_DESIGNATION_CREATED',
+      'FEE_DESIGNATION',
+      designationCode,
+      {
+        code: designationCode,
+        displayName: fields.displayName,
+        description: fields.description
+      },
+      ip
+    );
+
+    const result = await client.query(
+      `SELECT code,
+              display_name AS "displayName",
+              description,
+              workflow_type AS "workflowType",
+              is_active AS "isActive",
+              is_system AS "isSystem",
+              amount,
+              created_at AS "createdAt",
+              updated_at AS "updatedAt"
+       FROM fee_designation_registry
+       WHERE code = $1`,
+      [designationCode]
+    );
+
+    if (!result.rows[0]) {
+      throw new Error('Created fee designation could not be read back.');
+    }
+
+    await client.query('COMMIT');
+    return result.rows[0];
+  } catch (error: any) {
+    await client.query('ROLLBACK').catch(() => {});
+
+    if (error?.code === '23505') {
+      const conflict: any = new Error('A fee designation with this code already exists.');
+      conflict.statusCode = 409;
+      throw conflict;
+    }
+
+    throw error;
+  } finally {
+    (client as any).release?.();
+  }
+}
+export async function updateFeeDesignation(
+  actorUserId: string,
+  code: string,
+  displayName: string,
+  description: string,
+  ipAddress?: string
+) {
+  assertFeeDesignationAdapterSupported();
+
+  const actor = validateFeeDesignationActor(actorUserId);
+  const designationCode = validateFeeDesignationCode(code);
+  const fields = validateFeeDesignationFields(displayName, description);
+
+  if (db.getDatabaseAdapter() === 'sqlite') {
+    return db.withSqliteDatabase(database =>
+      updateSqliteFeeDesignation(
+        database, actor, designationCode,
+        fields.displayName, fields.description, ipAddress
+      )
+    );
+  }
+
+  if (db.getDatabaseAdapter() === 'mysql') {
+    return updateMysqlFeeDesignation(
+      actor, designationCode,
+      fields.displayName, fields.description, ipAddress
+    );
+  }
+
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+
+  try {
+    await client.query('BEGIN');
+
+    const existingResult = await client.query(
+      `SELECT display_name, description
+       FROM fee_designation_registry
+       WHERE code = $1
+       FOR UPDATE`,
+      [designationCode]
+    );
+
+    if (!existingResult.rows[0]) {
+      const error: any = new Error('Fee designation was not found.');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    await client.query(
+      `UPDATE fee_designation_registry
+       SET display_name = $1, description = $2, updated_at = CURRENT_TIMESTAMP
+       WHERE code = $3`,
+      [fields.displayName, fields.description, designationCode]
+    );
+
+    await writeFeeAuditLog(
+      client, actor, 'FEE_DESIGNATION_UPDATED', 'FEE_DESIGNATION',
+      designationCode,
+      {
+        previousDisplayName: existingResult.rows[0].display_name,
+        previousDescription: existingResult.rows[0].description,
+        displayName: fields.displayName,
+        description: fields.description
+      },
+      ipAddress ?? null
+    );
+
+    await client.query('COMMIT');
+    return { code: designationCode, ...fields };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    (client as any).release?.();
+  }
+}
+
+
+export async function updateFeeDesignationAmount(
+  actorUserId: string,
+  code: string,
+  amount: number,
+  ipAddress?: string
+) {
+  assertFeeDesignationAdapterSupported();
+
+  if (!Number.isFinite(amount) || amount <= 0 || Math.round(amount * 100) !== amount * 100) {
+    const error: any = new Error('Fee designation amount must be positive and have no more than two decimal places.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const actor = validateFeeDesignationActor(actorUserId);
+  const designationCode = validateFeeDesignationCode(code);
+
+  if (db.getDatabaseAdapter() === 'sqlite') {
+    return db.withSqliteDatabase(database =>
+      updateSqliteFeeDesignationAmount(database, actor, designationCode, amount, ipAddress)
+    );
+  }
+
+  if (db.getDatabaseAdapter() === 'mysql') {
+    return updateMysqlFeeDesignationAmount(actor, designationCode, amount, ipAddress);
+  }
+
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+
+  try {
+    await client.query('BEGIN');
+
+    const existingResult = await client.query(
+      `SELECT amount
+       FROM fee_designation_registry
+       WHERE code = $1
+       FOR UPDATE`,
+      [designationCode]
+    );
+
+    if (!existingResult.rows[0]) {
+      const error: any = new Error('Fee designation was not found.');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const previousAmount = existingResult.rows[0].amount == null
+      ? null
+      : Number(existingResult.rows[0].amount);
+
+    await client.query(
+      `UPDATE fee_designation_registry
+       SET amount = $1, updated_at = CURRENT_TIMESTAMP
+       WHERE code = $2`,
+      [amount, designationCode]
+    );
+
+    await writeFeeAuditLog(
+      client,
+      actor,
+      'FEE_DESIGNATION_AMOUNT_UPDATED',
+      'FEE_DESIGNATION',
+      designationCode,
+      { previousAmount, newAmount: amount },
+      ipAddress ?? null
+    );
+
+    await client.query('COMMIT');
+    return { code: designationCode, amount };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    (client as any).release?.();
+  }
+}
+
+export async function setFeeDesignationActive(
+  actorUserId: string,
+  code: string,
+  active: boolean,
+  ipAddress?: string
+) {
+  assertFeeDesignationAdapterSupported();
+
+  if (typeof active !== 'boolean') {
+    const error: any = new Error('Active status must be a boolean.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const actor = validateFeeDesignationActor(actorUserId);
+  const designationCode = validateFeeDesignationCode(code);
+
+  if (db.getDatabaseAdapter() === 'sqlite') {
+    return db.withSqliteDatabase(database =>
+      setSqliteFeeDesignationActive(database, actor, designationCode, active, ipAddress)
+    );
+  }
+
+  if (db.getDatabaseAdapter() === 'mysql') {
+    return setMysqlFeeDesignationActive(actor, designationCode, active, ipAddress);
+  }
+
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+
+  try {
+    await client.query('BEGIN');
+
+    const existingResult = await client.query(
+      `SELECT is_active
+       FROM fee_designation_registry
+       WHERE code = $1
+       FOR UPDATE`,
+      [designationCode]
+    );
+
+    if (!existingResult.rows[0]) {
+      const error: any = new Error('Fee designation was not found.');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    await client.query(
+      `UPDATE fee_designation_registry
+       SET is_active = $1, updated_at = CURRENT_TIMESTAMP
+       WHERE code = $2`,
+      [active, designationCode]
+    );
+
+    await writeFeeAuditLog(
+      client, actor,
+      active ? 'FEE_DESIGNATION_ACTIVATED' : 'FEE_DESIGNATION_DEACTIVATED',
+      'FEE_DESIGNATION',
+      designationCode,
+      { previousActive: existingResult.rows[0].is_active, active },
+      ipAddress ?? null
+    );
+
+    await client.query('COMMIT');
+    return { code: designationCode, isActive: active };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    (client as any).release?.();
+  }
+}
+
+export async function deleteFeeDesignation(
+  actorUserId: string,
+  code: string,
+  ipAddress?: string
+) {
+  assertFeeDesignationAdapterSupported();
+
+  const actor = validateFeeDesignationActor(actorUserId);
+  const designationCode = validateFeeDesignationCode(code);
+
+  if (db.getDatabaseAdapter() === 'sqlite') {
+    return db.withSqliteDatabase(database =>
+      deleteSqliteFeeDesignation(database, actor, designationCode, ipAddress)
+    );
+  }
+
+  if (db.getDatabaseAdapter() === 'mysql') {
+    return deleteMysqlFeeDesignation(actor, designationCode, ipAddress);
+  }
+
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+
+  try {
+    await client.query('BEGIN');
+
+    const existingResult = await client.query(
+      `SELECT is_system
+       FROM fee_designation_registry
+       WHERE code = $1
+       FOR UPDATE`,
+      [designationCode]
+    );
+
+    const existing = existingResult.rows[0];
+    if (!existing) {
+      const error: any = new Error('Fee designation was not found.');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    if (existing.is_system) {
+      const error: any = new Error('Built-in fee designations cannot be deleted.');
+      error.statusCode = 409;
+      throw error;
+    }
+
+    const usageResult = await client.query(
+      'SELECT COUNT(*)::int AS usage_count FROM fee_catalog WHERE fee_code = $1',
+      [designationCode]
+    );
+
+    if (Number(usageResult.rows[0]?.usage_count ?? 0) > 0) {
+      await client.query(
+        `UPDATE fee_designation_registry
+         SET is_active = FALSE, updated_at = CURRENT_TIMESTAMP
+         WHERE code = $1`,
+        [designationCode]
+      );
+
+      await writeFeeAuditLog(
+        client, actor, 'FEE_DESIGNATION_ARCHIVED', 'FEE_DESIGNATION',
+        designationCode,
+        { code: designationCode, reason: 'Referenced by fee catalogue items' },
+        ipAddress ?? null
+      );
+
+      await client.query('COMMIT');
+      return { code: designationCode, deleted: false, archived: true };
+    }
+
+    await client.query(
+      'DELETE FROM fee_designation_registry WHERE code = $1',
+      [designationCode]
+    );
+
+    await writeFeeAuditLog(
+      client, actor, 'FEE_DESIGNATION_DELETED', 'FEE_DESIGNATION',
+      designationCode, { code: designationCode }, ipAddress ?? null
+    );
+
+    await client.query('COMMIT');
+    return { code: designationCode, deleted: true };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    (client as any).release?.();
+  }
+}
+

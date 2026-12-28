@@ -241,13 +241,6 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
     contactPhone: settings?.contactPhone || '',
     address: settings?.address || '',
     logoUrl: settings?.logoUrl || '',
-    basicApplicationFee: settings?.basicApplicationFee ?? 0,
-    ndApplicationFee: settings?.ndApplicationFee ?? 0,
-    hndApplicationFee: settings?.hndApplicationFee ?? 0,
-    acceptanceFee: settings?.acceptanceFee ?? 0,
-    bankName: settings?.bankName || '',
-    bankAccountName: settings?.bankAccountName || '',
-    bankAccountNumber: settings?.bankAccountNumber || '',
     schoolStampUrl: settings?.schoolStampUrl || '',
     registrarSignatureUrl: settings?.registrarSignatureUrl || '',
     rectorSignatureUrl: settings?.rectorSignatureUrl || '',
@@ -271,13 +264,6 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
         contactPhone: settings.contactPhone || '',
         address: settings.address || '',
         logoUrl: settings.logoUrl || '',
-        basicApplicationFee: settings.basicApplicationFee ?? 0,
-        ndApplicationFee: settings.ndApplicationFee ?? 0,
-        hndApplicationFee: settings.hndApplicationFee ?? 0,
-        acceptanceFee: settings.acceptanceFee ?? 0,
-        bankName: settings.bankName || '',
-        bankAccountName: settings.bankAccountName || '',
-        bankAccountNumber: settings.bankAccountNumber || '',
         schoolStampUrl: settings.schoolStampUrl || '',
         registrarSignatureUrl: settings.registrarSignatureUrl || '',
         rectorSignatureUrl: settings.rectorSignatureUrl || '',
@@ -391,6 +377,54 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
 
   // Separate state for the new PostgreSQL fee-management module.
   const [newFeeCatalog, setNewFeeCatalog] = useState<FeeCatalogItem[]>([]);
+  const [newFeeDesignations, setNewFeeDesignations] = useState<Array<{
+    code: string;
+    displayName: string;
+    description?: string | null;
+    workflowType?: string | null;
+    amount?: number | null;
+    isActive: boolean;
+    isSystem: boolean;
+  }>>([]);
+  const [workflowAssignments, setWorkflowAssignments] = useState<Array<{
+    id: string;
+    workflowKey: string;
+    contextKey: string;
+    feeCatalogItemId: string | null;
+    isActive: boolean;
+    feeItem: { id: string; name: string; amount: number; isActive: boolean } | null;
+  }>>([]);
+  const [workflowKeyOptions, setWorkflowKeyOptions] = useState<Array<{
+    id: string;
+    workflowKey: string;
+    contextKey: string;
+    isActive: boolean;
+    createdAt: string;
+    updatedAt: string;
+  }>>([]);
+
+  const [workflowKeyOptionForm, setWorkflowKeyOptionForm] = useState({
+    workflowKey: '',
+    contextKey: '',
+  });
+  const [editingWorkflowKeyOptionId, setEditingWorkflowKeyOptionId] = useState<string | null>(null);
+  const [workflowKeyOptionError, setWorkflowKeyOptionError] = useState('');
+  const [workflowForm, setWorkflowForm] = useState({
+    workflowKey: '',
+    contextKey: '',
+    feeCatalogItemId: '',
+    isActive: true,
+  });
+  const [editingWorkflowAssignmentId, setEditingWorkflowAssignmentId] = useState<string | null>(null);
+
+  const [workflowAssignmentBusy, setWorkflowAssignmentBusy] = useState(false);
+  const [designationForm, setDesignationForm] = useState({
+    code: '',
+    displayName: '',
+    description: '',
+    amount: '',
+  });
+  const [designationEditingCode, setDesignationEditingCode] = useState<string | null>(null);
   const [newFeeSchedules, setNewFeeSchedules] = useState<ProgramFeeSchedule[]>([]);
   const [newFeeAssignmentPreview, setNewFeeAssignmentPreview] = useState<Record<string, Array<{ scheduleId: string; programmeName: string; session: string; level: string; status: string }>>>({});
   const [selectedNewSchedule, setSelectedNewSchedule] = useState<ProgramFeeSchedule | null>(null);
@@ -415,7 +449,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
     feeType: 'PER_SESSION' as 'ONE_TIME' | 'PER_SESSION',
     category: 'COMPULSORY' as 'COMPULSORY' | 'OPTIONAL',
     description: '',
-    feeCode: '' as '' | 'TRANSCRIPT_PROCESSING_FEE' | 'FINAL_GRADUATION_CERTIFICATE_FEE' | 'ACCEPTANCE_FEE' | 'APPLICATION_FEE_BASIC' | 'APPLICATION_FEE_ND' | 'APPLICATION_FEE_HND',
+    feeCode: '' as string,
     chargeMode: 'ACADEMIC' as '' | 'ACADEMIC' | 'ON_REQUEST',
     scope: 'PROGRAMME_LEVEL' as 'GENERAL' | 'PROGRAMME' | 'PROGRAMME_LEVEL',
     programmeId: '',
@@ -428,15 +462,19 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
     session: settingsForm.currentSession || '2025/2026',
     level: 'ND I',
   });
+  const [editingNewScheduleId, setEditingNewScheduleId] = useState<string | null>(null);
+  const [editNewScheduleForm, setEditNewScheduleForm] = useState({
+    programmeId: '',
+    session: '',
+    level: 'ND I',
+  });
 
   const [newScheduleItemForm, setNewScheduleItemForm] = useState({
     feeCatalogItemId: '',
-    amountOverride: '',
     allocationPriority: '100',
   });
   const [editingNewScheduleItemId, setEditingNewScheduleItemId] = useState<string | null>(null);
   const [editingNewScheduleItemForm, setEditingNewScheduleItemForm] = useState({
-    amountOverride: '',
     allocationPriority: '100',
   });
   const [admissionRetryItems, setAdmissionRetryItems] = useState<Array<{
@@ -1297,7 +1335,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
       return;
     }
     const course = courses.find((item) => item.id === courseId);
-    const courseLabel = course ? `${course.code} — ${course.title}` : courseId;
+    const courseLabel = course ? `${course.code} - ${course.title}` : courseId;
     if (!window.confirm(`Remove ${courseLabel} from this student's registration?`)) return;
 
     const nextCourseIds = reviewRegistration.courseIds.filter((id) => id !== courseId);
@@ -1526,7 +1564,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
         confirmPublished: isPublished ? overrideConfirmPublished : true,
       });
       notify(
-        `Super Admin override saved for ${overrideResultTarget.matricNumber} (${response.result.totalScore} · ${response.result.grade}).`
+        `Super Admin override saved for ${overrideResultTarget.matricNumber} (${response.result.totalScore} - ${response.result.grade}).`
       );
       if (reviewResultModal?.id === overrideResultTarget.id) {
         setReviewResultModal(response.result);
@@ -2004,6 +2042,10 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
   ]);
 
   const openGlobalCrudCreate = () => {
+    if (crudEntity === 'feeSchedules') {
+      notify('Legacy fee schedules are read-only. Manage fees through Fee Items and Fee Schedules.', 'error');
+      return;
+    }
     setCrudMode('create');
 
     const templates: Partial<Record<CrudEntity, Record<string, any>>> = {
@@ -2039,6 +2081,10 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
   };
 
   const openGlobalCrudEdit = (item: Record<string, any>) => {
+    if (crudEntity === 'feeSchedules') {
+      notify('Legacy fee schedules are read-only. Manage fees through Fee Items and Fee Schedules.', 'error');
+      return;
+    }
     if (crudEntity === 'results' && isExactSuperAdmin) {
       openSuperAdminOverrideModal(item as AssessmentResult);
       return;
@@ -2050,6 +2096,10 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
 
   const handleGlobalCrudSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (crudEntity === 'feeSchedules') {
+      notify('Legacy fee schedules are read-only. Manage fees through Fee Items and Fee Schedules.', 'error');
+      return;
+    }
 
     try {
       const id = crudDraft.id;
@@ -2057,7 +2107,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
         if (crudEntity === 'users') await api.createUser(crudDraft);
         else if (crudEntity === 'students') await api.createStudent(crudDraft);
 
-        else if (crudEntity === 'feeSchedules') await api.createFeeSchedule(crudDraft);
+
         else if (crudEntity === 'invoices') await api.createInvoice(crudDraft);
         notify(`Created new record in ${crudEntity}.`);
       } else {
@@ -2067,7 +2117,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
 
         else if (crudEntity === 'registrations') await api.updateRegistration(id, crudDraft);
         else if (crudEntity === 'results') await api.updateResult(id, crudDraft);
-        else if (crudEntity === 'feeSchedules') await api.updateFeeSchedule(id, crudDraft);
+
         else if (crudEntity === 'invoices') await api.updateInvoice(id, crudDraft);
         else if (crudEntity === 'documents')
           await api.updateIssuedDocument(id, {
@@ -2086,6 +2136,10 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
   };
 
   const handleGlobalCrudDelete = async (entity: CrudEntity, id: string) => {
+    if (entity === 'feeSchedules') {
+      notify('Legacy fee schedule records are preserved. Manage current fees through Fee Items and Fee Schedules.', 'error');
+      return;
+    }
     try {
       if (entity === 'users') await api.deleteUser(id);
       else if (entity === 'students') await api.deleteStudent(id);
@@ -2093,7 +2147,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
 
       else if (entity === 'registrations') await api.deleteRegistration(id);
       else if (entity === 'results') await api.deleteResult(id);
-      else if (entity === 'feeSchedules') await api.deleteFeeSchedule(id);
+
       else if (entity === 'invoices') await api.deleteInvoice(id);
       else if (entity === 'documents') await api.deleteIssuedDocument(id);
       else if (entity === 'attendance') await api.deleteAttendanceSession(id);
@@ -2162,7 +2216,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
           </button>
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-400">
-              {user?.role === 'HOD' ? 'HOD · Departmental Academic Workflow' : user?.role?.replace(/_/g, ' ') + ' · Institutional Management'}
+              {user?.role === 'HOD' ? 'HOD - Departmental Academic Workflow' : user?.role?.replace(/_/g, ' ') + ' - Institutional Management'}
             </span>
             <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white mt-0.5">
               {user?.role === 'HOD' ? 'Departmental Academic Workspace' : 'EDOCASTI Governance & Workflow Console'}
@@ -2198,7 +2252,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
         >
           <span>{feedback.text}</span>
           <button onClick={() => setFeedback(null)} className="font-bold cursor-pointer">
-            ✕
+            X
           </button>
         </div>
       )}
@@ -2333,7 +2387,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                       </span>
                       <h2 className="text-xl font-black mt-1">
                         {managedSchools.length > 0
-                          ? managedSchools.map((s) => `${s.code} · ${s.name}`).join(' | ')
+                          ? managedSchools.map((s) => `${s.code} - ${s.name}`).join(' | ')
                           : 'Assigned School Overview'}
                       </h2>
                       <p className="text-xs text-emerald-200 mt-1 max-w-2xl">
@@ -2342,7 +2396,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span className="px-3 py-1.5 rounded-xl bg-white/10 border border-white/15 font-bold">
-                        Active: {settings?.currentSession || '2026/2027'} · {settings?.currentSemester || 'First Semester'}
+                        Active: {settings?.currentSession || '2026/2027'} - {settings?.currentSemester || 'First Semester'}
                       </span>
                       <button
                         type="button"
@@ -2386,7 +2440,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                      4-Level Academic Hierarchy · School &gt; Department &gt; Programme &gt; Course
+                      4-Level Academic Hierarchy - School &gt; Department &gt; Programme &gt; Course
                     </span>
                     <h2 className="text-lg font-black text-slate-900 dark:text-white">
                       Schools, Departments, Programmes &amp; Course Curriculum
@@ -2499,7 +2553,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                         setAcadDeptFilter('');
                         setAcadProgFilter('');
                       },
-                      options: schools.map((s) => ({ value: s.id, label: `${s.code} · ${s.name}` })),
+                      options: schools.map((s) => ({ value: s.id, label: `${s.code} - ${s.name}` })),
                     },
                     {
                       key: 'dept',
@@ -2511,7 +2565,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                       },
                       options: departments
                         .filter((d) => !acadSchoolFilter || d.schoolId === acadSchoolFilter)
-                        .map((d) => ({ value: d.id, label: `${d.code} · ${d.name}` })),
+                        .map((d) => ({ value: d.id, label: `${d.code} - ${d.name}` })),
                     },
                     {
                       key: 'level',
@@ -2648,7 +2702,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                               </button>
                             </td>
                             <td className="p-3 text-slate-600 dark:text-slate-300">
-                              {sch?.name || dept.schoolId || '—'}
+                              {sch?.name || dept.schoolId || '-'}
                             </td>
                             <td className="p-3 text-center font-bold tabular-nums">{deptProgCount}</td>
                             <td className="p-3 text-right whitespace-nowrap">
@@ -2750,7 +2804,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                   </h3>
                   {role === 'REGISTRAR' && (
                     <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-semibold">
-                      Read-Only View · Course creation &amp; publishing managed by HOD
+                      Read-Only View - Course creation &amp; publishing managed by HOD
                     </span>
                   )}
                 </div>
@@ -2763,7 +2817,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                         <th className="p-3">Department</th>
                         <th className="p-3">Programme</th>
                         <th className="p-3 text-center">Units</th>
-                        <th className="p-3">Level · Semester</th>
+                        <th className="p-3">Level - Semester</th>
                         <th className="p-3">Status</th>
                         <th className="p-3">Assigned Lecturer</th>
                         <th className="p-3 text-right">Actions</th>
@@ -2781,10 +2835,10 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                             </td>
                             <td className="p-3 font-semibold text-slate-900 dark:text-white">{crs.title}</td>
                             <td className="p-3 text-slate-600 dark:text-slate-300">{dept?.code || crs.departmentId}</td>
-                            <td className="p-3 text-slate-600 dark:text-slate-300">{prog?.code || crs.programmeId || '—'}</td>
+                            <td className="p-3 text-slate-600 dark:text-slate-300">{prog?.code || crs.programmeId || '-'}</td>
                             <td className="p-3 text-center font-bold tabular-nums">{crs.creditUnits}</td>
                             <td className="p-3 text-slate-600 dark:text-slate-300">
-                              {crs.level} · {crs.semester}
+                              {crs.level} - {crs.semester}
                             </td>
                             <td className="p-3">
                               <span
@@ -2894,7 +2948,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                   <thead className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 uppercase font-bold text-[11px]">
                     <tr>
                       <th className="p-3">Course &amp; Full Title</th>
-                      <th className="p-3">Level · Semester</th>
+                      <th className="p-3">Level - Semester</th>
                       <th className="p-3">Publish</th>
                       <th className="p-3">Current Lecturer</th>
                       <th className="p-3">Assign To Lecturer</th>
@@ -2919,7 +2973,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                           <div className="font-semibold text-slate-900 dark:text-white">{crs.title}</div>
                         </td>
                         <td className="p-3 text-slate-600 dark:text-slate-300">
-                          {crs.level} · {crs.semester} ({crs.creditUnits}U)
+                          {crs.level} - {crs.semester} ({crs.creditUnits}U)
                         </td>
                         <td className="p-3">
                           <button
@@ -3072,7 +3126,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                       <tr>
                         <th className="p-3">Select</th>
                         <th className="p-3">Student</th>
-                        <th className="p-3">Level · Period</th>
+                        <th className="p-3">Level - Period</th>
                         <th className="p-3">Registered Course Details</th>
                         <th className="p-3 text-center">Credits</th>
                         <th className="p-3">Status</th>
@@ -3101,7 +3155,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                   }
                                   className="h-4 w-4 rounded border-slate-300"
                                 />
-                              ) : <span className="text-slate-300">—</span>}
+                              ) : <span className="text-slate-300">-</span>}
                             </td>
                             <td className="p-3">
                               <div className="font-bold text-slate-900 dark:text-white">
@@ -3112,7 +3166,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                               </div>
                             </td>
                             <td className="p-3 text-slate-600 dark:text-slate-300">
-                              {reg.level} · {reg.session} ({reg.semester})
+                              {reg.level} - {reg.session} ({reg.semester})
                             </td>
                             <td className="p-3">
                               <button
@@ -3214,7 +3268,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                       label: 'Course',
                       value: examResCourseFilter,
                       onChange: setExamResCourseFilter,
-                      options: courses.map((c) => ({ value: c.id, label: `${c.code} · ${c.title}` })),
+                      options: courses.map((c) => ({ value: c.id, label: `${c.code} - ${c.title}` })),
                     },
                     {
                       key: 'status',
@@ -3558,7 +3612,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                               </span>
                             </div>
                             <div className="text-[11px] text-slate-500 mt-1">
-                              Student: <strong>{cmp.studentName}</strong> ({cmp.matricNumber}) · {cmp.session} · {cmp.semester}
+                              Student: <strong>{cmp.studentName}</strong> ({cmp.matricNumber}) - {cmp.session} - {cmp.semester}
                             </div>
                           </div>
                           <span
@@ -3640,7 +3694,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                         {cmp.resolvedBy && (
                           <div className="text-[11px] text-slate-500">
                             Handled by: <strong>{cmp.resolvedBy}</strong>
-                            {cmp.resolvedAt ? ` · ${new Date(cmp.resolvedAt).toLocaleString('en-GB')}` : ''}
+                            {cmp.resolvedAt ? ` - ${new Date(cmp.resolvedAt).toLocaleString('en-GB')}` : ''}
                           </div>
                         )}
                       </div>
@@ -3690,7 +3744,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                       <option value="">-- Choose Student --</option>
                       {students.map((s) => (
                         <option key={s.id} value={s.id}>
-                          {s.fullName} ({s.matricNumber} · {s.progressionStage === 'GRADUATED' ? 'GRADUATED' : s.level} · CGPA {Number(s.cgpa).toFixed(2)})
+                          {s.fullName} ({s.matricNumber} - {s.progressionStage === 'GRADUATED' ? 'GRADUATED' : s.level} - CGPA {Number(s.cgpa).toFixed(2)})
                         </option>
                       ))}
                     </select>
@@ -3809,12 +3863,12 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                           {docEligibility.alreadyIssued
                             ? 'Already Issued'
                             : docEligibility.paymentGate?.documentFeeError
-                            ? 'Blocked — Bursary Fee Catalog Unconfigured'
+                            ? 'Blocked - Bursary Fee Catalog Unconfigured'
                             : docForm.type === 'FINAL_CERTIFICATE' && !docEligibility.certificateAllowed
-                            ? 'Blocked — Not Yet Graduated'
+                            ? 'Blocked - Not Yet Graduated'
                             : docEligibility.paymentGate?.eligible
                             ? 'Ready to Generate'
-                            : `Blocked — ${docEligibility.paymentGate?.blockingItems?.length || 1} Unpaid Fee Item(s)`}
+                            : `Blocked - ${docEligibility.paymentGate?.blockingItems?.length || 1} Unpaid Fee Item(s)`}
                         </span>
                       ) : null}
                     </div>
@@ -3867,7 +3921,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                 onClick={() => setActiveSubTab('progression')}
                                 className="px-3 py-1 rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-[11px] cursor-pointer shrink-0"
                               >
-                                Go to Academic Progression → Graduation Review
+                                Go to Academic Progression - Graduation Review
                               </button>
                             )}
                           </div>
@@ -3879,7 +3933,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                             <ul className="list-disc pl-4 space-y-0.5">
                               {docEligibility.paymentGate.blockingItems.map((item: any) => (
                                 <li key={item.id}>
-                                  {item.title} ({item.session}) — Due ₦{Number(item.amountDue || 0).toLocaleString('en-NG')}, Paid ₦{Number(item.amountPaid || 0).toLocaleString('en-NG')}, Balance <strong>₦{Number(item.balanceRemaining || 0).toLocaleString('en-NG')}</strong>
+                                  {item.title} ({item.session}) - Due ₦{Number(item.amountDue || 0).toLocaleString('en-NG')}, Paid ₦{Number(item.amountPaid || 0).toLocaleString('en-NG')}, Balance <strong>₦{Number(item.balanceRemaining || 0).toLocaleString('en-NG')}</strong>
                                 </li>
                               ))}
                             </ul>
@@ -3925,7 +3979,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                       onClick={() => setDocFeedback(null)}
                       className="font-bold cursor-pointer shrink-0"
                     >
-                      ✕
+                      X
                     </button>
                   </div>
                 )}
@@ -4120,8 +4174,21 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                         setNewFeeBusy(true);
                         setNewFeeError('');
                         try {
+                          if (isExactSuperAdmin) {
+                            try {
+                              const designationResult = await api.getFeeDesignations({ includeInactive: true });
+                              setNewFeeDesignations(designationResult.designations || []);
+                            } catch (designationError: any) {
+                              notify(designationError.message || 'Unable to load fee designations.', 'error');
+                            }
+                          }
+
                           const result = await api.getNewFeeCatalog({ includeInactive: true });
                           setNewFeeCatalog(result.items || []);
+const assignmentResult = await api.getFeeWorkflowAssignments();
+                          setWorkflowAssignments(assignmentResult.data || []);
+                          const workflowOptionsResult = await api.getFeeWorkflowKeyOptions();
+                          setWorkflowKeyOptions(workflowOptionsResult.data || []);
                           const scheduleResult = await api.getNewFeeSchedules({ includeInactive: true });
                           const schedules = scheduleResult.schedules || [];
                           setNewFeeSchedules(schedules);
@@ -4161,6 +4228,559 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                     </div>
                   )}
 
+                  {isExactSuperAdmin && (
+                    <section className="rounded-xl border border-indigo-200 dark:border-indigo-800 p-4 space-y-4">
+                      <h4 className="font-bold text-sm">Fee Designation Manager</h4>
+                      <p className="text-xs text-slate-500">Manage the options available in the Fee Item designation dropdown.</p>
+
+                      <form
+                        className="grid grid-cols-1 md:grid-cols-2 gap-3"
+                        onSubmit={async (event) => {
+                          event.preventDefault();
+                          const code = designationForm.code.trim().toUpperCase();
+                          const displayName = designationForm.displayName.trim();
+                          if (!designationEditingCode && !/^[A-Z0-9_]{1,64}$/.test(code)) {
+                            notify('Use uppercase letters, numbers and underscores for the code.', 'error');
+                            return;
+                          }
+                          if (!displayName) {
+                            notify('Enter a designation name.', 'error');
+                            return;
+                          }
+                          try {
+                            if (designationEditingCode) {
+                              await api.updateFeeDesignation(designationEditingCode, {
+                                displayName,
+                                description: designationForm.description.trim()
+                              });
+                              if (designationForm.amount.trim()) {
+                                const amount = Number(designationForm.amount);
+                                if (!Number.isFinite(amount) || amount <= 0) {
+                                  notify('Enter a valid positive amount.', 'error');
+                                  return;
+                                }
+                                await api.updateFeeDesignationAmount(designationEditingCode, amount);
+                              }
+                              notify('Designation updated.');
+                            } else {
+                              await api.createFeeDesignation({
+                                code,
+                                displayName,
+                                description: designationForm.description.trim()
+                              });
+                              notify('Designation created.');
+                            }
+                            const result = await api.getFeeDesignations({ includeInactive: true });
+                            setNewFeeDesignations(result.designations || []);
+                            setDesignationForm({ code: '', displayName: '', description: '', amount: '' });
+                            setDesignationEditingCode(null);
+                          } catch (error: any) {
+                            notify(error.message || 'Unable to save designation.', 'error');
+                          }
+                        }}
+                      >
+                        {!designationEditingCode && (
+                          <input required value={designationForm.code}
+                            onChange={(event) => setDesignationForm({ ...designationForm, code: event.target.value.toUpperCase() })}
+                            placeholder="Code e.g. LABORATORY_FEE"
+                            className="rounded-lg border p-2 text-sm bg-transparent" />
+                        )}
+                        {designationEditingCode && (
+                          <div className="rounded-lg bg-slate-100 dark:bg-slate-800 p-2 text-xs">
+                            Code: {designationEditingCode} (locked)
+                          </div>
+                        )}
+                        <input required value={designationForm.displayName}
+                          onChange={(event) => setDesignationForm({ ...designationForm, displayName: event.target.value })}
+                          placeholder="Display name" className="rounded-lg border p-2 text-sm bg-transparent" />
+                        <input value={designationForm.description}
+                          onChange={(event) => setDesignationForm({ ...designationForm, description: event.target.value })}
+                          placeholder="Description (optional)" className="rounded-lg border p-2 text-sm bg-transparent" />
+                        {designationEditingCode && (
+                          <input type="number" min="0.01" step="0.01" value={designationForm.amount}
+                            onChange={(event) => setDesignationForm({ ...designationForm, amount: event.target.value })}
+                            placeholder="New amount (optional)" className="rounded-lg border p-2 text-sm bg-transparent" />
+                        )}
+                        <div className="md:col-span-2 flex gap-2">
+                          <button type="submit" className="rounded-lg bg-indigo-700 text-white px-4 py-2 text-xs font-bold">
+                            {designationEditingCode ? 'Save Changes' : 'Add Designation'}
+                          </button>
+                          {designationEditingCode && (
+                            <button type="button" onClick={() => {
+                              setDesignationEditingCode(null);
+                              setDesignationForm({ code: '', displayName: '', description: '', amount: '' });
+                            }} className="rounded-lg border px-4 py-2 text-xs">Cancel</button>
+                          )}
+                        </div>
+                      </form>
+
+                      <div className="space-y-2">
+                        <div className="text-xs font-bold">Registered Designations ({newFeeDesignations.length})</div>
+                        {newFeeDesignations.map((designation) => (
+                          <div key={designation.code} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+                            <div>
+                              <div className="text-sm font-semibold">
+                                {designation.displayName}
+                                {designation.isSystem && <span className="ml-2 text-indigo-600 text-[10px]">SYSTEM</span>}
+                              </div>
+                              <div className="text-xs font-mono text-slate-500">{designation.code}</div>
+                              <div className="text-xs text-slate-500">
+                                {designation.amount == null ? 'No amount configured' : `₦${Number(designation.amount).toLocaleString('en-NG')}`}
+                                {' - '}{designation.isActive ? 'Active' : 'Inactive'}
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              {!designation.isSystem && (
+                                <button type="button" className="rounded border px-3 py-1 text-xs"
+                                  onClick={() => {
+                                    setDesignationEditingCode(designation.code);
+                                    setDesignationForm({
+                                      code: designation.code,
+                                      displayName: designation.displayName,
+                                      description: designation.description || '',
+                                      amount: designation.amount == null ? '' : String(designation.amount)
+                                    });
+                                  }}>Edit</button>
+                              )}
+                              <button type="button" className="rounded border px-3 py-1 text-xs"
+                                onClick={async () => {
+                                  try {
+                                    await api.setFeeDesignationActive(designation.code, !designation.isActive);
+                                    const result = await api.getFeeDesignations({ includeInactive: true });
+                                    setNewFeeDesignations(result.designations || []);
+                                    notify('Designation status updated.');
+                                  } catch (error: any) {
+                                    notify(error.message || 'Unable to update status.', 'error');
+                                  }
+                                }}>{designation.isActive ? 'Deactivate' : 'Activate'}</button>
+                              <button type="button" className="rounded border border-red-300 px-3 py-1 text-xs text-red-700"
+                                  onClick={async () => {
+                                    if (!window.confirm(`Permanently delete "${designation.displayName}"? Linked Fee Items will be retained with their designation cleared only when no historical records depend on them.`)) return;
+                                    try {
+                                      const deletionResult: any = await api.deleteFeeDesignation(designation.code);
+                                      const outcome = deletionResult?.data ?? deletionResult;
+                                      const result = await api.getFeeDesignations({ includeInactive: true });
+                                      setNewFeeDesignations(result.designations || []);
+
+                                      if (outcome?.archived) {
+                                        notify('Designation archived because it is referenced by existing fee items. Historical records were preserved.');
+                                      } else if (outcome?.deleted) {
+                                        notify("Designation permanently deleted. Linked Fee Items were retained with their designation cleared.");
+                                      } else {
+                                        notify('Designation removal processed. The list has been refreshed.');
+                                      }
+                                    } catch (error: any) {
+                                      notify(error.message || 'Unable to permanently delete this designation.', 'error');
+                                    }
+                                  }}>Delete</button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                  {isExactSuperAdmin && (
+                    <>
+                    <section className="rounded-xl border border-indigo-200 dark:border-indigo-800 p-4 space-y-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <h4 className="font-bold text-sm">Workflow Fee Assignments</h4>
+                          <p className="text-xs text-slate-500">
+                            Connect any Fee Item to a workflow and optional context.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={workflowAssignmentBusy}
+                          onClick={async () => {
+                            setWorkflowAssignmentBusy(true);
+                            try {
+                              const result = await api.getFeeWorkflowAssignments();
+                              setWorkflowAssignments(result.data || []);
+                            const optionsResult = await api.getFeeWorkflowKeyOptions();
+                            setWorkflowKeyOptions(optionsResult.data || []);
+                              notify('Workflow assignments refreshed.');
+                            } catch (error: any) {
+                              notify(error.message || 'Unable to load workflow assignments.', 'error');
+                            } finally {
+                              setWorkflowAssignmentBusy(false);
+                            }
+                          }}
+                          className="rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-50"
+                        >
+                          Refresh
+                        </button>
+                      </div>
+
+                      <form
+                        className="grid grid-cols-1 md:grid-cols-2 gap-3"
+                        onSubmit={async (event) => {
+                          event.preventDefault();
+                          if (!workflowForm.workflowKey.trim() || !workflowForm.feeCatalogItemId) {
+                            notify('Enter a workflow key and select a Fee Item.', 'error');
+                            return;
+                          }
+                          setWorkflowAssignmentBusy(true);
+                          try {
+                            const payload = {
+                              workflowKey: workflowForm.workflowKey.trim(),
+                              contextKey: workflowForm.contextKey.trim(),
+                              feeCatalogItemId: workflowForm.feeCatalogItemId,
+                              isActive: workflowForm.isActive,
+                            };
+
+                            if (editingWorkflowAssignmentId) {
+                              await api.updateFeeWorkflowAssignment(editingWorkflowAssignmentId, payload);
+                            } else {
+                              await api.saveFeeWorkflowAssignment(payload);
+                            }
+                            const result = await api.getFeeWorkflowAssignments();
+                            setWorkflowAssignments(result.data || []);
+                            const optionsResult = await api.getFeeWorkflowKeyOptions();
+                            setWorkflowKeyOptions(optionsResult.data || []);
+                            setWorkflowForm({ workflowKey: '', contextKey: '', feeCatalogItemId: '', isActive: true });
+                            setEditingWorkflowAssignmentId(null);
+                            notify('Workflow fee assignment saved.');
+                          } catch (error: any) {
+                            notify(error.message || 'Unable to save workflow assignment.', 'error');
+                          } finally {
+                            setWorkflowAssignmentBusy(false);
+                          }
+                        }}
+                      >
+                        <select
+                          required
+                          value={workflowForm.workflowKey}
+                          onChange={(event) => {
+                            const workflowKey = event.target.value;
+                            const firstContext = workflowKeyOptions.find(
+                              (option) => option.workflowKey === workflowKey && option.isActive
+                            )?.contextKey || '';
+                            setWorkflowForm({ ...workflowForm, workflowKey, contextKey: firstContext });
+                          }}
+                          className="rounded-lg border p-2 text-sm bg-transparent"
+                        >
+                          <option value="">Select Workflow Key</option>
+                          {[...new Set(workflowKeyOptions.filter((option) => option.isActive).map((option) => option.workflowKey))].map((key) => (
+                            <option key={key} value={key}>{key}</option>
+                          ))}
+                        </select>
+                        <select
+                          required
+                          value={workflowForm.contextKey}
+                          onChange={(event) => setWorkflowForm({ ...workflowForm, contextKey: event.target.value })}
+                          className="rounded-lg border p-2 text-sm bg-transparent"
+                        >
+                          <option value="">Select Context Key</option>
+                          {workflowKeyOptions
+                            .filter((option) => option.workflowKey === workflowForm.workflowKey && option.isActive)
+                            .map((option) => (
+                              <option key={option.id} value={option.contextKey}>{option.contextKey}</option>
+                            ))}
+                        </select>
+                        <select
+                          required
+                          value={workflowForm.feeCatalogItemId}
+                          onChange={(event) => setWorkflowForm({ ...workflowForm, feeCatalogItemId: event.target.value })}
+                          className="rounded-lg border p-2 text-sm bg-transparent"
+                        >
+                          <option value="">Select Fee Item</option>
+                          {newFeeCatalog.filter((item) => item.isActive).map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {item.name} - {Number(item.amount).toLocaleString()}
+                            </option>
+                          ))}
+                        </select>
+                        <label className="flex items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={workflowForm.isActive}
+                            onChange={(event) => setWorkflowForm({ ...workflowForm, isActive: event.target.checked })}
+                          />
+                          Assignment active
+                        </label>
+                        <div className="md:col-span-2">
+                          <button
+                            type="submit"
+                            disabled={workflowAssignmentBusy}
+                            className="rounded-lg bg-indigo-700 text-white px-4 py-2 text-xs font-bold disabled:opacity-50"
+                          >
+                            {editingWorkflowAssignmentId ? 'Update Assignment' : 'Save Assignment'}
+                          </button>
+                          {editingWorkflowAssignmentId && (
+                            <button
+                              type="button"
+                              disabled={workflowAssignmentBusy}
+                              onClick={() => {
+                                setEditingWorkflowAssignmentId(null);
+                                setWorkflowForm({ workflowKey: '', contextKey: '', feeCatalogItemId: '', isActive: true });
+                              }}
+                              className="ml-2 rounded-lg border px-4 py-2 text-xs font-bold"
+                            >
+                              Cancel Edit
+                            </button>
+                          )}
+                        </div>
+                      </form>
+
+                      <div className="space-y-2">
+                        {workflowAssignments.map((assignment) => (
+                          <div key={assignment.id} className="flex flex-col md:flex-row md:items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-700 p-3">
+                            <div>
+                              <div className="font-bold text-sm">
+                                {assignment.workflowKey}{assignment.contextKey ? ` / ${assignment.contextKey}` : ''}
+                              </div>
+                              <div className="text-xs text-slate-500">
+                                {assignment.feeItem
+                                  ? `${assignment.feeItem.name} - ₦${Number(assignment.feeItem.amount).toLocaleString()}`
+                                  : 'No Fee Item assigned'}
+                              </div>
+                              <div className="text-[10px] text-slate-500">
+                                {assignment.isActive ? 'Active' : 'Inactive'}
+                              </div>
+                            </div>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingWorkflowAssignmentId(assignment.id);
+                                  setWorkflowForm({
+                                    workflowKey: assignment.workflowKey,
+                                    contextKey: assignment.contextKey,
+                                    feeCatalogItemId: assignment.feeCatalogItemId || '',
+                                    isActive: assignment.isActive,
+                                  });
+                                }}
+                                className="rounded-lg border px-3 py-2 text-xs font-bold"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                disabled={workflowAssignmentBusy}
+                                onClick={async () => {
+                                  if (!window.confirm('Delete this workflow assignment? Historical fee and payment records will remain.')) return;
+                                  setWorkflowAssignmentBusy(true);
+                                  try {
+                                    await api.deleteFeeWorkflowAssignment(assignment.id);
+                                    const result = await api.getFeeWorkflowAssignments();
+                                    setWorkflowAssignments(result.data || []);
+                            const optionsResult = await api.getFeeWorkflowKeyOptions();
+                            setWorkflowKeyOptions(optionsResult.data || []);
+                                    notify('Workflow assignment deleted.');
+                                  } catch (error: any) {
+                                    notify(error.message || 'Unable to delete workflow assignment.', 'error');
+                                  } finally {
+                                    setWorkflowAssignmentBusy(false);
+                                  }
+                                }}
+                                className="rounded-lg border border-red-300 text-red-700 dark:text-red-300 px-3 py-2 text-xs font-bold disabled:opacity-50"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                        {workflowAssignments.length === 0 && (
+                          <p className="text-xs text-slate-500">No workflow assignments loaded. Select Refresh.</p>
+                        )}
+                      </div>
+                    </section>
+                  <section className="mt-6 rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-4">
+                    <div>
+                      <h4 className="font-bold text-sm">Workflow Key & Context Manager</h4>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Manage the valid workflow and context combinations available in workflow assignments.
+                      </p>
+                    </div>
+
+                    <form
+                      onSubmit={async (event) => {
+                        event.preventDefault();
+                        const workflowKey = workflowKeyOptionForm.workflowKey.trim();
+                        const contextKey = workflowKeyOptionForm.contextKey.trim();
+
+                        if (!workflowKey || !contextKey) {
+                          setWorkflowKeyOptionError('Both Workflow Key and Context Key are required.');
+                          return;
+                        }
+
+                        setWorkflowAssignmentBusy(true);
+                        setWorkflowKeyOptionError('');
+
+                        try {
+                          if (editingWorkflowKeyOptionId) {
+                            const existing = workflowKeyOptions.find(
+                              (option) => option.id === editingWorkflowKeyOptionId
+                            );
+
+                            await api.updateFeeWorkflowKeyOption(editingWorkflowKeyOptionId, {
+                              workflowKey,
+                              contextKey,
+                              isActive: existing?.isActive ?? true,
+                            });
+                          } else {
+                            await api.createFeeWorkflowKeyOption({ workflowKey, contextKey });
+                          }
+
+                          const result = await api.getFeeWorkflowKeyOptions();
+                          setWorkflowKeyOptions(result.data || []);
+                          setWorkflowKeyOptionForm({ workflowKey: '', contextKey: '' });
+                          setEditingWorkflowKeyOptionId(null);
+                        } catch (error) {
+                          setWorkflowKeyOptionError(
+                            error instanceof Error ? error.message : 'Unable to save workflow key option.'
+                          );
+                        } finally {
+                          setWorkflowAssignmentBusy(false);
+                        }
+                      }}
+                      className="grid grid-cols-1 md:grid-cols-3 gap-3"
+                    >
+                      <input
+                        required
+                        value={workflowKeyOptionForm.workflowKey}
+                        onChange={(event) => setWorkflowKeyOptionForm({
+                          ...workflowKeyOptionForm,
+                          workflowKey: event.target.value,
+                        })}
+                        placeholder="Workflow Key"
+                        className="rounded-lg border p-2 text-sm bg-transparent"
+                      />
+                      <input
+                        required
+                        value={workflowKeyOptionForm.contextKey}
+                        onChange={(event) => setWorkflowKeyOptionForm({
+                          ...workflowKeyOptionForm,
+                          contextKey: event.target.value,
+                        })}
+                        placeholder="Context Key"
+                        className="rounded-lg border p-2 text-sm bg-transparent"
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          type="submit"
+                          disabled={workflowAssignmentBusy}
+                          className="rounded-lg bg-blue-600 text-white px-4 py-2 text-xs font-bold disabled:opacity-50"
+                        >
+                          {editingWorkflowKeyOptionId ? 'Update Pair' : 'Add Pair'}
+                        </button>
+                        {editingWorkflowKeyOptionId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingWorkflowKeyOptionId(null);
+                              setWorkflowKeyOptionForm({ workflowKey: '', contextKey: '' });
+                              setWorkflowKeyOptionError('');
+                            }}
+                            className="rounded-lg border px-3 py-2 text-xs"
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </div>
+                    </form>
+
+                    {workflowKeyOptionError && (
+                      <p className="text-xs text-red-600 dark:text-red-400">{workflowKeyOptionError}</p>
+                    )}
+
+                    <div className="space-y-2">
+                      {workflowKeyOptions.length === 0 && (
+                        <p className="text-xs text-slate-500">No workflow/context pairs configured.</p>
+                      )}
+
+                      {workflowKeyOptions.map((option) => (
+                        <div
+                          key={option.id}
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-700 p-3"
+                        >
+                          <div>
+                            <p className="text-sm font-semibold">
+                              {option.workflowKey} / {option.contextKey}
+                            </p>
+                            <p className={`text-xs ${option.isActive ? 'text-green-600' : 'text-slate-500'}`}>
+                              {option.isActive ? 'Active' : 'Inactive'}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              disabled={workflowAssignmentBusy}
+                              onClick={() => {
+                                setEditingWorkflowKeyOptionId(option.id);
+                                setWorkflowKeyOptionForm({
+                                  workflowKey: option.workflowKey,
+                                  contextKey: option.contextKey,
+                                });
+                                setWorkflowKeyOptionError('');
+                              }}
+                              className="rounded-lg border px-3 py-2 text-xs font-semibold disabled:opacity-50"
+                            >
+                              Edit
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={workflowAssignmentBusy}
+                              onClick={async () => {
+                                setWorkflowAssignmentBusy(true);
+                                setWorkflowKeyOptionError('');
+                                try {
+                                  await api.updateFeeWorkflowKeyOption(option.id, {
+                                    workflowKey: option.workflowKey,
+                                    contextKey: option.contextKey,
+                                    isActive: !option.isActive,
+                                  });
+                                  const result = await api.getFeeWorkflowKeyOptions();
+                                  setWorkflowKeyOptions(result.data || []);
+                                } catch (error) {
+                                  setWorkflowKeyOptionError(
+                                    error instanceof Error ? error.message : 'Unable to update option status.'
+                                  );
+                                } finally {
+                                  setWorkflowAssignmentBusy(false);
+                                }
+                              }}
+                              className="rounded-lg border px-3 py-2 text-xs font-semibold disabled:opacity-50"
+                            >
+                              {option.isActive ? 'Deactivate' : 'Activate'}
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={workflowAssignmentBusy}
+                              onClick={async () => {
+                                setWorkflowAssignmentBusy(true);
+                                setWorkflowKeyOptionError('');
+                                try {
+                                  await api.deleteFeeWorkflowKeyOption(option.id);
+                                  const result = await api.getFeeWorkflowKeyOptions();
+                                  setWorkflowKeyOptions(result.data || []);
+                                  if (editingWorkflowKeyOptionId === option.id) {
+                                    setEditingWorkflowKeyOptionId(null);
+                                    setWorkflowKeyOptionForm({ workflowKey: '', contextKey: '' });
+                                  }
+                                } catch (error) {
+                                  setWorkflowKeyOptionError(
+                                    error instanceof Error ? error.message : 'Unable to delete option. Check whether an assignment still uses it.'
+                                  );
+                                } finally {
+                                  setWorkflowAssignmentBusy(false);
+                                }
+                              }}
+                              className="rounded-lg border border-red-300 text-red-700 dark:text-red-300 px-3 py-2 text-xs font-semibold disabled:opacity-50"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                    </>
+                  )}
                   {(role === 'BURSAR' || isExactSuperAdmin) && (
                     <form
                       className="grid grid-cols-1 md:grid-cols-2 gap-3 rounded-xl border border-slate-200 dark:border-slate-700 p-4"
@@ -4184,6 +4804,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                               feeType: newFeeForm.feeType,
                               category: newFeeForm.category,
                               description: newFeeForm.description,
+                              feeCode: newFeeForm.feeCode || null,
                               ...(!newFeeEditingCode ? { chargeMode: newFeeForm.chargeMode as 'ACADEMIC' | 'ON_REQUEST' } : {}),
                             });
                             notify('Fee catalog item updated.');
@@ -4248,14 +4869,14 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                     schedules = await api.getNewFeeSchedules({ includeInactive: true });
                                     schedule = (schedules.schedules || []).find((entry) => entry.isActive && entry.programmeId === programme.id && entry.session === newFeeForm.session.trim() && entry.level === level);
                                   }
-                                  if (!schedule) throw new Error('Could not prepare the billing schedule for ' + programme.name + ' · ' + level + '.');
+                                  if (!schedule) throw new Error('Could not prepare the billing schedule for ' + programme.name + ' - ' + level + '.');
                                   const detail = await api.getNewFeeSchedule(schedule.id);
                                   const alreadyLinked = (detail.items || []).some((item) => item.feeCatalogItemId === created.item.id);
                                   if (!alreadyLinked) {
                                     const wasPublished = schedule.status === 'PUBLISHED';
                                     if (wasPublished) await api.unpublishNewFeeSchedule(schedule.id);
                                     try {
-                                      await api.addNewFeeScheduleItem(schedule.id, { feeCatalogItemId: created.item.id, amountOverride: null, allocationPriority: 100 });
+                                      await api.addNewFeeScheduleItem(schedule.id, { feeCatalogItemId: created.item.id, allocationPriority: 100 });
                                       await api.publishNewFeeSchedule(schedule.id);
                                     } catch (updateError: any) {
                                       if (wasPublished) {
@@ -4314,7 +4935,11 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                             session: settingsForm.currentSession || '2026/2027',
                           });
                           const result = await api.getNewFeeCatalog({ includeInactive: true });
-                          setNewFeeCatalog(result.items || []);
+                    setNewFeeCatalog(result.items || []);
+                    if (isExactSuperAdmin) {
+                      const designationResult = await api.getFeeDesignations({ includeInactive: true });
+                      setNewFeeDesignations(designationResult.designations || []);
+                    }
                         } catch (error: any) {
                           if (createdFeeWasSaved) {
                             setNewFeeError('The fee item was saved, but its billing rules could not be fully updated: ' + (error.message || 'Unknown error') + '. The item has been refreshed in the list; do not create it again.');
@@ -4382,15 +5007,15 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                       {!newFeeEditingCode && <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 p-3">
                           <div className="md:col-span-2 text-xs font-bold text-slate-800 dark:text-slate-100">How should this fee be charged?</div>
                           <select required value={newFeeForm.chargeMode} onChange={(event) => setNewFeeForm({ ...newFeeForm, chargeMode: event.target.value as '' | 'ACADEMIC' | 'ON_REQUEST' })} className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-2 text-sm">
-                            {newFeeEditingId && <option value="">Needs classification — choose a mode</option>}
+                            {newFeeEditingId && <option value="">Needs classification - choose a mode</option>}
                             <option value="ACADEMIC">Automatically through student billing</option>
                             <option value="ON_REQUEST">Only when a student requests the service</option>
                           </select>
                           {!newFeeEditingId && newFeeForm.chargeMode === 'ACADEMIC' && (
                           <>
                           <select value={newFeeForm.scope} onChange={(event) => setNewFeeForm({ ...newFeeForm, scope: event.target.value as 'GENERAL' | 'PROGRAMME' | 'PROGRAMME_LEVEL' })} className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-2 text-sm">
-                            <option value="GENERAL">General — all programmes and levels</option>
-                            <option value="PROGRAMME">Specific programme — all levels</option>
+                            <option value="GENERAL">General - all programmes and levels</option>
+                            <option value="PROGRAMME">Specific programme - all levels</option>
                             <option value="PROGRAMME_LEVEL">Specific programme and level</option>
                           </select>
                           {newFeeForm.scope !== 'GENERAL' && (
@@ -4415,35 +5040,26 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
 
                       <div className="md:col-span-2">
                         <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                          System Fee Designation {newFeeEditingId ? '(Permanent — Locked During Edit)' : '(Optional)'}
+                          System Fee Designation {newFeeEditingId ? '(Permanent - Locked During Edit)' : '(Optional)'}
                         </label>
-                        {newFeeEditingId ? (
-                          <input
-                            readOnly
-                            disabled
-                            value={newFeeEditingCode || 'Standard Fee (No System Designation)'}
-                            className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/60 p-2 text-xs font-mono text-slate-600 dark:text-slate-300"
-                          />
-                        ) : (
-                          <select
-                            value={newFeeForm.feeCode}
-                            onChange={(event) =>
-                              setNewFeeForm({
-                                ...newFeeForm,
-                                feeCode: event.target.value as '' | 'TRANSCRIPT_PROCESSING_FEE' | 'FINAL_GRADUATION_CERTIFICATE_FEE' | 'ACCEPTANCE_FEE' | 'APPLICATION_FEE_BASIC' | 'APPLICATION_FEE_ND' | 'APPLICATION_FEE_HND',
-                              })
-                            }
-                            className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-2 text-sm"
-                          >
-                            <option value="">Standard Fee (No System Code)</option>
-                            <option value="ACCEPTANCE_FEE">ACCEPTANCE_FEE — Acceptance Fee</option>
-                            <option value="APPLICATION_FEE_BASIC">APPLICATION_FEE_BASIC — Basic Application Fee</option>
-                            <option value="APPLICATION_FEE_ND">APPLICATION_FEE_ND — ND Application Fee</option>
-                            <option value="APPLICATION_FEE_HND">APPLICATION_FEE_HND — HND Application Fee</option>
-                            <option value="TRANSCRIPT_PROCESSING_FEE">TRANSCRIPT_PROCESSING_FEE — Official Transcript Processing Fee</option>
-                            <option value="FINAL_GRADUATION_CERTIFICATE_FEE">FINAL_GRADUATION_CERTIFICATE_FEE — Final Graduation Certificate Issuance Fee</option>
-                          </select>
-                        )}
+                        <select
+  value={newFeeForm.feeCode}
+  onChange={(event) =>
+    setNewFeeForm({ ...newFeeForm, feeCode: event.target.value })
+  }
+  className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-2 text-sm"
+>
+  <option value="">Standard Fee (No System Code)</option>
+  {newFeeDesignations
+    .filter((designation) =>
+      designation.isActive || designation.code === newFeeForm.feeCode
+    )
+    .map((designation) => (
+      <option key={designation.code} value={designation.code}>
+        {designation.code} - {designation.displayName}
+      </option>
+    ))}
+</select>
                       </div>
 
                       <textarea
@@ -4514,7 +5130,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                 Charging: {item.feeCode ? 'Dedicated workflow' : item.chargeMode === 'ACADEMIC' ? 'Automatic student billing' : item.chargeMode === 'ON_REQUEST' ? 'On request' : 'Needs classification'}
                               </div>
                               <div className="mt-1 text-[10px] text-slate-600 dark:text-slate-300">
-                                Saved assignments: {(newFeeAssignmentPreview[item.id] || []).length === 0 ? 'None found' : (newFeeAssignmentPreview[item.id] || []).map((a) => `${a.programmeName} · ${a.level} · ${a.session} (${a.status})`).join('; ')}
+                                Saved assignments: {(newFeeAssignmentPreview[item.id] || []).length === 0 ? 'None found' : (newFeeAssignmentPreview[item.id] || []).map((a) => `${a.programmeName} - ${a.level} - ${a.session} (${a.status})`).join('; ')}
                               </div>
                               {(role === 'BURSAR' || isExactSuperAdmin) && (
                                 <div className="mt-1 flex flex-wrap gap-2">
@@ -4532,7 +5148,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                         notify('Opened the saved schedule. Unpublish it before changing its items if it is currently published.');
                                       } catch (error: any) { setNewFeeError(error.message || 'Unable to open saved assignment.'); }
                                       finally { setNewFeeBusy(false); }
-                                    }}>Edit {assignment.level} · {assignment.session}</button>
+                                    }}>Edit {assignment.level} - {assignment.session}</button>
                                   ))}
                                   {(newFeeAssignmentPreview[item.id] || []).length === 0 && (
                                     <button type="button" className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400" onClick={async () => {
@@ -4579,7 +5195,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                         feeType: item.feeType,
                                         category: item.category,
                                         description: item.description || '',
-                                        feeCode: (['TRANSCRIPT_PROCESSING_FEE', 'FINAL_GRADUATION_CERTIFICATE_FEE', 'ACCEPTANCE_FEE', 'APPLICATION_FEE_BASIC', 'APPLICATION_FEE_ND', 'APPLICATION_FEE_HND'] as const).find((code) => code === item.feeCode) ?? '',
+                                        feeCode: item.feeCode || '',
                                         chargeMode: item.chargeMode || '',
                                         scope: 'PROGRAMME_LEVEL',
                                         programmeId: '',
@@ -4616,12 +5232,13 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                       className="rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-1.5 py-0.5 text-[11px] font-semibold"
                                     >
                                       <option value="">Designate Code...</option>
-                                      <option value="APPLICATION_FEE_BASIC">APPLICATION_FEE_BASIC</option>
-                                      <option value="APPLICATION_FEE_ND">APPLICATION_FEE_ND</option>
-                                      <option value="APPLICATION_FEE_HND">APPLICATION_FEE_HND</option>
-                                      <option value="ACCEPTANCE_FEE">ACCEPTANCE_FEE</option>
-                                      <option value="TRANSCRIPT_PROCESSING_FEE">TRANSCRIPT_PROCESSING_FEE</option>
-                                      <option value="FINAL_GRADUATION_CERTIFICATE_FEE">FINAL_GRADUATION_CERTIFICATE_FEE</option>
+                                      {newFeeDesignations
+                                        .filter((designation) => designation.isActive)
+                                        .map((designation) => (
+                                          <option key={designation.code} value={designation.code}>
+                                            {designation.code}
+                                          </option>
+                                        ))}
                                     </select>
                                   )}
                                   <button
@@ -4633,7 +5250,11 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                       try {
                                         await api.updateNewFeeCatalogItem(item.id, { isActive: !item.isActive });
                                         const result = await api.getNewFeeCatalog({ includeInactive: true });
-                                        setNewFeeCatalog(result.items || []);
+                    setNewFeeCatalog(result.items || []);
+                    if (isExactSuperAdmin) {
+                      const designationResult = await api.getFeeDesignations({ includeInactive: true });
+                      setNewFeeDesignations(designationResult.designations || []);
+                    }
                                         notify(item.isActive ? 'Fee item deactivated.' : 'Fee item activated.');
                                       } catch (error: any) {
                                         setNewFeeError(error.message || 'Unable to change fee status.');
@@ -4645,19 +5266,19 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                   >
                                     {item.isActive ? 'Deactivate' : 'Activate'}
                                   </button>
+                                  {isExactSuperAdmin && (
                                   <button
                                     type="button"
                                     disabled={newFeeBusy}
                                     onClick={async () => {
+                                      if (!window.confirm(`Permanently delete "${item.name}"? Deletion is blocked if invoices, payments, schedules, or other records depend on it.`)) return;
                                       setNewFeeBusy(true);
                                       setNewFeeError('');
                                       try {
-                                        const result = await api.deleteNewFeeCatalogItem(item.id);
+                                        await api.deleteNewFeeCatalogItem(item.id);
                                         const refreshed = await api.getNewFeeCatalog({ includeInactive: true });
                                         setNewFeeCatalog(refreshed.items || []);
-                                        notify(result.result?.deactivated
-                                          ? 'This fee is already in use, so it was deactivated instead of deleted.'
-                                          : 'Unused fee item deleted.');
+                                        notify('Fee Item permanently deleted. Audit history is preserved.');
                                       } catch (error: any) {
                                         setNewFeeError(error.message || 'Unable to delete fee item.');
                                       } finally {
@@ -4666,8 +5287,9 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                     }}
                                     className="text-red-700 dark:text-red-400 font-bold disabled:opacity-50"
                                   >
-                                    Delete if unused
+                                    Permanently Delete Fee Item
                                   </button>
+                                  )}
                                 </div>
                               </td>
                             )}
@@ -4787,6 +5409,69 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                     </form>
                   )}
 
+                  {editingNewScheduleId && ['SUPER_ADMIN', 'BURSAR', 'RECTOR'].includes(role) && (
+                    <form
+                      className="grid grid-cols-1 md:grid-cols-4 gap-2 rounded-xl border border-sky-300 dark:border-sky-800 p-4 mb-4"
+                      onSubmit={async (event) => {
+                        event.preventDefault();
+                        if (!editNewScheduleForm.programmeId || !editNewScheduleForm.session.trim() || !editNewScheduleForm.level.trim()) {
+                          notify('Select a programme and enter the session and level.', 'error');
+                          return;
+                        }
+                        setNewFeeBusy(true);
+                        setNewFeeError('');
+                        try {
+                          await api.updateNewFeeSchedule(editingNewScheduleId, {
+                            programmeId: editNewScheduleForm.programmeId,
+                            session: editNewScheduleForm.session.trim(),
+                            level: editNewScheduleForm.level.trim(),
+                          });
+                          const result = await api.getNewFeeSchedules({ includeInactive: true });
+                          setNewFeeSchedules(result.schedules || []);
+                          setEditingNewScheduleId(null);
+                          notify('Draft schedule updated. Its Fee Items and amounts were preserved.');
+                        } catch (error: any) {
+                          setNewFeeError(error.message || 'Unable to update draft schedule.');
+                        } finally {
+                          setNewFeeBusy(false);
+                        }
+                      }}
+                    >
+                      <select
+                        required
+                        value={editNewScheduleForm.programmeId}
+                        onChange={(event) => setEditNewScheduleForm({ ...editNewScheduleForm, programmeId: event.target.value })}
+                        className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-2 text-sm"
+                      >
+                        <option value="">Select Programme</option>
+                        {programmes.map((programme) => (
+                          <option key={programme.id} value={programme.id}>{programme.name}</option>
+                        ))}
+                      </select>
+                      <input
+                        required
+                        value={editNewScheduleForm.session}
+                        onChange={(event) => setEditNewScheduleForm({ ...editNewScheduleForm, session: event.target.value })}
+                        placeholder="Academic session"
+                        className="rounded-lg border border-slate-300 dark:border-slate-600 bg-transparent p-2 text-sm"
+                      />
+                      <select
+                        value={editNewScheduleForm.level}
+                        onChange={(event) => setEditNewScheduleForm({ ...editNewScheduleForm, level: event.target.value })}
+                        className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-2 text-sm"
+                      >
+                        <option>ND I</option>
+                        <option>ND II</option>
+                        <option>HND I</option>
+                        <option>HND II</option>
+                        <option>Certificate</option>
+                      </select>
+                      <div className="flex gap-2">
+                        <button type="submit" disabled={newFeeBusy} className="rounded-lg bg-sky-700 text-white p-2 text-xs font-bold disabled:opacity-50">Save Schedule</button>
+                        <button type="button" disabled={newFeeBusy} onClick={() => setEditingNewScheduleId(null)} className="rounded-lg border border-slate-300 dark:border-slate-600 p-2 text-xs font-bold">Cancel</button>
+                      </div>
+                    </form>
+                  )}
                   <div className="overflow-x-auto border border-slate-200 dark:border-slate-700 rounded-xl">
                     <table className="w-full text-xs text-left">
                       <thead className="bg-slate-100 dark:bg-slate-800 uppercase">
@@ -4834,6 +5519,24 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                 </button>
                                 {['SUPER_ADMIN', 'BURSAR', 'RECTOR'].includes(role) && (
                                   <>
+                                    {schedule.status === 'DRAFT' && (
+                                      <button
+                                        type="button"
+                                        disabled={newFeeBusy}
+                                        onClick={() => {
+                                          setEditingNewScheduleId(schedule.id);
+                                          setEditNewScheduleForm({
+                                            programmeId: schedule.programmeId,
+                                            session: schedule.session,
+                                            level: schedule.level,
+                                          });
+                                          setNewFeeError('');
+                                        }}
+                                        className="font-bold text-indigo-700 dark:text-indigo-400"
+                                      >
+                                        Edit Schedule
+                                      </button>
+                                    )}
                                     <button
                                       type="button"
                                       disabled={newFeeBusy}
@@ -4901,6 +5604,40 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                     >
                                       {schedule.isActive ? 'Deactivate' : 'Activate'}
                                     </button>
+                                    {isExactSuperAdmin && (
+                                      <button
+                                        type="button"
+                                        disabled={newFeeBusy}
+                                        onClick={async () => {
+                                          const confirmed = window.confirm(
+                                            `Permanently delete the ${schedule.session} ${schedule.level} fee schedule for ${programmes.find((p) => p.id === schedule.programmeId)?.name || schedule.programmeId}?\n\nThis applies even if the schedule is published or has been used. Its saved fee item names and amounts and historical financial records will be retained; schedule references will be detached. This action cannot be undone.`
+                                          );
+                                          if (!confirmed) return;
+
+                                          setNewFeeBusy(true);
+                                          setNewFeeError('');
+                                          try {
+                                            await api.deleteNewFeeSchedule(schedule.id);
+                                            const result = await api.getNewFeeSchedules({ includeInactive: true });
+                                            setNewFeeSchedules(result.schedules || []);
+
+                                            if (selectedNewSchedule?.id === schedule.id) {
+                                              setSelectedNewSchedule(null);
+                                              setSelectedNewScheduleItems([]);
+                                            }
+
+                                            notify('Programme fee schedule permanently deleted. Historical snapshots and audit history are preserved.');
+                                          } catch (error: any) {
+                                            setNewFeeError(error.message || 'Unable to permanently delete schedule.');
+                                          } finally {
+                                            setNewFeeBusy(false);
+                                          }
+                                        }}
+                                        className="font-bold text-red-700 dark:text-red-400"
+                                      >
+                                        Delete Permanently
+                                      </button>
+                                    )}
                                   </>
                                 )}
                               </div>
@@ -4920,7 +5657,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                         <div>
                           <h4 className="font-bold text-slate-900 dark:text-white">Schedule Items</h4>
                           <p className="text-xs text-slate-500">
-                            {selectedNewSchedule.session} · {selectedNewSchedule.level} · {selectedNewSchedule.status}
+                            {selectedNewSchedule.session} - {selectedNewSchedule.level} - {selectedNewSchedule.status}
                           </p>
                         </div>
                         <button
@@ -4944,21 +5681,15 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                               notify('Select a fee catalog item.', 'error');
                               return;
                             }
-                            const override = newScheduleItemForm.amountOverride.trim()
-                              ? Number(newScheduleItemForm.amountOverride)
-                              : null;
                             const priority = Number(newScheduleItemForm.allocationPriority);
-                            if ((override !== null && (!Number.isFinite(override) || override <= 0)) ||
-                                !Number.isInteger(priority) || priority < 0) {
-                              notify('Enter a valid amount override and a non-negative whole-number priority.', 'error');
+                            if (!Number.isInteger(priority) || priority < 0) {
+                              notify('Enter a non-negative whole-number priority.', 'error');
                               return;
-                            }
-                            setNewFeeBusy(true);
+                            }                            setNewFeeBusy(true);
                             setNewFeeError('');
                             try {
                               await api.addNewFeeScheduleItem(selectedNewSchedule.id, {
                                 feeCatalogItemId: newScheduleItemForm.feeCatalogItemId,
-                                amountOverride: override,
                                 allocationPriority: priority,
                               });
                               const detail = await api.getNewFeeSchedule(selectedNewSchedule.id);
@@ -4968,7 +5699,6 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                               setNewFeeSchedules(list.schedules || []);
                               setNewScheduleItemForm({
                                 feeCatalogItemId: '',
-                                amountOverride: '',
                                 allocationPriority: '100',
                               });
                               notify('Fee item added to draft schedule.');
@@ -4987,18 +5717,10 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                           >
                             <option value="">Select active catalog fee</option>
                             {newFeeCatalog.filter((item) => item.isActive).map((item) => (
-                              <option key={item.id} value={item.id}>{item.name} — {Number(item.amount).toLocaleString()}</option>
+                              <option key={item.id} value={item.id}>{item.name} - {Number(item.amount).toLocaleString()}</option>
                             ))}
                           </select>
-                          <input
-                            type="number"
-                            min="0.01"
-                            step="0.01"
-                            value={newScheduleItemForm.amountOverride}
-                            onChange={(event) => setNewScheduleItemForm({ ...newScheduleItemForm, amountOverride: event.target.value })}
-                            placeholder="Override (optional)"
-                            className="rounded-lg border border-slate-300 dark:border-slate-600 bg-transparent p-2 text-sm"
-                          />
+                          
                           <input
                             type="number"
                             min="0"
@@ -5021,7 +5743,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                               <th className="p-2">Fee</th>
                               <th className="p-2">Category</th>
                               <th className="p-2">Base Amount</th>
-                              <th className="p-2">Override</th>
+                              
                               <th className="p-2">Effective</th>
                               <th className="p-2">Priority</th>
                               {['SUPER_ADMIN', 'BURSAR', 'RECTOR'].includes(role) && selectedNewSchedule.status === 'DRAFT' && <th className="p-2">Action</th>}
@@ -5033,19 +5755,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                 <td className="p-2">{item.feeNameSnapshot}</td>
                                 <td className="p-2">{item.feeCategorySnapshot}</td>
                                 <td className="p-2">{Number(item.baseAmountSnapshot).toLocaleString()}</td>
-                                <td className="p-2">
-                                  {editingNewScheduleItemId === item.id ? (
-                                    <input
-                                      type="number"
-                                      min="0.01"
-                                      step="0.01"
-                                      value={editingNewScheduleItemForm.amountOverride}
-                                      onChange={(event) => setEditingNewScheduleItemForm({ ...editingNewScheduleItemForm, amountOverride: event.target.value })}
-                                      placeholder="Base amount"
-                                      className="w-28 rounded border border-slate-300 dark:border-slate-600 bg-transparent p-1"
-                                    />
-                                  ) : (item.amountOverride == null ? '—' : Number(item.amountOverride).toLocaleString())}
-                                </td>
+                                
                                 <td className="p-2 font-bold">{Number(item.effectiveAmount).toLocaleString()}</td>
                                 <td className="p-2">
                                   {editingNewScheduleItemId === item.id ? (
@@ -5068,23 +5778,16 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                             type="button"
                                             disabled={newFeeBusy}
                                             onClick={async () => {
-                                              const rawOverride = editingNewScheduleItemForm.amountOverride.trim();
-                                              const override = rawOverride === '' ? null : Number(rawOverride);
                                               const priority = Number(editingNewScheduleItemForm.allocationPriority);
 
-                                              if (
-                                                (override !== null && (!Number.isFinite(override) || override <= 0 || !/^\d+(\.\d{1,2})?$/.test(rawOverride))) ||
-                                                !Number.isInteger(priority) || priority < 0 || priority > 2147483647
-                                              ) {
-                                                notify('Enter a valid positive amount with up to 2 decimal places and a whole-number priority from 0 to 2147483647.', 'error');
+                                              if (!Number.isInteger(priority) || priority < 0 || priority > 2147483647) {
+                                                notify('Enter a whole-number priority from 0 to 2147483647.', 'error');
                                                 return;
                                               }
-
                                               setNewFeeBusy(true);
                                               setNewFeeError('');
                                               try {
                                                 await api.updateNewFeeScheduleItem(selectedNewSchedule.id, item.id, {
-                                                  amountOverride: override,
                                                   allocationPriority: priority,
                                                 });
                                                 const detail = await api.getNewFeeSchedule(selectedNewSchedule.id);
@@ -5120,7 +5823,6 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                             disabled={newFeeBusy}
                                             onClick={() => {
                                               setEditingNewScheduleItemForm({
-                                                amountOverride: item.amountOverride == null ? '' : String(item.amountOverride),
                                                 allocationPriority: String(item.allocationPriority),
                                               });
                                               setEditingNewScheduleItemId(item.id);
@@ -5251,9 +5953,9 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                               </span>
                             </td>
                             <td className="p-3">{item.attempts}</td>
-                            <td className="p-3">{item.lastError || '—'}</td>
+                            <td className="p-3">{item.lastError || '-'}</td>
                             <td className="p-3">
-                              {item.activatedAt ? new Date(item.activatedAt).toLocaleString() : '—'}
+                              {item.activatedAt ? new Date(item.activatedAt).toLocaleString() : '-'}
                             </td>
                             <td className="p-3">
                               <button
@@ -5297,7 +5999,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                         <th className="p-3">Level</th>
                         <th className="p-3">Session</th>
                         <th className="p-3 text-right">Amount (₦)</th>
-                        <th className="p-3 text-right">Actions</th>
+
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -5313,31 +6015,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                             <td className="p-3 text-right font-mono font-bold tabular-nums">
                               ₦{Number(f.amount).toLocaleString('en-NG')}
                             </td>
-                            <td className="p-3 text-right whitespace-nowrap">
-                              <button
-                                onClick={() => {
-                                  setEditingFeeId(f.id);
-                                  setFeeForm({
-                                    title: f.title,
-                                    category: f.category,
-                                    programmeId: f.programmeId || '',
-                                    level: f.level || 'All',
-                                    session: f.session,
-                                    amount: f.amount,
-                                  });
-                                  setFeeModalOpen(true);
-                                }}
-                                className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg cursor-pointer"
-                              >
-                                <Edit className="w-3.5 h-3.5" />
-                              </button>
-                              {renderDeleteButton(`fee-${f.id}`, async () => {
-                                await api.deleteFeeSchedule(f.id);
-                                setConfirmDeleteKey(null);
-                                notify('Fee schedule deleted.');
-                                loadData();
-                              })}
-                            </td>
+
                           </tr>
                         ))}
                     </tbody>
@@ -5518,7 +6196,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                         className="text-slate-500 hover:text-slate-900 text-xl"
                         aria-label="Close"
                       >
-                        ×
+                        -
                       </button>
                     </div>
 
@@ -5646,7 +6324,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                         <option value="">-- Choose Student --</option>
                         {students.map((s) => (
                           <option key={s.id} value={s.id}>
-                            {s.fullName} ({s.matricNumber} · {s.level})
+                            {s.fullName} ({s.matricNumber} - {s.level})
                           </option>
                         ))}
                       </select>
@@ -5698,7 +6376,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                               <option value="">Select fee item</option>
                               {selectedStudentLedger.items.map((item: any) => (
                                 <option key={item.id} value={item.id}>
-                                  {item.title} — {item.status}
+                                  {item.title} - {item.status}
                                 </option>
                               ))}
                             </select>
@@ -5719,7 +6397,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                               className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
                             >
                               <option value="PAID">PAID</option>
-                              <option value="UNPAID">UNPAID — Reset full configured balance</option>
+                              <option value="UNPAID">UNPAID - Reset full configured balance</option>
                             </select>
                           </div>
 
@@ -5914,7 +6592,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                     Full Create / Read / Update / Delete Across All Collections
                   </h2>
                 </div>
-                {['users', 'students', 'feeSchedules', 'invoices'].includes(
+                {['users', 'students', 'invoices'].includes(
                   crudEntity
                 ) && (
                   <button
@@ -6027,17 +6705,17 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                               </div>
                               {resolved.caScore !== null && resolved.examScore !== null && (
                                 <div className="text-[11px] text-slate-500">
-                                  CA {resolved.caScore} · Exam {resolved.examScore}
+                                  CA {resolved.caScore} - Exam {resolved.examScore}
                                 </div>
                               )}
                             </td>
                             <td className="p-3 text-slate-600 dark:text-slate-300">
                               <div>
                                 {resolved.creditUnits !== null ? `${resolved.creditUnits} Units` : 'Units N/A'}
-                                {resolved.level ? ` · ${resolved.level}` : ''}
+                                {resolved.level ? ` - ${resolved.level}` : ''}
                               </div>
                               <div className="text-[11px] text-slate-500">
-                                {[resolved.semester, resolved.session].filter(Boolean).join(' · ') || '—'}
+                                {[resolved.semester, resolved.session].filter(Boolean).join(' - ') || '-'}
                               </div>
                             </td>
                             <td className="p-3">
@@ -6106,13 +6784,13 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                             <td className="p-3 text-slate-600 dark:text-slate-300 max-w-md truncate">
                               {secondary}{' '}
                               {item.role
-                                ? `· ${item.role}`
+                                ? `X ${item.role}`
                                 : item.creditUnits !== undefined
-                                ? `· ${item.creditUnits} Units${item.level ? ` · ${item.level}` : ''}${item.semester ? ` · ${item.semester}` : ''}`
+                                ? `X ${item.creditUnits} Units${item.level ? ` - ${item.level}` : ''}${item.semester ? ` - ${item.semester}` : ''}`
                                 : item.amount !== undefined
-                                ? `· ₦${Number(item.amount).toLocaleString('en-NG')}`
+                                ? `X ₦${Number(item.amount).toLocaleString('en-NG')}`
                                 : item.totalScore !== undefined
-                                ? `· ${item.totalScore} (${item.grade})`
+                                ? `X ${item.totalScore} (${item.grade})`
                                 : ''}
                             </td>
                             <td className="p-3 text-right whitespace-nowrap space-x-1">
@@ -6170,7 +6848,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                       <option value="">Select a student by matric number</option>
                       {students.map((student) => (
                         <option key={student.id} value={student.id}>
-                          {student.matricNumber} — {student.id}
+                          {student.matricNumber} - {student.id}
                         </option>
                       ))}
                     </select>
@@ -6449,46 +7127,6 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                       className="w-full p-2.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-xs"
                     />
                   </div>
-                  <div className="sm:col-span-2 rounded-xl border border-blue-200 dark:border-blue-900 bg-blue-50/50 dark:bg-blue-950/20 p-4 space-y-4">
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">Admissions Fees and Payment Bank Details</h3>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">These values are used on the public admissions portal. Enter the approved institutional amounts and bank details.</p>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {([
-                        ['basicApplicationFee', 'Basic Certificate Application Fee (NGN)'],
-                        ['ndApplicationFee', 'ND Application Fee (NGN)'],
-                        ['hndApplicationFee', 'HND Application Fee (NGN)'],
-                        ['acceptanceFee', 'Acceptance Fee (NGN)'],
-                      ] as const).map(([field, label]) => (
-                        <div key={field}>
-                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">{label}</label>
-                          <input
-                            type="number"
-                            min="0"
-                            step="1"
-                            value={settingsForm[field]}
-                            onChange={(e) => setSettingsForm({ ...settingsForm, [field]: Number(e.target.value) })}
-                            className="w-full p-2.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-xs"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Bank Name</label>
-                        <input type="text" value={settingsForm.bankName} onChange={(e) => setSettingsForm({ ...settingsForm, bankName: e.target.value })} className="w-full p-2.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-xs" />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Bank Account Name</label>
-                        <input type="text" value={settingsForm.bankAccountName} onChange={(e) => setSettingsForm({ ...settingsForm, bankAccountName: e.target.value })} className="w-full p-2.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-xs" />
-                      </div>
-                      <div className="sm:col-span-2">
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Bank Account Number</label>
-                        <input type="text" inputMode="numeric" value={settingsForm.bankAccountNumber} onChange={(e) => setSettingsForm({ ...settingsForm, bankAccountNumber: e.target.value })} className="w-full p-2.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-xs font-mono" />
-                      </div>
-                    </div>
-                  </div>
 
                   <div className="sm:col-span-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 p-3 text-xs text-slate-600 dark:text-slate-300">
                     <strong>Document Processing Fees:</strong> Official Transcript and Final Graduation Certificate fees are managed exclusively by the{' '}
@@ -6673,12 +7311,12 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
             <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
               <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4 dark:border-slate-700">
                 <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">HOD · Gate 1</p>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">HOD - Gate 1</p>
                   <h2 id="registration-review-title" className="mt-1 text-lg font-black text-slate-900 dark:text-white">Registered Course Review</h2>
                   <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{reviewStudent?.fullName || reviewRegistration.studentId}</p>
-                  <p className="text-xs text-slate-500">{reviewStudent?.matricNumber || 'Matric number unavailable'} · {reviewRegistration.level} · {reviewRegistration.session} · {reviewRegistration.semester}</p>
+                  <p className="text-xs text-slate-500">{reviewStudent?.matricNumber || 'Matric number unavailable'} - {reviewRegistration.level} - {reviewRegistration.session} - {reviewRegistration.semester}</p>
                 </div>
-                <button type="button" onClick={() => setReviewRegistration(null)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800" aria-label="Close course review">✕</button>
+                <button type="button" onClick={() => setReviewRegistration(null)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800" aria-label="Close course review">X</button>
               </div>
 
               <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
@@ -6698,7 +7336,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                           <td className="p-3 font-semibold text-slate-900 dark:text-white">{course?.title || 'Course details unavailable'}</td>
                           <td className="p-3 text-slate-600 dark:text-slate-300">{course?.level || reviewRegistration.level}</td>
                           <td className="p-3 text-slate-600 dark:text-slate-300">{course?.semester || reviewRegistration.semester}</td>
-                          <td className="p-3 text-center font-bold tabular-nums">{course?.creditUnits ?? '—'}</td>
+                          <td className="p-3 text-center font-bold tabular-nums">{course?.creditUnits ?? '-'}</td>
                           <td className="p-3 text-right whitespace-nowrap">
                             {reviewRegistration.status === 'SUBMITTED' && editingRegistrationCourseId === courseId ? (
                               <div className="flex min-w-[230px] items-center justify-end gap-2">
@@ -6723,7 +7361,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                                     })
                                     .map((item) => (
                                       <option key={item.id} value={item.id}>
-                                        {item.code} — {item.title} ({item.semester || 'Semester not set'})
+                                        {item.code} - {item.title} ({item.semester || 'Semester not set'})
                                       </option>
                                     ))}
                                 </select>
@@ -6808,10 +7446,10 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                     <AlertTriangle className="w-4 h-4 text-red-600" /> Reject Course Registration
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    {regStudent?.fullName || rejectRegModal.studentId} ({regStudent?.matricNumber || ''}) · {rejectRegModal.semester}
+                    {regStudent?.fullName || rejectRegModal.studentId} ({regStudent?.matricNumber || ''}) - {rejectRegModal.semester}
                   </p>
                 </div>
-                <button type="button" onClick={() => setRejectRegModal(null)} disabled={rejectRegBusy} className="text-slate-400 cursor-pointer">✕</button>
+                <button type="button" onClick={() => setRejectRegModal(null)} disabled={rejectRegBusy} className="text-slate-400 cursor-pointer">X</button>
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-300">
                 Enter the reason for rejecting this course registration. The student will see this comment and be able to edit and resubmit their courses.
@@ -6868,16 +7506,16 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
               <div className="flex items-start justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
                 <div>
                   <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
-                    {reviewResultModal.status === 'SUBMITTED' ? 'Gate 1 · HOD Departmental Review' : 'Gate 2 · Exam Officer Moderation'}
+                    {reviewResultModal.status === 'SUBMITTED' ? 'Gate 1 - HOD Departmental Review' : 'Gate 2 - Exam Officer Moderation'}
                   </span>
                   <h3 className="text-lg font-black text-slate-900 dark:text-white">
-                    Result Review: {reviewResultModal.courseCode || crs?.code || reviewResultModal.courseId} — {reviewResultModal.courseTitle || crs?.title || 'Academic Course'}
+                    Result Review: {reviewResultModal.courseCode || crs?.code || reviewResultModal.courseId} - {reviewResultModal.courseTitle || crs?.title || 'Academic Course'}
                   </h3>
                   <p className="text-slate-500 mt-0.5">
-                    {reviewResultModal.studentName} ({reviewResultModal.matricNumber}) · {reviewResultModal.session} · {reviewResultModal.courseSemester || crs?.semester || reviewResultModal.semester}
+                    {reviewResultModal.studentName} ({reviewResultModal.matricNumber}) - {reviewResultModal.session} - {reviewResultModal.courseSemester || crs?.semester || reviewResultModal.semester}
                   </p>
                 </div>
-                <button type="button" onClick={() => setReviewResultModal(null)} disabled={resultModBusy} className="text-slate-400 cursor-pointer">✕</button>
+                <button type="button" onClick={() => setReviewResultModal(null)} disabled={resultModBusy} className="text-slate-400 cursor-pointer">X</button>
               </div>
 
               {/* Score & Validation Summary */}
@@ -6901,7 +7539,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                 <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                   <div className="text-[10px] text-slate-500 uppercase">Standing</div>
                   <div className={`text-sm font-black ${Number(reviewResultModal.totalScore) >= 40 ? 'text-emerald-700' : 'text-red-700'}`}>
-                    {Number(reviewResultModal.totalScore) >= 40 ? 'PASS' : 'FAIL'} · {reviewResultModal.creditUnits || crs?.creditUnits || 0}U
+                    {Number(reviewResultModal.totalScore) >= 40 ? 'PASS' : 'FAIL'} - {reviewResultModal.creditUnits || crs?.creditUnits || 0}U
                   </div>
                 </div>
               </div>
@@ -6918,11 +7556,11 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
               {isExamOfficerGate && (reviewResultModal.status === 'HOD_APPROVED' || reviewResultModal.status === 'RETURNED_FOR_CORRECTION') && (
                 <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/50 dark:bg-amber-950/20 p-4 space-y-3">
                   <div className="font-bold text-slate-900 dark:text-white">
-                    Exam Officer Score Adjustment (Optional — Audited)
+                    Exam Officer Score Adjustment (Optional - Audited)
                   </div>
                   <div className="grid grid-cols-3 gap-3">
                     <div>
-                      <label className="block font-semibold mb-1">CA (0–{settingsForm.caMaxMarks || 40})</label>
+                      <label className="block font-semibold mb-1">CA (0-{settingsForm.caMaxMarks || 40})</label>
                       <input
                         type="number"
                         min={0}
@@ -6933,7 +7571,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold mb-1">Exam (0–{settingsForm.examMaxMarks || 60})</label>
+                      <label className="block font-semibold mb-1">Exam (0-{settingsForm.examMaxMarks || 60})</label>
                       <input
                         type="number"
                         min={0}
@@ -6959,7 +7597,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                     {reviewResultModal.moderationHistory.map((h, idx) => (
                       <div key={idx} className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex justify-between gap-2">
                         <div>
-                          <span className="font-bold">{h.action}</span> ({h.fromStatus} → {h.toStatus}) by {h.actorEmail || h.actorRole || 'Staff'}
+                          <span className="font-bold">{h.action}</span> ({h.fromStatus} - {h.toStatus}) by {h.actorEmail || h.actorRole || 'Staff'}
                           {h.comment && <div className="text-slate-600 dark:text-slate-300 mt-0.5">{h.comment}</div>}
                         </div>
                         <span className="text-[10px] text-slate-500 whitespace-nowrap">
@@ -7147,10 +7785,10 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                     Super Admin Audited Score Override
                   </span>
                   <h3 id="superadmin-override-title" className="text-base font-black text-slate-900 dark:text-white mt-0.5">
-                    {overrideResultTarget.courseCode || crs?.code || overrideResultTarget.courseId} — {overrideResultTarget.courseTitle || crs?.title || 'Course'}
+                    {overrideResultTarget.courseCode || crs?.code || overrideResultTarget.courseId} - {overrideResultTarget.courseTitle || crs?.title || 'Course'}
                   </h3>
                   <p className="text-slate-600 dark:text-slate-300 mt-0.5">
-                    {overrideResultTarget.studentName} ({overrideResultTarget.matricNumber}) · {overrideResultTarget.session} · {overrideResultTarget.courseSemester || crs?.semester || overrideResultTarget.semester}
+                    {overrideResultTarget.studentName} ({overrideResultTarget.matricNumber}) - {overrideResultTarget.session} - {overrideResultTarget.courseSemester || crs?.semester || overrideResultTarget.semester}
                   </p>
                 </div>
                 <button
@@ -7163,7 +7801,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                   className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold cursor-pointer disabled:opacity-50"
                   aria-label="Close score override modal"
                 >
-                  ✕
+                  X
                 </button>
               </div>
 
@@ -7196,7 +7834,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
-                      CA Score (0–{caMax}) *
+                      CA Score (0-{caMax}) *
                     </label>
                     <input
                       type="number"
@@ -7224,7 +7862,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                   </div>
                   <div>
                     <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
-                      Exam Score (0–{examMax}) *
+                      Exam Score (0-{examMax}) *
                     </label>
                     <input
                       type="number"
@@ -7256,14 +7894,14 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                   <div>
                     <div className="text-[10px] font-bold uppercase text-slate-500">Current Score</div>
                     <div className="font-black text-sm text-slate-700 dark:text-slate-200 mt-0.5">
-                      {currentTotalNum} / 100 · {currentGradeInfo.grade} ({currentGradeInfo.gradePoint.toFixed(2)})
+                      {currentTotalNum} / 100 - {currentGradeInfo.grade} ({currentGradeInfo.gradePoint.toFixed(2)})
                     </div>
                   </div>
                   <div>
                     <div className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-400">New Computed Score</div>
                     <div className="font-black text-sm text-emerald-900 dark:text-emerald-300 mt-0.5">
                       {preview && nextTotal !== null
-                        ? `${nextTotal} / 100 · ${preview.grade} (${preview.gradePoint.toFixed(2)}) · ${nextTotal >= 40 ? 'PASS' : 'FAIL'}`
+                        ? `${nextTotal} / 100 - ${preview.grade} (${preview.gradePoint.toFixed(2)}) - ${nextTotal >= 40 ? 'PASS' : 'FAIL'}`
                         : 'Enter valid CA & Exam scores'}
                     </div>
                   </div>
@@ -7362,7 +8000,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
             </p>
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-between font-mono font-bold">
               <span className="text-slate-600 dark:text-slate-300">{roleChangeTarget.user.role}</span>
-              <span>→</span>
+              <span>-</span>
               <span className="text-emerald-700 dark:text-emerald-400">{roleChangeTarget.newRole}</span>
             </div>
             <p className="text-[11px] text-slate-500">
@@ -7401,7 +8039,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                 {editingSchoolId ? 'Edit Academic School' : 'Create Academic School'}
               </h3>
               <button onClick={() => setSchoolModalOpen(false)} className="text-slate-400 cursor-pointer">
-                ✕
+                X
               </button>
             </div>
             <form onSubmit={handleSaveSchool} className="space-y-3 text-xs overflow-y-auto">
@@ -7482,7 +8120,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                 {editingDeptId ? 'Edit Academic Department' : 'Create New Department'}
               </h3>
               <button onClick={() => setDeptModalOpen(false)} className="text-slate-400 cursor-pointer">
-                ✕
+                X
               </button>
             </div>
             <form onSubmit={handleSaveDepartment} className="space-y-3 text-xs">
@@ -7497,7 +8135,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                   <option value="">-- Select School --</option>
                   {schools.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.code} — {s.name}
+                      {s.code} - {s.name}
                     </option>
                   ))}
                 </select>
@@ -7563,7 +8201,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                 {editingProgId ? 'Edit Academic Programme' : 'Registrar: Create New Programme'}
               </h3>
               <button onClick={() => setProgModalOpen(false)} className="text-slate-400 cursor-pointer" aria-label="Close programme modal">
-                ✕
+                X
               </button>
             </div>
             <form onSubmit={handleSaveProgramme} className="flex-1 flex flex-col min-h-0 text-xs">
@@ -7586,7 +8224,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                     <option value="">-- Select Department --</option>
                     {departments.map((d) => (
                       <option key={d.id} value={d.id}>
-                        {d.code} — {d.name}
+                        {d.code} - {d.name}
                       </option>
                     ))}
                   </select>
@@ -7788,7 +8426,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                 {editingCourseId ? 'Edit Academic Course' : 'Registrar: Create New Course'}
               </h3>
               <button onClick={() => setCourseModalOpen(false)} className="text-slate-400 cursor-pointer">
-                ✕
+                X
               </button>
             </div>
             <form onSubmit={handleSaveCourse} className="space-y-3 text-xs">
@@ -7951,7 +8589,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                 {editingUserId ? 'Edit Institutional User' : 'Provision New Institutional Account'}
               </h3>
               <button onClick={() => setShowUserModal(false)} className="text-slate-400 cursor-pointer">
-                ✕
+                X
               </button>
             </div>
             <form onSubmit={handleSaveUser} className="space-y-3 text-xs">
@@ -8031,133 +8669,6 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
         </div>
       )}
 
-      {/* Fee Modal */}
-      {feeModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 overflow-hidden">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full max-h-[90vh] flex flex-col overflow-hidden p-6 space-y-4 border border-slate-200 dark:border-slate-800 shadow-2xl">
-            <div className="flex justify-between items-center border-b border-slate-100 dark:border-slate-800 pb-3">
-              <h3 className="font-bold text-slate-900 dark:text-white text-sm">
-                {editingFeeId ? 'Edit Fee Schedule Item' : 'Add Fee Schedule Item'}
-              </h3>
-              <button onClick={() => setFeeModalOpen(false)} className="text-slate-400 cursor-pointer">
-                ✕
-              </button>
-            </div>
-            <form onSubmit={handleSaveFee} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold mb-1">Fee Title *</label>
-                <input
-                  type="text"
-                  required
-                  value={feeForm.title}
-                  onChange={(e) => setFeeForm({ ...feeForm, title: e.target.value })}
-                  className="w-full p-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block font-semibold mb-1">Amount (₦) *</label>
-                  <input
-                    type="number"
-                    required
-                    value={feeForm.amount}
-                    onChange={(e) => setFeeForm({ ...feeForm, amount: Number(e.target.value) })}
-                    className="w-full p-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Category *</label>
-                  <select
-                    required
-                    value={feeForm.category}
-                    onChange={(e) => {
-                      const nextCategory = e.target.value;
-                      setFeeForm({
-                        ...feeForm,
-                        category: nextCategory,
-                        programmeId:
-                          nextCategory === 'Tuition' && !feeForm.programmeId
-                            ? programmes[0]?.id || ''
-                            : feeForm.programmeId,
-                      });
-                    }}
-                    className="w-full p-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800"
-                  >
-                    <option value="Tuition">Tuition</option>
-                    <option value="Acceptance">Acceptance</option>
-                    <option value="Registration">Registration</option>
-                    <option value="Laboratory">Laboratory</option>
-                    <option value="Hostel">Hostel</option>
-                    <option value="Other">Other</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">
-                  Programme {feeForm.category === 'Tuition' ? '* (Required for Tuition)' : '(Optional)'}
-                </label>
-                <select
-                  required={feeForm.category === 'Tuition'}
-                  value={feeForm.programmeId}
-                  onChange={(e) => setFeeForm({ ...feeForm, programmeId: e.target.value })}
-                  className="w-full p-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800"
-                >
-                  <option value="">
-                    {feeForm.category === 'Tuition' ? '-- Select Programme --' : 'All programmes (general fee)'}
-                  </option>
-                  {programmes.map((programme) => (
-                    <option key={programme.id} value={programme.id}>
-                      {programme.code} — {programme.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block font-semibold mb-1">Academic Level *</label>
-                  <select
-                    required
-                    value={feeForm.level}
-                    onChange={(e) => setFeeForm({ ...feeForm, level: e.target.value })}
-                    className="w-full p-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800"
-                  >
-                    <option value="ND I">ND I</option>
-                    <option value="ND II">ND II</option>
-                    <option value="HND I">HND I</option>
-                    <option value="HND II">HND II</option>
-                    <option value="Certificate I">Certificate I</option>
-                    <option value="All">All Levels</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Academic Session *</label>
-                  <input
-                    type="text"
-                    required
-                    value={feeForm.session}
-                    onChange={(e) => setFeeForm({ ...feeForm, session: e.target.value })}
-                    placeholder="2025/2026"
-                    className="w-full p-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800"
-                  />
-                </div>
-              </div>
-<div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setFeeModalOpen(false)}
-                  className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 rounded-lg cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="px-4 py-1.5 bg-emerald-800 text-white font-bold rounded-lg cursor-pointer">
-                  Save Fee
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
       {/* Invoice Modal */}
       {invoiceModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 overflow-hidden">
@@ -8165,7 +8676,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
             <div className="flex justify-between items-center border-b border-slate-100 dark:border-slate-800 pb-3">
               <h3 className="font-bold text-slate-900 dark:text-white text-sm">Issue Student Invoice</h3>
               <button onClick={() => setInvoiceModalOpen(false)} className="text-slate-400 cursor-pointer">
-                ✕
+                X
               </button>
             </div>
             <form onSubmit={handleCreateInvoice} className="space-y-3 text-xs">
@@ -8243,7 +8754,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                 {crudMode === 'create' ? `Create New ${crudEntity}` : `Edit ${crudEntity} Record`}
               </h3>
               <button onClick={() => setCrudModalOpen(false)} className="text-slate-400 cursor-pointer">
-                ✕
+                X
               </button>
             </div>
             <form onSubmit={handleGlobalCrudSave} className="space-y-3 text-xs overflow-y-auto flex-1 min-h-0 pr-1">
@@ -8286,7 +8797,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                         <option value="">-- Select Department --</option>
                         {departments.map((d) => (
                           <option key={d.id} value={d.id}>
-                            {d.code} — {d.name}
+                            {d.code} - {d.name}
                           </option>
                         ))}
                       </select>
@@ -8301,7 +8812,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                           .filter((p) => !crudDraft.departmentId || p.departmentId === crudDraft.departmentId)
                           .map((p) => (
                             <option key={p.id} value={p.id}>
-                              {p.code} — {p.name}
+                              {p.code} - {p.name}
                             </option>
                           ))}
                       </select>
@@ -8436,12 +8947,12 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                 <h3 className="font-bold text-slate-900 dark:text-white text-sm">
                   {courseReportLoading
                     ? 'Loading Course Registration Report...'
-                    : `Course Registration Report · ${courseReportModal?.course.code} (${courseReportModal?.course.title})`}
+                    : `Course Registration Report - ${courseReportModal?.course.code} (${courseReportModal?.course.title})`}
                 </h3>
                 {courseReportModal && (
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    {courseReportModal.session} · {courseReportModal.semester} · Registered:{' '}
-                    <strong className="text-emerald-700">{courseReportModal.registeredStudents.length}</strong> · Not Registered:{' '}
+                    {courseReportModal.session} - {courseReportModal.semester} - Registered:{' '}
+                    <strong className="text-emerald-700">{courseReportModal.registeredStudents.length}</strong> - Not Registered:{' '}
                     <strong className="text-amber-700">{courseReportModal.notRegisteredStudents.length}</strong>
                   </p>
                 )}
@@ -8454,7 +8965,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                 }}
                 className="text-slate-400 hover:text-slate-600 cursor-pointer"
               >
-                ✕
+                X
               </button>
             </div>
 
@@ -8566,9 +9077,6 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
     </div>
   );
 };
-
-
-
 
 
 

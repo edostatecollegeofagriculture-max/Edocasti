@@ -4,6 +4,7 @@ import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import { getPgClient, testPostgresConnection } from './neon';
 import { SqliteStateStore } from './persistence/sqliteStateStore';
+import { initializeSqliteFeeSchema } from './services/sqliteFeeSchema';
 import { MysqlStateStore } from './persistence/mysqlStateStore';
 import { validateProductionEnvironment } from './productionReadiness';
 
@@ -292,6 +293,7 @@ class DatabaseEngine {
           );
         }
         this.sqliteStateStore = store;
+        store.withDatabase((database) => initializeSqliteFeeSchema(database));
         this.sqliteStateReady = true;
         console.log('[EDOCASTI] Loaded local application state from SQLite.');
       } catch (error) {

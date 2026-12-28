@@ -129,17 +129,12 @@ export async function resolveMysqlAcceptanceFeeAndObligation(p:{
   }
 
   const item=itemRows[0];
-  const scheduledAmount=moneyValue(
-   item.amount_override!==null&&item.amount_override!==undefined
-    ?item.amount_override:item.base_amount_snapshot
-  );
 
   if(!Boolean(schedule.schedule_is_active)||
      String(schedule.schedule_status)!=='PUBLISHED'||
      !Boolean(item.catalog_is_active)||
-     String(item.fee_catalog_item_id)!==String(catalog.id)||
-     !Number.isFinite(scheduledAmount)||scheduledAmount<=0){
-   throw fail('ACCEPTANCE_FEE_SCHEDULE_AMOUNT_MISMATCH',409,'The published schedule or active acceptance-fee catalogue item is invalid.');
+     String(item.fee_catalog_item_id)!==String(catalog.id)){
+   throw fail('ACCEPTANCE_FEE_INVALID_SCHEDULE',409,'The published schedule or active acceptance-fee catalogue item is invalid.');
   }
 
   const [obligationResult]=await c.execute(
@@ -175,13 +170,13 @@ export async function resolveMysqlAcceptanceFeeAndObligation(p:{
 
   const obligation=obligationRows[0];
   const amountDue=moneyValue(obligation.amount_due);
-  if(Math.abs(amountDue-scheduledAmount)>0.001){
-   throw fail('ACCEPTANCE_FEE_OBLIGATION_AMOUNT_MISMATCH',409,'The acceptance-fee obligation does not match the effective published schedule amount.');
+  if(!Number.isFinite(amountDue)||amountDue<=0){
+   throw fail('ACCEPTANCE_FEE_OBLIGATION_INVALID_AMOUNT',409,'The existing acceptance-fee obligation has an invalid amount.');
   }
 
   return {
    catalog:{
-    id:String(catalog.id),name:String(catalog.name),amount:scheduledAmount,
+    id:String(catalog.id),name:String(catalog.name),amount:catalogAmount,
     category:String(catalog.category||''),feeType:String(catalog.fee_type||''),
     feeCode:'ACCEPTANCE_FEE'
    },
@@ -271,27 +266,16 @@ export async function resolveMysqlPublishedAcceptanceFeeSchedule(p:{
   }
 
   const item=itemRows[0];
-  const catalogAmount=moneyValue(item.catalog_amount);
-  const scheduledAmount=moneyValue(
-   item.amount_override!==null&&item.amount_override!==undefined
-    ?item.amount_override
-    :item.base_amount_snapshot
-  );
-
   if(
    !Boolean(schedule.schedule_is_active)||
    String(schedule.schedule_status)!=='PUBLISHED'||
    !Boolean(item.catalog_is_active)||
-   String(item.fee_catalog_item_id)!==p.feeCatalogItemId||
-   !Number.isFinite(scheduledAmount)||
-   scheduledAmount<=0||
-   Math.abs(catalogAmount-p.catalogAmount)>0.001||
-   Math.abs(scheduledAmount-p.catalogAmount)>0.001
+   String(item.fee_catalog_item_id)!==p.feeCatalogItemId
   ){
    throw fail(
-    'ACCEPTANCE_FEE_SCHEDULE_AMOUNT_MISMATCH',
+    'ACCEPTANCE_FEE_INVALID_SCHEDULE',
     409,
-    'The published schedule, active catalogue item and acceptance-fee amount do not agree.'
+    'The published schedule or active acceptance-fee catalogue item is invalid.'
    );
   }
 
@@ -300,7 +284,7 @@ export async function resolveMysqlPublishedAcceptanceFeeSchedule(p:{
    programmeId:String(schedule.programme_id),
    session:String(schedule.session),
    level:String(schedule.level),
-   amount:scheduledAmount
+   amount:p.catalogAmount
   };
  }finally{
   c.release();
@@ -378,16 +362,31 @@ export async function generateMysqlStudentFeeObligations(studentId:string,progra
  return tx(async conn=>{
   const [scheduleRows]=await conn.execute("SELECT id FROM program_fee_schedule WHERE programme_id=? AND session=? AND level=? AND status='PUBLISHED' AND is_active=TRUE FOR SHARE",[programmeId,session,level]);
   const schedule=(scheduleRows as Row[])[0];if(!schedule)throw new Error('No active published fee schedule exists for this programme, session and level.');
-  const [candidateRows]=await conn.execute("SELECT si.fee_catalog_item_id,si.fee_name_snapshot,si.fee_category_snapshot,si.fee_type_snapshot,si.allocation_priority,si.amount_override,si.base_amount_snapshot,fc.fee_code FROM program_fee_schedule_items si INNER JOIN fee_catalog fc ON fc.id=si.fee_catalog_item_id WHERE si.schedule_id=? "+(source==='NEW_SESSION'?"AND si.fee_type_snapshot='PER_SESSION'":'')+" ORDER BY si.allocation_priority,si.fee_catalog_item_id",[schedule.id]);
-  const candidates=candidateRows as Row[];if(!candidates.length)throw new Error(source==='ADMISSION'?'The published schedule has no fee items.':'The published schedule has no per-session fee items for this session.');
+  const [candidateRows]=await conn.execute("SELECT si.fee_catalog_item_id,si.fee_name_snapshot,si.fee_category_snapshot,si.fee_type_snapshot,si.allocation_priority,si.amount_override,si.base_amount_snapshot,fc.amount AS catalog_amount,fc.is_active AS catalog_is_active,fc.fee_code FROM program_fee_schedule_items si LEFT JOIN fee_catalog fc ON fc.id=si.fee_catalog_item_id WHERE si.schedule_id=? "+(source==='NEW_SESSION'?"AND si.fee_type_snapshot='PER_SESSION'":'')+" ORDER BY si.allocation_priority,si.fee_catalog_item_id",[schedule.id]);
+  const candidates=candidateRows as Row[];
+   for(const item of candidates){
+    const catalogAmount=Number(item.catalog_amount);
+    if(Number(item.catalog_is_active)!==1||!Number.isFinite(catalogAmount)||catalogAmount<=0){
+     throw new Error('A scheduled fee item is missing an active Fee Item catalogue entry with a valid amount. Correct the catalogue before generating student obligations.');
+    }
+   }if(!candidates.length)throw new Error(source==='ADMISSION'?'The published schedule has no fee items.':'The published schedule has no per-session fee items for this session.');
   if(source==='ADMISSION'){const acceptance=candidates.find(item=>String(item.fee_code||'')==='ACCEPTANCE_FEE');if(!acceptance||String(acceptance.fee_category_snapshot)!=='COMPULSORY'||String(acceptance.fee_type_snapshot)!=='ONE_TIME')throw new Error('The published admission fee schedule must include ACCEPTANCE_FEE as a compulsory, one-time catalog item before student obligations can be activated.');}
   const obligationIds:string[]=[];let total=0;
   for(const item of candidates){
-   const id=crypto.randomUUID(),amount=moneyValue(item.amount_override??item.base_amount_snapshot);
+   const id=crypto.randomUUID(),amount=moneyValue(item.catalog_amount);
    try{
     await conn.execute("INSERT INTO student_fee_obligations (id,student_id,programme_id,session,level,fee_catalog_item_id,fee_name_snapshot,fee_category_snapshot,fee_type_snapshot,allocation_priority_snapshot,amount_due,amount_paid,balance,status,due_date,source,generated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,'UNPAID',NULL,?,CURRENT_TIMESTAMP(3))",[id,studentId,programmeId,session,level,item.fee_catalog_item_id,item.fee_name_snapshot,item.fee_category_snapshot,item.fee_type_snapshot,item.allocation_priority,amount,amount,source]);
     obligationIds.push(id);total=Math.round((total+amount)*100)/100;
-   }catch(error:any){if(error?.code==='ER_DUP_ENTRY')continue;throw error;}
+   }catch(error:any){
+     if(error?.code==='ER_DUP_ENTRY'){
+      const [existing]=await conn.execute(
+       "SELECT id FROM student_fee_obligations WHERE student_id=? AND fee_catalog_item_id=? AND ((?='ONE_TIME' AND fee_type_snapshot='ONE_TIME') OR (?='PER_SESSION' AND fee_type_snapshot='PER_SESSION' AND session=?)) LIMIT 1 FOR UPDATE",
+       [studentId,item.fee_catalog_item_id,item.fee_type_snapshot,item.fee_type_snapshot,session]
+      );
+      if((existing as Row[]).length)continue;
+     }
+     throw error;
+    }
   }
   const generatedCount=obligationIds.length,skippedCount=candidates.length-generatedCount;
   if(generatedCount>0)await audit(conn,actor,'STUDENT_FEE_OBLIGATIONS_GENERATED',studentId,{scheduleId:schedule.id,programmeId,session,level,source,generatedCount,skippedCount,totalAmount:total},ipAddress,'STUDENT');
@@ -568,4 +567,274 @@ export async function markMysqlDocumentRequestIssued(documentId:string,actor:str
   await audit(c,actor,'DOCUMENT_REQUEST_ISSUED',String(row.id),{documentId},ipAddress,'STUDENT_DOCUMENT_REQUEST');
   return {issued:true,alreadyIssued:false};
  });
+}
+
+
+export async function listMysqlFeeDesignations() {
+  return tx(async (c) => {
+    const [rows]: any = await c.execute(
+      `SELECT code, display_name AS displayName, description,
+              workflow_type AS workflowType, is_active AS isActive,
+              is_system AS isSystem, amount,
+              created_at AS createdAt, updated_at AS updatedAt
+       FROM fee_designation_registry
+       ORDER BY is_system DESC, display_name ASC`
+    );
+    return rows;
+  });
+}
+
+
+export async function createMysqlFeeDesignation(
+  actor: string,
+  code: string,
+  displayName: string,
+  description: string,
+  ipAddress: string | null = null
+) {
+  return tx(async (c) => {
+    const [existingRows]: any = await c.execute(
+      'SELECT code FROM fee_designation_registry WHERE code = ? FOR UPDATE',
+      [code]
+    );
+
+    if (existingRows.length > 0) {
+      const error: any = new Error('A fee designation with this code already exists.');
+      error.statusCode = 409;
+      throw error;
+    }
+
+    try {
+      await c.execute(
+        `INSERT INTO fee_designation_registry
+          (code, display_name, description, workflow_type, is_active, is_system, amount, created_at, updated_at)
+         VALUES (?, ?, ?, NULL, TRUE, FALSE, NULL, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))`,
+        [code, displayName, description]
+      );
+    } catch (e: any) {
+      if (e?.code === 'ER_DUP_ENTRY') {
+        const error: any = new Error('A fee designation with this code already exists.');
+        error.statusCode = 409;
+        throw error;
+      }
+      throw e;
+    }
+
+    await audit(
+      c,
+      actor,
+      'FEE_DESIGNATION_CREATED',
+      code,
+      { code, displayName, description },
+      ipAddress,
+      'FEE_DESIGNATION'
+    );
+
+    const [createdRows]: any = await c.execute(
+      `SELECT code, display_name AS displayName, description,
+              workflow_type AS workflowType, is_active AS isActive,
+              is_system AS isSystem, amount,
+              created_at AS createdAt, updated_at AS updatedAt
+       FROM fee_designation_registry
+       WHERE code = ?`,
+      [code]
+    );
+
+    if (!createdRows[0]) {
+      throw new Error('Created fee designation could not be read back.');
+    }
+
+    return createdRows[0];
+  });
+}
+export async function updateMysqlFeeDesignation(
+  actor: string,
+  code: string,
+  displayName: string,
+  description: string,
+  ipAddress?: string
+) {
+  return tx(async (c) => {
+    const [existingRows]: any = await c.execute(
+      'SELECT code, display_name, description FROM fee_designation_registry WHERE code = ? FOR UPDATE',
+      [code]
+    );
+    const existing = existingRows[0];
+
+    if (!existing) {
+      const error: any = new Error('Fee designation was not found.');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    await c.execute(
+      `UPDATE fee_designation_registry
+       SET display_name = ?, description = ?
+       WHERE code = ?`,
+      [displayName, description, code]
+    );
+
+    await audit(
+      c, actor, 'FEE_DESIGNATION_UPDATED', code,
+      {
+        previousDisplayName: existing.display_name,
+        previousDescription: existing.description,
+        displayName,
+        description
+      },
+      ipAddress ?? null,
+      'FEE_DESIGNATION'
+    );
+
+    return { code, displayName, description };
+  });
+}
+
+export async function setMysqlFeeDesignationActive(
+  actor: string,
+  code: string,
+  active: boolean,
+  ipAddress?: string
+) {
+  return tx(async (c) => {
+    const [rows]: any = await c.execute(
+      'SELECT code, is_active AS isActive FROM fee_designation_registry WHERE code = ? FOR UPDATE',
+      [code]
+    );
+    const existing = rows[0];
+
+    if (!existing) {
+      const error: any = new Error('Fee designation was not found.');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    await c.execute(
+      'UPDATE fee_designation_registry SET is_active = ? WHERE code = ?',
+      [active ? 1 : 0, code]
+    );
+
+    await audit(
+      c, actor,
+      active ? 'FEE_DESIGNATION_ACTIVATED' : 'FEE_DESIGNATION_DEACTIVATED',
+      code,
+      { previousActive: Boolean(existing.isActive), active },
+      ipAddress ?? null,
+      'FEE_DESIGNATION'
+    );
+
+    return { code, isActive: active };
+  });
+}
+
+export async function deleteMysqlFeeDesignation(
+  actor: string,
+  code: string,
+  ipAddress?: string
+) {
+  return tx(async (c) => {
+    const [rows]: any = await c.execute(
+      'SELECT code, is_system AS isSystem FROM fee_designation_registry WHERE code = ? FOR UPDATE',
+      [code]
+    );
+    const existing = rows[0];
+
+    if (!existing) {
+      const error: any = new Error('Fee designation was not found.');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    if (Number(existing.isSystem) === 1) {
+      const error: any = new Error('Built-in fee designations cannot be deleted.');
+      error.statusCode = 409;
+      throw error;
+    }
+
+    const [usageRows]: any = await c.execute(
+      'SELECT COUNT(*) AS usageCount FROM fee_catalog WHERE fee_code = ?',
+      [code]
+    );
+
+    if (Number(usageRows[0]?.usageCount ?? 0) > 0) {
+      await c.execute(
+        'UPDATE fee_designation_registry SET is_active = 0, updated_at = CURRENT_TIMESTAMP WHERE code = ?',
+        [code]
+      );
+
+      await audit(
+        c, actor, 'FEE_DESIGNATION_ARCHIVED', code,
+        { code, reason: 'Referenced by fee catalogue items' },
+        ipAddress ?? null,
+        'FEE_DESIGNATION'
+      );
+
+      return { code, deleted: false, archived: true };
+    }
+
+    await c.execute(
+      'DELETE FROM fee_designation_registry WHERE code = ?',
+      [code]
+    );
+
+    await audit(
+      c, actor, 'FEE_DESIGNATION_DELETED', code,
+      { code },
+      ipAddress ?? null,
+      'FEE_DESIGNATION'
+    );
+
+    return { code, deleted: true };
+  });
+}
+
+
+export async function updateMysqlFeeDesignationAmount(
+  actor: string,
+  codeInput: string,
+  amount: number,
+  ipAddress: string | null = null
+) {
+  if (!Number.isFinite(amount) || amount <= 0 || Math.round(amount * 100) !== amount * 100) {
+    throw new Error('Fee designation amount must be positive and have no more than two decimal places.');
+  }
+  const code = String(codeInput || '').trim();
+  if (!code || code.length > 100) throw new Error('Invalid fee designation code.');
+
+  return tx(async c => {
+    const [rows]: any = await c.execute(
+      'SELECT code, amount FROM fee_designation_registry WHERE code = ? FOR UPDATE',
+      [code]
+    );
+    const row = rows[0];
+    if (!row) throw new Error('Fee designation was not found.');
+
+    const previousAmount = row.amount == null ? null : Number(row.amount);
+
+    await c.execute(
+      'UPDATE fee_designation_registry SET amount = ?, updated_at = CURRENT_TIMESTAMP(3) WHERE code = ?',
+      [amount, code]
+    );
+
+    await audit(
+      c,
+      actor,
+      'FEE_DESIGNATION_AMOUNT_UPDATED',
+      code,
+      { previousAmount, newAmount: amount },
+      ipAddress,
+      'FEE_DESIGNATION'
+    );
+
+    const [updatedRows]: any = await c.execute(
+      `SELECT code, display_name AS displayName, description,
+              workflow_type AS workflowType, is_active AS isActive,
+              is_system AS isSystem, amount,
+              created_at AS createdAt, updated_at AS updatedAt
+       FROM fee_designation_registry WHERE code = ?`,
+      [code]
+    );
+    if (!updatedRows[0]) throw new Error('Updated fee designation could not be read back.');
+    return updatedRows[0];
+  });
 }

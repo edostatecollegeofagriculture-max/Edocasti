@@ -119,6 +119,34 @@ export const PublicPortal: React.FC<Props> = ({ onGoToAdmissions, onNavigateSect
   const [activeFaq, setActiveFaq] = useState<number | null>(null);
   const [newsArticles, setNewsArticles] = useState<NewsArticle[]>([]);
   const [newsLoading, setNewsLoading] = useState(true);
+  const [publicAdmissionFees, setPublicAdmissionFees] = useState<
+    Array<{
+  systemCode: string | null;
+  workflowKey: string;
+  contextKey: string;
+  name: string;
+  amount: number;
+}>
+  >([]);
+
+  useEffect(() => {
+    let active = true;
+
+    api.getPublicAdmissionFees()
+      .then((res) => {
+        if (active && res.success && Array.isArray(res.fees)) {
+          setPublicAdmissionFees(res.fees);
+        }
+      })
+      .catch((error) => {
+        console.error('Failed to load public admission fees:', error);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const [newsCategory, setNewsCategory] = useState<string>('ALL');
   const [newsWildcard, setNewsWildcard] = useState('');
   const [programmeWildcard, setProgrammeWildcard] = useState('');
@@ -380,8 +408,18 @@ export const PublicPortal: React.FC<Props> = ({ onGoToAdmissions, onNavigateSect
         );
       });
 
-      const formatCurrency = (val?: number) =>
-        val !== undefined && val !== null ? `₦${Number(val).toLocaleString('en-NG')}` : 'Configured in CMS';
+      const getPublicWorkflowFee = (systemCode: string) => {
+        return publicAdmissionFees.find((item) =>
+          item.systemCode === systemCode
+        );
+      };
+
+      const formatCurrency = (systemCode: string) => {
+        const fee = getPublicWorkflowFee(systemCode);
+        return fee && Number.isFinite(Number(fee.amount)) && Number(fee.amount) > 0
+          ? `\u20A6${Number(fee.amount).toLocaleString('en-NG')}`
+          : 'Currently unavailable';
+      };
 
       return (
         <section key="programmes" className="portal-section space-y-7 sm:space-y-9">
@@ -407,27 +445,27 @@ export const PublicPortal: React.FC<Props> = ({ onGoToAdmissions, onNavigateSect
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-                <div className="text-slate-500">Basic Certificate Form</div>
+                <div className="text-slate-500">{getPublicWorkflowFee("APPLICATION_BASIC")?.name || "Basic Certificate Form"}</div>
                 <div className="text-base font-black text-emerald-800 dark:text-emerald-300 mt-0.5 tabular-nums">
-                  {formatCurrency(settings?.basicApplicationFee)}
+                  {formatCurrency('APPLICATION_BASIC')}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-                <div className="text-slate-500">ND Application Form</div>
+                <div className="text-slate-500">{getPublicWorkflowFee("APPLICATION_ND")?.name || "ND Application Form"}</div>
                 <div className="text-base font-black text-emerald-800 dark:text-emerald-300 mt-0.5 tabular-nums">
-                  {formatCurrency(settings?.ndApplicationFee)}
+                  {formatCurrency('APPLICATION_ND')}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-                <div className="text-slate-500">HND Application Form</div>
+                <div className="text-slate-500">{getPublicWorkflowFee("APPLICATION_HND")?.name || "HND Application Form"}</div>
                 <div className="text-base font-black text-emerald-800 dark:text-emerald-300 mt-0.5 tabular-nums">
-                  {formatCurrency(settings?.hndApplicationFee)}
+                  {formatCurrency('APPLICATION_HND')}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-                <div className="text-slate-500">Acceptance Fee</div>
+                <div className="text-slate-500">{getPublicWorkflowFee("ACCEPTANCE_GENERAL")?.name || "Acceptance Fee"}</div>
                 <div className="text-base font-black text-amber-700 dark:text-amber-300 mt-0.5 tabular-nums">
-                  {formatCurrency(settings?.acceptanceFee)}
+                  {formatCurrency('ACCEPTANCE_GENERAL')}
                 </div>
               </div>
             </div>
@@ -699,3 +737,7 @@ export const PublicPortal: React.FC<Props> = ({ onGoToAdmissions, onNavigateSect
     </div>
   );
 };
+
+
+
+
