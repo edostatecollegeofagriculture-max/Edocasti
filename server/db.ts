@@ -443,6 +443,61 @@ await client.query(
 
     return this.sqliteStateStore.withDatabase(operation);
   }
+  public withSqliteTransaction<T>(
+    operation: (database: import('node:sqlite').DatabaseSync) => T
+  ): T {
+    if (
+      !this.useSqliteState ||
+      !this.sqliteStateReady ||
+      !this.sqliteStateStore
+    ) {
+      throw new Error('[EDOCASTI] SQLite database is not ready for an atomic transaction.');
+    }
+
+    if (typeof operation !== 'function') {
+      throw new Error('[EDOCASTI] A SQLite transaction operation is required.');
+    }
+
+    return this.sqliteStateStore.withDatabase((database) => {
+      const expectedRevision = this.sqliteRevision;
+      const stateBefore = JSON.stringify(this.state);
+
+      database.exec('BEGIN IMMEDIATE');
+
+      try {
+        const result = operation(database);
+        const snapshot = JSON.stringify(this.state);
+
+        const update = database.prepare(`
+          UPDATE ecasti_application_state
+          SET state = ?, revision = revision + 1, updated_at = ?
+          WHERE singleton_id = 1 AND revision = ?
+        `).run(snapshot, new Date().toISOString(), expectedRevision);
+
+        if (Number(update.changes) !== 1) {
+          throw new Error('[EDOCASTI] SQLite application state revision conflict during financial settlement.');
+        }
+
+        database.exec('COMMIT');
+        this.sqliteRevision = expectedRevision + 1;
+        return result;
+      } catch (error) {
+        try {
+          database.exec('ROLLBACK');
+        } catch {
+          // Preserve the original transaction error.
+        }
+
+        const restoredState = JSON.parse(stateBefore);
+        for (const key of Object.keys(this.state)) {
+          delete this.state[key];
+        }
+        Object.assign(this.state, restoredState);
+
+        throw error;
+      }
+    });
+  }
   public requiresWriteFlush(): boolean {
     return this.usePostgresState || this.useMysqlState;
   }

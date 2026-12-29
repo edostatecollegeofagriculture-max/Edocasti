@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useState, useEffect, useMemo } from 'react';
+﻿import React, { lazy, Suspense, useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { canAccessAdminTab } from '../utils/roleAccess';
 import { ProgressionDashboard } from './ProgressionDashboard';
@@ -431,6 +431,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
   const [selectedNewScheduleItems, setSelectedNewScheduleItems] = useState<ProgramFeeScheduleItem[]>([]);
   const [newFeeBusy, setNewFeeBusy] = useState(false);
   const [newFeeError, setNewFeeError] = useState('');
+  const [newFeeScopeNotice, setNewFeeScopeNotice] = useState('');
 
   const [newFeeEditingId, setNewFeeEditingId] = useState<string | null>(null);
   const [newFeeEditingCode, setNewFeeEditingCode] = useState<string | null>(null);
@@ -4797,7 +4798,15 @@ const assignmentResult = await api.getFeeWorkflowAssignments();
                         let createdFeeWasSaved = false;
                         try {
                           if (newFeeEditingId) {
-                            if (!newFeeEditingCode && !newFeeForm.chargeMode) { notify('Choose how this existing fee should be charged before saving.', 'error'); return; }
+                            if (!newFeeForm.chargeMode) { notify('Choose how this existing fee should be charged before saving.', 'error'); return; }
+                            if (newFeeForm.chargeMode === 'ACADEMIC' && newFeeForm.scope !== 'GENERAL' && !newFeeForm.programmeId) {
+                              notify('Select the programme for this Fee Item scope.', 'error');
+                              return;
+                            }
+                            if (newFeeForm.chargeMode === 'ACADEMIC' && newFeeForm.scope === 'PROGRAMME_LEVEL' && !newFeeForm.level) {
+                              notify('Select the programme level for this Fee Item scope.', 'error');
+                              return;
+                            }
                             await api.updateNewFeeCatalogItem(newFeeEditingId, {
                               name: newFeeForm.name.trim(),
                               amount,
@@ -4805,7 +4814,14 @@ const assignmentResult = await api.getFeeWorkflowAssignments();
                               category: newFeeForm.category,
                               description: newFeeForm.description,
                               feeCode: newFeeForm.feeCode || null,
-                              ...(!newFeeEditingCode ? { chargeMode: newFeeForm.chargeMode as 'ACADEMIC' | 'ON_REQUEST' } : {}),
+                              chargeMode: newFeeForm.chargeMode as 'ACADEMIC' | 'ON_REQUEST',
+                              scope: newFeeForm.chargeMode === 'ACADEMIC'
+                                ? {
+                                    type: newFeeForm.scope,
+                                    ...(newFeeForm.scope !== 'GENERAL' ? { programmeId: newFeeForm.programmeId } : {}),
+                                    ...(newFeeForm.scope === 'PROGRAMME_LEVEL' ? { level: newFeeForm.level } : {}),
+                                  }
+                                : undefined,
                             });
                             notify('Fee catalog item updated.');
                           } else {
@@ -5004,14 +5020,14 @@ const assignmentResult = await api.getFeeWorkflowAssignments();
                         <option value="OPTIONAL">Optional</option>
                       </select>
 
-                      {!newFeeEditingCode && <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 p-3">
+                      <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-3 rounded-lg bg-slate-50 dark:bg-slate-800/40 p-3">
                           <div className="md:col-span-2 text-xs font-bold text-slate-800 dark:text-slate-100">How should this fee be charged?</div>
                           <select required value={newFeeForm.chargeMode} onChange={(event) => setNewFeeForm({ ...newFeeForm, chargeMode: event.target.value as '' | 'ACADEMIC' | 'ON_REQUEST' })} className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-2 text-sm">
                             {newFeeEditingId && <option value="">Needs classification - choose a mode</option>}
                             <option value="ACADEMIC">Automatically through student billing</option>
                             <option value="ON_REQUEST">Only when a student requests the service</option>
                           </select>
-                          {!newFeeEditingId && newFeeForm.chargeMode === 'ACADEMIC' && (
+                          {newFeeForm.chargeMode === 'ACADEMIC' && (
                           <>
                           <select value={newFeeForm.scope} onChange={(event) => setNewFeeForm({ ...newFeeForm, scope: event.target.value as 'GENERAL' | 'PROGRAMME' | 'PROGRAMME_LEVEL' })} className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-2 text-sm">
                             <option value="GENERAL">General - all programmes and levels</option>
@@ -5031,18 +5047,30 @@ const assignmentResult = await api.getFeeWorkflowAssignments();
                                 : <option value="">No verified fee levels available</option>}
                             </select>
                           )}
-                          <input required value={newFeeForm.session} onChange={(event) => setNewFeeForm({ ...newFeeForm, session: event.target.value })} placeholder="Academic session (e.g. 2026/2027)" className="rounded-lg border border-slate-300 dark:border-slate-600 bg-transparent p-2 text-sm" />
-                          <p className="md:col-span-2 text-[11px] text-slate-500">General and programme-wide fees are assigned to every applicable level. Student obligations are generated by the normal admission or session-activation process.</p>
+                          {!newFeeEditingId && (
+                            <input required value={newFeeForm.session} onChange={(event) => setNewFeeForm({ ...newFeeForm, session: event.target.value })} placeholder="Academic session (e.g. 2026/2027)" className="rounded-lg border border-slate-300 dark:border-slate-600 bg-transparent p-2 text-sm" />
+                          )}
+                          <p className="md:col-span-2 text-[11px] text-slate-500">
+                            {newFeeEditingId
+                              ? 'The selected scope is synchronized across all currently published, active programme schedules in every session. Existing student obligations and payment history are not changed.'
+                              : 'General and programme-wide fees are assigned to every applicable level. Student obligations are generated by the normal admission or session-activation process.'}
+                          </p>
+                          {newFeeEditingId && newFeeScopeNotice && (
+                            <p className="md:col-span-2 text-xs text-amber-700 dark:text-amber-300">
+                              {newFeeScopeNotice}
+                            </p>
+                          )}
                           </>
                           )}
                           {newFeeForm.chargeMode === 'ON_REQUEST' && <p className="md:col-span-2 text-[11px] text-slate-500">This fee will not be added to every student's bill. It remains available for an individual invoice when the service is requested.</p>}
-                        </div>}
+                        </div>
 
                       <div className="md:col-span-2">
                         <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                           System Fee Designation {newFeeEditingId ? '(Permanent - Locked During Edit)' : '(Optional)'}
                         </label>
                         <select
+  disabled={!!newFeeEditingId}
   value={newFeeForm.feeCode}
   onChange={(event) =>
     setNewFeeForm({ ...newFeeForm, feeCode: event.target.value })
@@ -5084,6 +5112,7 @@ const assignmentResult = await api.getFeeWorkflowAssignments();
                             onClick={() => {
                               setNewFeeEditingId(null);
                               setNewFeeEditingCode(null);
+                              setNewFeeScopeNotice('');
                               setNewFeeForm({
                                 name: '',
                                 amount: '0',
@@ -5186,22 +5215,106 @@ const assignmentResult = await api.getFeeWorkflowAssignments();
                                 <div className="flex flex-wrap items-center gap-2">
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      setNewFeeEditingId(item.id);
-                                      setNewFeeEditingCode(item.feeCode || null);
-                                      setNewFeeForm({
-                                        name: item.name,
-                                        amount: String(item.amount),
-                                        feeType: item.feeType,
-                                        category: item.category,
-                                        description: item.description || '',
-                                        feeCode: item.feeCode || '',
-                                        chargeMode: item.chargeMode || '',
-                                        scope: 'PROGRAMME_LEVEL',
-                                        programmeId: '',
-                                        level: 'ND I',
-                                        session: settingsForm.currentSession || '2026/2027',
-                                      });
+                                    onClick={async () => {
+                                      setNewFeeBusy(true);
+                                      setNewFeeError('');
+                                      setNewFeeScopeNotice('');
+
+                                      try {
+                                        const list = await api.getNewFeeSchedules({
+                                          includeInactive: false,
+                                        });
+
+                                        const publishedSchedules = (list.schedules || []).filter(
+                                          (schedule) => schedule.isActive && schedule.status === 'PUBLISHED'
+                                        );
+
+                                        const details = await Promise.all(
+                                          publishedSchedules.map(async (schedule) => ({
+                                            schedule,
+                                            detail: await api.getNewFeeSchedule(schedule.id),
+                                          }))
+                                        );
+
+                                        const assigned = details.filter(({ detail }) =>
+                                          (detail.items || []).some(
+                                            (scheduleItem) => scheduleItem.feeCatalogItemId === item.id
+                                          )
+                                        );
+
+                                        let scope: 'GENERAL' | 'PROGRAMME' | 'PROGRAMME_LEVEL' = 'PROGRAMME_LEVEL';
+                                        let programmeId = '';
+                                        let level = 'ND I';
+                                        let notice = '';
+
+                                        if (publishedSchedules.length > 0 && assigned.length > 0) {
+                                          const programmeIds = [...new Set(
+                                            assigned.map(({ schedule }) => schedule.programmeId)
+                                          )];
+
+                                          if (assigned.length === publishedSchedules.length) {
+                                            scope = 'GENERAL';
+                                          } else if (programmeIds.length === 1) {
+                                            const candidateProgrammeId = programmeIds[0];
+                                            const programmeSchedules = publishedSchedules.filter(
+                                              (schedule) => schedule.programmeId === candidateProgrammeId
+                                            );
+
+                                            if (assigned.length === programmeSchedules.length) {
+                                              scope = 'PROGRAMME';
+                                              programmeId = candidateProgrammeId;
+                                            } else {
+                                              const levels = [...new Set(
+                                                assigned.map(({ schedule }) => schedule.level)
+                                              )];
+
+                                              if (levels.length === 1) {
+                                                const candidateLevel = levels[0];
+                                                const levelSchedules = publishedSchedules.filter(
+                                                  (schedule) =>
+                                                    schedule.programmeId === candidateProgrammeId &&
+                                                    schedule.level === candidateLevel
+                                                );
+
+                                                if (assigned.length === levelSchedules.length) {
+                                                  scope = 'PROGRAMME_LEVEL';
+                                                  programmeId = candidateProgrammeId;
+                                                  level = candidateLevel;
+                                                } else {
+                                                  notice = 'This Fee Item has a partial or custom schedule assignment. Choose the intended scope before saving.';
+                                                }
+                                              } else {
+                                                notice = 'This Fee Item has a partial or custom schedule assignment. Choose the intended scope before saving.';
+                                              }
+                                            }
+                                          } else {
+                                            notice = 'This Fee Item has a partial or custom schedule assignment. Choose the intended scope before saving.';
+                                          }
+                                        } else {
+                                          notice = 'This Fee Item is not assigned to a currently published active schedule. Choose its intended scope before saving.';
+                                        }
+
+                                        setNewFeeScopeNotice(notice);
+                                        setNewFeeEditingId(item.id);
+                                        setNewFeeEditingCode(item.feeCode || null);
+                                        setNewFeeForm({
+                                          name: item.name,
+                                          amount: String(item.amount),
+                                          feeType: item.feeType,
+                                          category: item.category,
+                                          description: item.description || '',
+                                          feeCode: item.feeCode || '',
+                                          chargeMode: item.chargeMode || '',
+                                          scope,
+                                          programmeId,
+                                          level,
+                                          session: settingsForm.currentSession || '2026/2027',
+                                        });
+                                      } catch (error: any) {
+                                        setNewFeeError(error.message || 'Unable to inspect the Fee Item schedule scope.');
+                                      } finally {
+                                        setNewFeeBusy(false);
+                                      }
                                     }}
                                     className="text-emerald-700 dark:text-emerald-400 font-bold"
                                   >

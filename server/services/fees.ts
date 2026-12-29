@@ -1,4 +1,4 @@
-import {
+﻿import {
   createSqliteFeeDesignation,
   listSqliteFeeDesignations,
   updateSqliteFeeDesignation,
@@ -49,6 +49,7 @@ import {
   updateSqliteFeeWorkflowKeyOption,
   deleteSqliteFeeWorkflowKeyOption,
   generateSqliteStudentFeeObligations,
+  createSqliteStudentIdCardObligation,
   startSqliteAdmissionFeeActivation,
   failSqliteAdmissionFeeActivation,
   completeSqliteAdmissionFeeActivation,
@@ -403,11 +404,12 @@ export async function updateFeeCatalogItem(
   const cid = reqText(itemId, 'Fee catalog ID', 256);
   if (db.getDatabaseAdapter() === 'sqlite') {
     const clean: Record<string, any> = {};
-    const allowed = new Set(['name', 'amount', 'feeType', 'category', 'isActive', 'description', 'chargeMode', 'feeCode']);
+    const allowed = new Set(['name', 'amount', 'feeType', 'category', 'isActive', 'description', 'chargeMode', 'feeCode', 'scope']);
     for (const key of Object.keys(updates || {})) {
       if (!allowed.has(key)) throw new Error('Unsupported fee catalog field: ' + key);
     }
     if ('name' in updates) clean.name = reqText(updates.name, 'Fee name', 255);
+    if ('scope' in updates) clean.scope = updates.scope;
     if ('chargeMode' in updates) { if (updates.chargeMode !== null && updates.chargeMode !== 'ACADEMIC' && updates.chargeMode !== 'ON_REQUEST') throw new Error('Invalid fee charging mode.'); clean.chargeMode = updates.chargeMode; }
     if ('amount' in updates) clean.amount = validateAmount(updates.amount);
     if ('feeCode' in updates) clean.feeCode = await resolveOptionalFeeCode(updates.feeCode);
@@ -2031,6 +2033,38 @@ export async function recordFeePayment(params: {
   }
 }
 
+export async function createStudentIdCardObligation(params: {
+  studentId: string;
+  programmeId: string;
+  session: string;
+  level: string;
+  feeCatalogItemId: string;
+  actorUserId: string;
+  ipAddress?: string | null;
+}) {
+  if (db.getDatabaseAdapter() !== 'sqlite') {
+    throw new Error('Student ID Card obligation creation is currently supported only with SQLite.');
+  }
+
+  const studentId = reqText(params.studentId, 'Student ID', 200);
+  const programmeId = reqText(params.programmeId, 'Programme ID', 200);
+  const session = reqText(params.session, 'Academic session', 200);
+  const level = reqText(params.level, 'Student level', 200);
+  const feeCatalogItemId = reqText(params.feeCatalogItemId, 'Fee Item ID', 200);
+  const actorUserId = reqText(params.actorUserId, 'Actor user ID', 256);
+
+  return db.withSqliteDatabase(database =>
+    createSqliteStudentIdCardObligation(database, {
+      studentId,
+      programmeId,
+      session,
+      level,
+      feeCatalogItemId,
+      actorUserId,
+      ipAddress: params.ipAddress ?? null,
+    })
+  );
+}
 export async function generateStudentFeeObligations(
   studentId: string,
   programmeId: string,
@@ -3070,4 +3104,5 @@ export async function deleteFeeDesignation(
     (client as any).release?.();
   }
 }
+
 

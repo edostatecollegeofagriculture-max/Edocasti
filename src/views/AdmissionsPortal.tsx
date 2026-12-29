@@ -139,6 +139,31 @@ export const AdmissionsPortal: React.FC<Props> = ({
   const [departments, setDepartments] = useState<Department[]>([]);
   const [programmes, setProgrammes] = useState<Programme[]>([]);
   const [docConfigs, setDocConfigs] = useState<SupportingDocumentConfig[]>([]);
+  const [publicAdmissionFees, setPublicAdmissionFees] = useState<Array<{
+    systemCode: string | null;
+    workflowKey: string;
+    contextKey: string;
+    name: string;
+    amount: number;
+  }>>([]);
+
+  useEffect(() => {
+    let active = true;
+
+    api.getPublicAdmissionFees()
+      .then((res) => {
+        if (active && res.success && Array.isArray(res.fees)) {
+          setPublicAdmissionFees(res.fees);
+        }
+      })
+      .catch((error) => {
+        console.error('Failed to load application Fee Items:', error);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [showApplicationForm, setShowApplicationForm] = useState(initialSection === 'form');
   const [wizardStep, setWizardStep] = useState<number>(1);
@@ -311,10 +336,20 @@ const [documentViewerLoading, setDocumentViewerLoading] = useState(false);
     return `${String.fromCharCode(8358)}${amount.toLocaleString('en-NG')}`;
   };
   const applicationFeeAmount = useMemo(() => {
-    if (certLevel === 'Basic') return Number(settings?.basicApplicationFee ?? 0);
-    if (certLevel === 'HND') return Number(settings?.hndApplicationFee ?? 0);
-    return Number(settings?.ndApplicationFee ?? 0);
-  }, [certLevel, settings]);
+    const systemCode =
+      certLevel === 'Basic'
+        ? 'APPLICATION_BASIC'
+        : certLevel === 'HND'
+          ? 'APPLICATION_HND'
+          : 'APPLICATION_ND';
+
+    const fee = publicAdmissionFees.find(
+      (item) => item.systemCode === systemCode
+    );
+
+    const amount = Number(fee?.amount ?? 0);
+    return Number.isFinite(amount) && amount > 0 ? amount : 0;
+  }, [certLevel, publicAdmissionFees]);
 
   const filteredProgrammesForLevel = useMemo(() => {
     return programmes.filter((p) => {
@@ -1225,10 +1260,19 @@ const countCredits = (s1: OLevelSitting, s2?: OLevelSitting | null) => {
   const [appFeeRecoveryRequired, setAppFeeRecoveryRequired] = useState(false);
 
   const appFeeAmountFor = (lvl: 'Basic' | 'ND' | 'HND') => {
-    const s: any = (settings as any) || {};
-    const raw = lvl === 'Basic' ? s.basicApplicationFee : lvl === 'ND' ? s.ndApplicationFee : s.hndApplicationFee;
-    const amount = Number(raw);
-    return raw === undefined || raw === null || raw === '' || !Number.isFinite(amount) || amount <= 0
+    const systemCode =
+      lvl === 'Basic'
+        ? 'APPLICATION_BASIC'
+        : lvl === 'HND'
+          ? 'APPLICATION_HND'
+          : 'APPLICATION_ND';
+
+    const fee = publicAdmissionFees.find(
+      (item) => item.systemCode === systemCode
+    );
+    const amount = Number(fee?.amount ?? 0);
+
+    return !Number.isFinite(amount) || amount <= 0
       ? 'Not configured'
       : amount.toLocaleString('en-NG');
   };
@@ -1245,7 +1289,7 @@ const countCredits = (s1: OLevelSitting, s2?: OLevelSitting | null) => {
       return;
     }
     if (appFeeAmountFor(appFeeLevel) === 'Not configured') {
-      setAppFeeError('The selected application fee is not configured in CMS. Please contact the institution.');
+      setAppFeeError('The selected application fee is not configured in the Fee Item catalogue. Please contact the institution.');
       return;
     }
     setAppFeeSubmitting(true);
@@ -1265,7 +1309,7 @@ const countCredits = (s1: OLevelSitting, s2?: OLevelSitting | null) => {
     }
   };
 
-  const handleOpenApplicationForm = async () => {
+  const handleOpenApplicationForm = async (requestedLevel: CertificationLevel = certLevel) => {
     setErrorMsg(null);
 
     // Existing submitted applications explicitly unlocked for editing
@@ -1291,7 +1335,7 @@ const countCredits = (s1: OLevelSitting, s2?: OLevelSitting | null) => {
         // Fail closed: never trust cached application flags.
       }
     }
-    setAppFeeLevel(certLevel);
+    setAppFeeLevel(requestedLevel);
     setShowAppFeeModal(true);
   };
 
@@ -1603,7 +1647,7 @@ const countCredits = (s1: OLevelSitting, s2?: OLevelSitting | null) => {
               disabled={sitting.subjects.length <= 4}
               className="col-span-1 text-red-600 font-bold disabled:text-slate-300 cursor-pointer"
             >
-              ×
+              Ã—
             </button>
           </div>
         ))}
@@ -1666,14 +1710,14 @@ const countCredits = (s1: OLevelSitting, s2?: OLevelSitting | null) => {
       {successMsg && (
         <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center justify-between">
           <span>{successMsg}</span>
-          <button onClick={() => setSuccessMsg(null)} className="font-bold text-emerald-600 cursor-pointer">✕</button>
+          <button onClick={() => setSuccessMsg(null)} className="font-bold text-emerald-600 cursor-pointer">âœ•</button>
         </div>
       )}
 
       {errorMsg && (
         <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800 flex items-center justify-between">
           <span>{errorMsg}</span>
-          <button onClick={() => setErrorMsg(null)} className="font-bold text-red-600 cursor-pointer">✕</button>
+          <button onClick={() => setErrorMsg(null)} className="font-bold text-red-600 cursor-pointer">âœ•</button>
         </div>
       )}
 
@@ -1868,7 +1912,7 @@ const countCredits = (s1: OLevelSitting, s2?: OLevelSitting | null) => {
                       {selectedApp.firstName} {selectedApp.lastName} · {selectedApp.certificationLevel || 'ND'} · {selectedApp.stateOfOrigin} ({selectedApp.lga})
                     </p>
                   </div>
-                  <button onClick={() => setSelectedApp(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer">✕</button>
+                  <button onClick={() => setSelectedApp(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer">âœ•</button>
                 </div>
 
                 <div className="space-y-3 text-xs">
@@ -1984,7 +2028,7 @@ const countCredits = (s1: OLevelSitting, s2?: OLevelSitting | null) => {
                       onClick={() => setProfileModalApp(null)}
                       className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold cursor-pointer"
                     >
-                      ✕ Close
+                      âœ• Close
                     </button>
                   </div>
                 </div>
@@ -2291,7 +2335,7 @@ Next
                     <h3 className="text-base font-black text-slate-900">Decline Admission Application</h3>
                     <p className="text-slate-500">Ref: {rejectModalApp.applicationNumber}</p>
                   </div>
-                  <button type="button" onClick={() => setRejectModalApp(null)} className="text-slate-400 cursor-pointer">✕</button>
+                  <button type="button" onClick={() => setRejectModalApp(null)} className="text-slate-400 cursor-pointer">âœ•</button>
                 </div>
                 <textarea
                   required
@@ -2459,7 +2503,23 @@ Next
 
                       <button
                         type="button"
-                        onClick={() => onOpenPrintModal('ADMISSION_LETTER', { ...myApp, programmeName: programmes.find((p) => p.id === myApp.programmeId)?.name })}
+                        onClick={async () => {
+                          let latestApplication = myApp;
+                          try {
+                            const latest = await api.getMyApplication();
+                            if (latest.success && latest.application) {
+                              latestApplication = latest.application;
+                            }
+                          } catch (error) {
+                            console.error('Unable to refresh admission application:', error);
+                          }
+                          onOpenPrintModal('ADMISSION_LETTER', {
+                            ...latestApplication,
+                            programmeName:
+                              programmes.find((p) => p.id === latestApplication.programmeId)?.name ||
+                              latestApplication.programmeName,
+                          });
+                        }}
                         className="w-full py-2 bg-white hover:bg-slate-50 text-emerald-800 font-bold text-xs rounded-lg border border-emerald-300 flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <Printer className="w-4 h-4" /> View / Print Admission Letter
@@ -2509,7 +2569,7 @@ Next
                         onClick={onGoToStudentWorkspace}
                         className="w-full py-2 bg-emerald-800 text-white font-semibold rounded-lg mt-2 cursor-pointer"
                       >
-                        Go to Student Workspace →
+                        Go to Student Workspace â†’
                       </button>
                     </div>
                   )}
@@ -2569,7 +2629,7 @@ Next
                   }}
                   className="px-5 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold cursor-pointer"
                 >
-                  Open 7-Step Application Form →
+                  Open 7-Step Application Form â†’
                 </button>
               </div>
 
@@ -2598,7 +2658,7 @@ Next
                             onClick={() => {
                               setCertLevel(lvl);
                               setProgrammeId(programme.id);
-                              handleOpenApplicationForm();
+                              handleOpenApplicationForm(lvl);
                               setWizardStep(1);
                               window.scrollTo({ top: 0, behavior: 'smooth' });
                             }}
@@ -2682,7 +2742,7 @@ Next
                             >
                               <div className="font-black text-sm">{lvl === 'Basic' ? 'Basic Certificate' : lvl}</div>
                               <div className="text-[11px] text-slate-500">
-                                {lvl === 'Basic' ? '1 Year (No JAMB)' : lvl === 'ND' ? '2 Years (JAMB ≥ ' + minJambScore + ')' : '2 Years (ND + 1Yr IT)'}
+                                {lvl === 'Basic' ? '1 Year (No JAMB)' : lvl === 'ND' ? '2 Years (JAMB â‰¥ ' + minJambScore + ')' : '2 Years (ND + 1Yr IT)'}
                               </div>
                             </button>
                           ))}
@@ -2746,7 +2806,7 @@ Next
                       {selectedProgrammeObj && (
                         <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 space-y-1">
                           <div className="text-[11px] font-bold uppercase text-emerald-800">
-                            Academic Hierarchy: {selectedSchoolObj?.name || 'School'} › {selectedDepartmentObj?.name || 'Department'} › {selectedProgrammeObj.name}
+                            Academic Hierarchy: {selectedSchoolObj?.name || 'School'} â€º {selectedDepartmentObj?.name || 'Department'} â€º {selectedProgrammeObj.name}
                           </div>
                           <p className="text-[11px] text-slate-700">{selectedProgrammeObj.description}</p>
                         </div>
@@ -3333,7 +3393,7 @@ Next
                         <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 space-y-2">
                           <div className="font-bold text-sm">Application Fee for {certLevel}: {formatConfiguredFee(applicationFeeAmount)}</div>
                           <p className="text-[11px]">
-                            Application fees are paid through the secure Paystack checkout. The amount is read from the institution's CMS settings; bank-transfer references entered by applicants do not unlock the form.
+                            Application fees are paid through the secure Paystack checkout. The amount is read from the central Fee Item catalogue; bank-transfer references entered by applicants do not unlock the form.
                           </p>
                         </div>
                         <div className="rounded-xl border border-slate-200 p-4 space-y-2">
@@ -3447,3 +3507,4 @@ Next
     </div>
   );
 };
+

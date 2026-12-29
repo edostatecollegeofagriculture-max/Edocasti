@@ -68,11 +68,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Prevent an older getMe() response from replacing a newer login/session.
   const authRequestVersion = useRef(0);
+  // Ignore outdated settings responses.
+  const settingsRequestVersion = useRef(0);
 
   const refreshSettings = async () => {
+    const requestVersion = ++settingsRequestVersion.current;
+
     try {
       const res = await api.getSettings();
-      if (res.success) {
+
+      if (requestVersion !== settingsRequestVersion.current) {
+        return;
+      }
+
+      if (
+        res.success &&
+        res.settings &&
+        typeof res.settings === 'object' &&
+        !Array.isArray(res.settings)
+      ) {
         setSettings(res.settings);
       }
     } catch (error) {

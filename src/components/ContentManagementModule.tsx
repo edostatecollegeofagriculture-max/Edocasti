@@ -122,7 +122,46 @@ export const ContentManagementModule: React.FC = () => {
     minJambScore: 100,
     minOLevelCredits: 4,
     admissionLetterTemplate: '',
+    admissionLetterFooter: '',
+    registrarSignatureUrl: '',
+    schoolStampUrl: '',
     notAdmittedDefaultReason: '',
+    resultSlipTemplate: '',
+    resultSlipFooter: '',
+    resultSlipRegistrarName: '',
+    resultSlipRegistrarTitle: '',
+    resultSlipRegistrarSignatureUrl: '',
+    resultSlipExamOfficerName: '',
+    resultSlipExamOfficerTitle: '',
+    resultSlipExamOfficerSignatureUrl: '',
+    resultSlipSchoolStampUrl: '',
+    studentIdCardTemplate: '',
+    studentIdCardFooter: '',
+    studentIdCardRegistrarName: '',
+    studentIdCardRegistrarTitle: '',
+    studentIdCardRegistrarSignatureUrl: '',
+    studentIdCardRectorName: '',
+    studentIdCardRectorTitle: '',
+    studentIdCardRectorSignatureUrl: '',
+    studentIdCardSchoolStampUrl: '',
+    transcriptTemplate: '',
+    transcriptFooter: '',
+    transcriptRegistrarName: '',
+    transcriptRegistrarTitle: '',
+    transcriptRegistrarSignatureUrl: '',
+    transcriptRectorName: '',
+    transcriptRectorTitle: '',
+    transcriptRectorSignatureUrl: '',
+    transcriptSchoolStampUrl: '',
+    finalCertificateTemplate: '',
+    finalCertificateFooter: '',
+    finalCertificateRegistrarName: '',
+    finalCertificateRegistrarTitle: '',
+    finalCertificateRegistrarSignatureUrl: '',
+    finalCertificateRectorName: '',
+    finalCertificateRectorTitle: '',
+    finalCertificateRectorSignatureUrl: '',
+    finalCertificateSchoolStampUrl: '',
   });
   const [cmsTextsForm, setCmsTextsForm] = useState({
     howToApplyTitle: 'How to Apply for Admission (2026/2027)',
@@ -154,7 +193,46 @@ export const ContentManagementModule: React.FC = () => {
         minJambScore: Number(settings.minJambScore ?? 100),
         minOLevelCredits: Number(settings.minOLevelCredits ?? 4),
         admissionLetterTemplate: settings.admissionLetterTemplate || '',
+        admissionLetterFooter: settings.admissionLetterFooter || '',
+        registrarSignatureUrl: settings.registrarSignatureUrl || '',
+        schoolStampUrl: settings.schoolStampUrl || '',
         notAdmittedDefaultReason: settings.notAdmittedDefaultReason || '',
+        resultSlipTemplate: settings.resultSlipTemplate || '',
+        resultSlipFooter: settings.resultSlipFooter || '',
+        resultSlipRegistrarName: settings.resultSlipRegistrarName || '',
+        resultSlipRegistrarTitle: settings.resultSlipRegistrarTitle || '',
+        resultSlipRegistrarSignatureUrl: settings.resultSlipRegistrarSignatureUrl || '',
+        resultSlipExamOfficerName: settings.resultSlipExamOfficerName || '',
+        resultSlipExamOfficerTitle: settings.resultSlipExamOfficerTitle || '',
+        resultSlipExamOfficerSignatureUrl: settings.resultSlipExamOfficerSignatureUrl || '',
+        resultSlipSchoolStampUrl: settings.resultSlipSchoolStampUrl || '',
+        studentIdCardTemplate: settings.studentIdCardTemplate || '',
+        studentIdCardFooter: settings.studentIdCardFooter || '',
+        studentIdCardRegistrarName: settings.studentIdCardRegistrarName || '',
+        studentIdCardRegistrarTitle: settings.studentIdCardRegistrarTitle || '',
+        studentIdCardRegistrarSignatureUrl: settings.studentIdCardRegistrarSignatureUrl || '',
+        studentIdCardRectorName: settings.studentIdCardRectorName || '',
+        studentIdCardRectorTitle: settings.studentIdCardRectorTitle || '',
+        studentIdCardRectorSignatureUrl: settings.studentIdCardRectorSignatureUrl || '',
+        studentIdCardSchoolStampUrl: settings.studentIdCardSchoolStampUrl || '',
+        transcriptTemplate: settings.transcriptTemplate || '',
+        transcriptFooter: settings.transcriptFooter || '',
+        transcriptRegistrarName: settings.transcriptRegistrarName || '',
+        transcriptRegistrarTitle: settings.transcriptRegistrarTitle || '',
+        transcriptRegistrarSignatureUrl: settings.transcriptRegistrarSignatureUrl || '',
+        transcriptRectorName: settings.transcriptRectorName || '',
+        transcriptRectorTitle: settings.transcriptRectorTitle || '',
+        transcriptRectorSignatureUrl: settings.transcriptRectorSignatureUrl || '',
+        transcriptSchoolStampUrl: settings.transcriptSchoolStampUrl || '',
+        finalCertificateTemplate: settings.finalCertificateTemplate || '',
+        finalCertificateFooter: settings.finalCertificateFooter || '',
+        finalCertificateRegistrarName: settings.finalCertificateRegistrarName || '',
+        finalCertificateRegistrarTitle: settings.finalCertificateRegistrarTitle || '',
+        finalCertificateRegistrarSignatureUrl: settings.finalCertificateRegistrarSignatureUrl || '',
+        finalCertificateRectorName: settings.finalCertificateRectorName || '',
+        finalCertificateRectorTitle: settings.finalCertificateRectorTitle || '',
+        finalCertificateRectorSignatureUrl: settings.finalCertificateRectorSignatureUrl || '',
+        finalCertificateSchoolStampUrl: settings.finalCertificateSchoolStampUrl || '',
       });
     }
   }, [settings]);
@@ -641,7 +719,7 @@ export const ContentManagementModule: React.FC = () => {
             {statusMessage.text}
           </span>
           <button onClick={() => setStatusMessage(null)} className="font-bold cursor-pointer">
-            ✕
+            âœ•
           </button>
         </div>
       )}
@@ -999,7 +1077,7 @@ export const ContentManagementModule: React.FC = () => {
                       {slide.subtitle}
                     </div>
                     <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
-                      CTA: <strong>{slide.ctaText}</strong> → /{slide.ctaTab} ({slide.ctaSubSection})
+                      CTA: <strong>{slide.ctaText}</strong> â†’ /{slide.ctaTab} ({slide.ctaSubSection})
                     </div>
                   </div>
                 </div>
@@ -1220,7 +1298,7 @@ export const ContentManagementModule: React.FC = () => {
                 </select>
               </div>
               <div>
-                <label className="block font-bold mb-1">Basic Form Fee (₦)</label>
+                <label className="block font-bold mb-1">Basic Form Fee (â‚¦)</label>
                 <input
                   type="number"
                   min={0}
@@ -1230,7 +1308,7 @@ export const ContentManagementModule: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block font-bold mb-1">ND Form Fee (₦)</label>
+                <label className="block font-bold mb-1">ND Form Fee (â‚¦)</label>
                 <input
                   type="number"
                   min={0}
@@ -1240,7 +1318,7 @@ export const ContentManagementModule: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block font-bold mb-1">HND Form Fee (₦)</label>
+                <label className="block font-bold mb-1">HND Form Fee (â‚¦)</label>
                 <input
                   type="number"
                   min={0}
@@ -1250,7 +1328,7 @@ export const ContentManagementModule: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block font-bold mb-1">Acceptance Fee (₦)</label>
+                <label className="block font-bold mb-1">Acceptance Fee (â‚¦)</label>
                 <input
                   type="number"
                   min={0}
@@ -1260,7 +1338,7 @@ export const ContentManagementModule: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block font-bold mb-1">Late Registration Fee (₦)</label>
+                <label className="block font-bold mb-1">Late Registration Fee (â‚¦)</label>
                 <input
                   type="number"
                   min={0}
@@ -1387,6 +1465,9 @@ export const ContentManagementModule: React.FC = () => {
                   placeholder="Provisional admission letter copy..."
                   className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
                 />
+                <p className="mt-2 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                  Available placeholders: <code>{'{{fullName}}'}</code>, <code>{'{{programmeName}}'}</code>, <code>{'{{departmentName}}'}</code>, <code>{'{{schoolName}}'}</code>, <code>{'{{session}}'}</code>, <code>{'{{certificationLevel}}'}</code>, and <code>{'{{matricNumber}}'}</code>.
+                </p>
               </div>
               <div>
                 <label className="block font-bold mb-1">Default Not-Admitted Reason</label>
@@ -1400,8 +1481,312 @@ export const ContentManagementModule: React.FC = () => {
               </div>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-3">
+                <label className="block font-bold">Admission Registrar Signature</label>
+                {cmsSettingsForm.registrarSignatureUrl && (
+                  <img
+                    src={cmsSettingsForm.registrarSignatureUrl}
+                    alt="Admission registrar signature preview"
+                    className="h-20 max-w-full object-contain border rounded-lg p-2"
+                  />
+                )}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+                        throw new Error('Choose a PNG, JPEG, or WebP image.');
+                      }
+                      const dataUrl = await readImageFileAsDataUrl(file, {
+                        maxDimension: 960,
+                        preserveTransparency: true,
+                        quality: 0.9
+                      });
+                      setCmsSettingsForm(prev => ({
+                        ...prev,
+                        registrarSignatureUrl: dataUrl
+                      }));
+                      showNotification('Admission registrar signature loaded.');
+                    } catch (err: any) {
+                      showNotification(err.message || 'Could not load signature.', 'error');
+                    }
+                    e.target.value = '';
+                  }}
+                  className="block w-full text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => setCmsSettingsForm(prev => ({
+                    ...prev,
+                    registrarSignatureUrl: ''
+                  }))}
+                  className="text-sm text-red-600 font-semibold"
+                >
+                  Remove admission signature
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-3">
+                <label className="block font-bold">Admission Official School Stamp</label>
+                {cmsSettingsForm.schoolStampUrl && (
+                  <img
+                    src={cmsSettingsForm.schoolStampUrl}
+                    alt="Admission school stamp preview"
+                    className="h-24 max-w-full object-contain border rounded-lg p-2"
+                  />
+                )}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+                        throw new Error('Choose a PNG, JPEG, or WebP image.');
+                      }
+                      const dataUrl = await readImageFileAsDataUrl(file, {
+                        maxDimension: 960,
+                        preserveTransparency: true,
+                        quality: 0.9
+                      });
+                      setCmsSettingsForm(prev => ({
+                        ...prev,
+                        schoolStampUrl: dataUrl
+                      }));
+                      showNotification('Admission school stamp loaded.');
+                    } catch (err: any) {
+                      showNotification(err.message || 'Could not load stamp.', 'error');
+                    }
+                    e.target.value = '';
+                  }}
+                  className="block w-full text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => setCmsSettingsForm(prev => ({
+                    ...prev,
+                    schoolStampUrl: ''
+                  }))}
+                  className="text-sm text-red-600 font-semibold"
+                >
+                  Remove admission stamp
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-bold mb-1">Admission Letter Footer Statement</label>
+              <textarea
+                rows={3}
+                maxLength={50000}
+                value={cmsSettingsForm.admissionLetterFooter}
+                onChange={(e) => setCmsSettingsForm({
+                  ...cmsSettingsForm,
+                  admissionLetterFooter: e.target.value
+                })}
+                placeholder="Official System Record generated from the Institution Integrated College Management Portal. Verify via portal.edocasti.edu.ng."
+                className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              />
+              <p className="text-xs text-slate-500 mt-1">
+                This footer applies only to admission letters. Other document footers remain unchanged.
+              </p>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
+                <div className="border-t border-slate-200 dark:border-slate-700 pt-6 space-y-5">
+                  <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                    Student Document Templates & Official Branding
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    These settings are independent of the admission letter. Configure the wording,
+                    signer details, signatures, stamps and footer for each document.
+                  </p>
+
+                  {([
+                    {
+                      title: 'Statement of Result',
+                      templateKey: 'resultSlipTemplate',
+                      footerKey: 'resultSlipFooter',
+                      stampKey: 'resultSlipSchoolStampUrl',
+                      signers: [
+                        { label: 'Registrar', nameKey: 'resultSlipRegistrarName', titleKey: 'resultSlipRegistrarTitle', imageKey: 'resultSlipRegistrarSignatureUrl' },
+                        { label: 'Examination Officer', nameKey: 'resultSlipExamOfficerName', titleKey: 'resultSlipExamOfficerTitle', imageKey: 'resultSlipExamOfficerSignatureUrl' }
+                      ]
+                    },
+                    {
+                      title: 'Student ID Card',
+                      templateKey: 'studentIdCardTemplate',
+                      footerKey: 'studentIdCardFooter',
+                      stampKey: 'studentIdCardSchoolStampUrl',
+                      signers: [
+                        { label: 'Registrar', nameKey: 'studentIdCardRegistrarName', titleKey: 'studentIdCardRegistrarTitle', imageKey: 'studentIdCardRegistrarSignatureUrl' },
+                        { label: 'Rector', nameKey: 'studentIdCardRectorName', titleKey: 'studentIdCardRectorTitle', imageKey: 'studentIdCardRectorSignatureUrl' }
+                      ]
+                    },
+                    {
+                      title: 'Academic Transcript',
+                      templateKey: 'transcriptTemplate',
+                      footerKey: 'transcriptFooter',
+                      stampKey: 'transcriptSchoolStampUrl',
+                      signers: [
+                        { label: 'Registrar', nameKey: 'transcriptRegistrarName', titleKey: 'transcriptRegistrarTitle', imageKey: 'transcriptRegistrarSignatureUrl' },
+                        { label: 'Rector', nameKey: 'transcriptRectorName', titleKey: 'transcriptRectorTitle', imageKey: 'transcriptRectorSignatureUrl' }
+                      ]
+                    },
+                    {
+                      title: 'Final Certificate',
+                      templateKey: 'finalCertificateTemplate',
+                      footerKey: 'finalCertificateFooter',
+                      stampKey: 'finalCertificateSchoolStampUrl',
+                      signers: [
+                        { label: 'Registrar', nameKey: 'finalCertificateRegistrarName', titleKey: 'finalCertificateRegistrarTitle', imageKey: 'finalCertificateRegistrarSignatureUrl' },
+                        { label: 'Rector', nameKey: 'finalCertificateRectorName', titleKey: 'finalCertificateRectorTitle', imageKey: 'finalCertificateRectorSignatureUrl' }
+                      ]
+                    }
+                  ] as const).map((doc) => (
+                    <div key={doc.templateKey} className="rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-4">
+                      <h4 className="font-black text-sm">{doc.title}</h4>
+
+                      <div>
+                        <label className="block font-bold mb-1">Document Body Template</label>
+                        <textarea
+                          rows={4}
+                          maxLength={50000}
+                          value={cmsSettingsForm[doc.templateKey]}
+                          onChange={(e) => setCmsSettingsForm(prev => ({ ...prev, [doc.templateKey]: e.target.value }))}
+                          placeholder="Enter document wording and placeholders..."
+                          className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                        />
+                        <p className="text-[11px] text-slate-500 mt-1">
+                          Placeholders: {'{{fullName}}'}, {'{{matricNumber}}'}, {'{{programmeName}}'},
+                          {'{{departmentName}}'}, {'{{session}}'}, {'{{schoolName}}'}.
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        {doc.signers.map((signer) => (
+                          <div key={signer.imageKey} className="rounded-lg border border-slate-200 dark:border-slate-700 p-3 space-y-2">
+                            <h5 className="font-bold text-sm">{signer.label}</h5>
+                            <input
+                              type="text"
+                              maxLength={200}
+                              value={cmsSettingsForm[signer.nameKey]}
+                              onChange={(e) => setCmsSettingsForm(prev => ({ ...prev, [signer.nameKey]: e.target.value }))}
+                              placeholder={`${signer.label} full name`}
+                              className="w-full p-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                            />
+                            <input
+                              type="text"
+                              maxLength={200}
+                              value={cmsSettingsForm[signer.titleKey]}
+                              onChange={(e) => setCmsSettingsForm(prev => ({ ...prev, [signer.titleKey]: e.target.value }))}
+                              placeholder={`${signer.label} designation`}
+                              className="w-full p-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                            />
+                            {cmsSettingsForm[signer.imageKey] && (
+                              <img
+                                src={cmsSettingsForm[signer.imageKey]}
+                                alt={`${doc.title} ${signer.label} signature preview`}
+                                className="h-16 max-w-full object-contain border rounded-lg p-2"
+                              />
+                            )}
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                try {
+                                  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+                                    throw new Error('Choose a PNG, JPEG, or WebP image.');
+                                  }
+                                  const dataUrl = await readImageFileAsDataUrl(file, {
+                                    maxDimension: 960,
+                                    preserveTransparency: true,
+                                    quality: 0.9
+                                  });
+                                  setCmsSettingsForm(prev => ({ ...prev, [signer.imageKey]: dataUrl }));
+                                  showNotification(`${doc.title} ${signer.label} signature loaded.`);
+                                } catch (err: any) {
+                                  showNotification(err.message || 'Could not load signature.', 'error');
+                                }
+                                e.target.value = '';
+                              }}
+                              className="block w-full text-sm"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setCmsSettingsForm(prev => ({ ...prev, [signer.imageKey]: '' }))}
+                              className="text-sm text-red-600 font-semibold"
+                            >
+                              Remove {signer.label} signature
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="rounded-lg border border-slate-200 dark:border-slate-700 p-3 space-y-2">
+                        <label className="block font-bold text-sm">Official Stamp</label>
+                        {cmsSettingsForm[doc.stampKey] && (
+                          <img
+                            src={cmsSettingsForm[doc.stampKey]}
+                            alt={`${doc.title} official stamp preview`}
+                            className="h-20 max-w-full object-contain border rounded-lg p-2"
+                          />
+                        )}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            try {
+                              if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+                                throw new Error('Choose a PNG, JPEG, or WebP image.');
+                              }
+                              const dataUrl = await readImageFileAsDataUrl(file, {
+                                maxDimension: 960,
+                                preserveTransparency: true,
+                                quality: 0.9
+                              });
+                              setCmsSettingsForm(prev => ({ ...prev, [doc.stampKey]: dataUrl }));
+                              showNotification(`${doc.title} stamp loaded.`);
+                            } catch (err: any) {
+                              showNotification(err.message || 'Could not load stamp.', 'error');
+                            }
+                            e.target.value = '';
+                          }}
+                          className="block w-full text-sm"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setCmsSettingsForm(prev => ({ ...prev, [doc.stampKey]: '' }))}
+                          className="text-sm text-red-600 font-semibold"
+                        >
+                          Remove official stamp
+                        </button>
+                      </div>
+
+                      <div>
+                        <label className="block font-bold mb-1">Document Footer Statement</label>
+                        <textarea
+                          rows={3}
+                          maxLength={50000}
+                          value={cmsSettingsForm[doc.footerKey]}
+                          onChange={(e) => setCmsSettingsForm(prev => ({ ...prev, [doc.footerKey]: e.target.value }))}
+                          placeholder="Enter this document's footer statement..."
+                          className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
                 <label className="block font-bold mb-1">How To Apply Title</label>
                 <input
                   type="text"
@@ -1416,7 +1801,7 @@ export const ContentManagementModule: React.FC = () => {
                   type="text"
                   value={cmsTextsForm.contactOfficeHours}
                   onChange={(e) => setCmsTextsForm({ ...cmsTextsForm, contactOfficeHours: e.target.value })}
-                  placeholder="e.g. Mon–Fri, 8:00 AM – 4:00 PM"
+                  placeholder="e.g. Monâ€“Fri, 8:00 AM â€“ 4:00 PM"
                   className="w-full p-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
                 />
               </div>

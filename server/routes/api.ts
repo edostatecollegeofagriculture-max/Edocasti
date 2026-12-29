@@ -41,6 +41,7 @@ import {
 } from '../services/paystack';
 import { resolveDocumentCatalogFeeSafe, getStudentFeesPg, getStudentPaymentHistoryPg, resolveMysqlApplicationFee, resolveAcceptanceFeeAmountFromRegistry, resolveApplicationFeeAmountFromRegistry } from '../services/fees';
 import { evaluateMysqlAcceptanceFeeEligibility } from '../services/registrationEligibility';
+import { listSqliteStudentFeeObligations } from '../services/sqliteFeeRepository';
 import {
   buildStudentFeeSummary,
   evaluateDocumentPaymentGate,
@@ -913,6 +914,9 @@ apiRouter.post('/auth/reset-password', async (req: AuthenticatedRequest, res: Re
 // ==================== INSTITUTION SETTINGS ====================
 
 apiRouter.get('/settings', (_req: AuthenticatedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
   return res.json({ success: true, settings: db.getState().settings || {} });
 });
 
@@ -948,6 +952,31 @@ apiRouter.put(
       'applicationCloseDate',
       'registrationDeadline',
       'admissionLetterTemplate',
+      'admissionLetterFooter',
+      'resultSlipTemplate',
+      'resultSlipFooter',
+      'resultSlipRegistrarName',
+      'resultSlipRegistrarTitle',
+      'resultSlipExamOfficerName',
+      'resultSlipExamOfficerTitle',
+      'studentIdCardTemplate',
+      'studentIdCardFooter',
+      'studentIdCardRegistrarName',
+      'studentIdCardRegistrarTitle',
+      'studentIdCardRectorName',
+      'studentIdCardRectorTitle',
+      'transcriptTemplate',
+      'transcriptFooter',
+      'transcriptRegistrarName',
+      'transcriptRegistrarTitle',
+      'transcriptRectorName',
+      'transcriptRectorTitle',
+      'finalCertificateTemplate',
+      'finalCertificateFooter',
+      'finalCertificateRegistrarName',
+      'finalCertificateRegistrarTitle',
+      'finalCertificateRectorName',
+      'finalCertificateRectorTitle',
       'notAdmittedDefaultReason',
       'logoUrl',
       'nigeriaLocationDataJson',
@@ -955,6 +984,18 @@ apiRouter.put(
       'rectorSignatureUrl',
       'bursarSignatureUrl',
       'schoolStampUrl',
+      'resultSlipRegistrarSignatureUrl',
+      'resultSlipExamOfficerSignatureUrl',
+      'resultSlipSchoolStampUrl',
+      'studentIdCardRegistrarSignatureUrl',
+      'studentIdCardRectorSignatureUrl',
+      'studentIdCardSchoolStampUrl',
+      'transcriptRegistrarSignatureUrl',
+      'transcriptRectorSignatureUrl',
+      'transcriptSchoolStampUrl',
+      'finalCertificateRegistrarSignatureUrl',
+      'finalCertificateRectorSignatureUrl',
+      'finalCertificateSchoolStampUrl',
     ]);
 
     const booleanFields = new Set([
@@ -995,6 +1036,18 @@ apiRouter.put(
           'rectorSignatureUrl',
           'bursarSignatureUrl',
           'schoolStampUrl',
+      'resultSlipRegistrarSignatureUrl',
+      'resultSlipExamOfficerSignatureUrl',
+      'resultSlipSchoolStampUrl',
+      'studentIdCardRegistrarSignatureUrl',
+      'studentIdCardRectorSignatureUrl',
+      'studentIdCardSchoolStampUrl',
+      'transcriptRegistrarSignatureUrl',
+      'transcriptRectorSignatureUrl',
+      'transcriptSchoolStampUrl',
+      'finalCertificateRegistrarSignatureUrl',
+      'finalCertificateRectorSignatureUrl',
+      'finalCertificateSchoolStampUrl',
           'nigeriaLocationDataJson',
         ]);
 
@@ -2493,11 +2546,37 @@ async function migrateApplicantToStudent(
   const prog = (state.programmes || []).find((p: any) => p.id === app.programmeId);
   const dept = (state.departments || []).find((d: any) => d.id === prog?.departmentId);
 
+  const linkVerifiedApplicationFeePayment = (student: Record<string, any>) => {
+    const applicationPaymentReference = String(
+      app.paymentDetails?.transactionReference || ''
+    ).trim();
+
+    if (!applicationPaymentReference) return;
+
+    const applicationFeePayment = (state.payments || []).find((payment: any) =>
+      payment.applicationId === app.id &&
+      payment.userId === applicantUser.id &&
+      String(payment.reference || '').trim() === applicationPaymentReference &&
+      String(payment.provider || '').toLowerCase() === 'paystack' &&
+      String(payment.feeType || '').toUpperCase() === 'APPLICATION_FEE' &&
+      String(payment.status || '').toUpperCase() === 'PAID' &&
+      payment.verificationSource === 'PAYSTACK_SERVER_API'
+    );
+
+    if (
+      applicationFeePayment &&
+      (!applicationFeePayment.studentId || applicationFeePayment.studentId === student.id)
+    ) {
+      applicationFeePayment.studentId = student.id;
+    }
+  };
+
   const existingStudent = (state.students || []).find((s: any) => s.userId === applicantUser.id);
   if (existingStudent) {
     if (!existingStudent.photoUrl && (app.photoUrl || applicantUser.photoUrl)) {
       existingStudent.photoUrl = app.photoUrl || applicantUser.photoUrl;
     }
+    linkVerifiedApplicationFeePayment(existingStudent);
     applicantUser.role = 'STUDENT';
     return existingStudent;
   }
@@ -2551,6 +2630,7 @@ async function migrateApplicantToStudent(
   }
 
 
+  linkVerifiedApplicationFeePayment(studentRecord);
   return studentRecord;
 }
 
@@ -3709,6 +3789,11 @@ apiRouter.patch(
     if (status === 'NOT_ADMITTED' || status === 'REJECTED' || status === 'WAITLISTED') {
       delete app.admittedMatricNumber;
       delete app.admissionLetterRendered;
+      delete app.admissionLetterTemplateSnapshot;
+      delete app.admissionLetterRegistrarSignatureSnapshot;
+      delete app.admissionLetterSchoolStampSnapshot;
+      delete app.admissionLetterFooterSnapshot;
+      delete app.admissionLetterRegistrarNameSnapshot;
       delete app.admissionLetterIssuedAt;
       app.isUnlockedForEdit = true;
       app.offerResponse = null;
@@ -3731,6 +3816,31 @@ apiRouter.patch(
       }
       app.isUnlockedForEdit = false;
       const tpl = state.settings?.admissionLetterTemplate || 'Congratulations {{fullName}}! You have been offered provisional admission into {{programmeName}} ({{departmentName}}, {{schoolName}}) for the {{session}} Academic Session. Matriculation Number: {{matricNumber}}.';
+      app.admissionLetterTemplateSnapshot = String(tpl);
+
+      // Preserve the admission branding as it exists when this offer is issued.
+      // Later CMS changes must not alter an already-issued admission letter.
+      // Preserve the active Registrar identity with this issued admission letter.
+      const activeRegistrar = (state.users || []).find((user: any) =>
+        String(user.role || '').toUpperCase() === 'REGISTRAR' &&
+        user.isActive !== false &&
+        user.active !== false &&
+        String(user.fullName || '').trim()
+      );
+
+      app.admissionLetterRegistrarNameSnapshot =
+        String(activeRegistrar?.fullName || '').trim();
+
+      app.admissionLetterRegistrarSignatureSnapshot =
+        String(state.settings?.registrarSignatureUrl || '');
+      app.admissionLetterSchoolStampSnapshot =
+        String(state.settings?.schoolStampUrl || '');
+
+      const defaultAdmissionFooter =
+        `Official System Record generated from the ${state.settings?.shortName || 'Institution'} Integrated College Management Portal. Verify via portal.edocasti.edu.ng.`;
+
+      app.admissionLetterFooterSnapshot =
+        String(state.settings?.admissionLetterFooter || defaultAdmissionFooter);
       const fullName = `${app.firstName || ''} ${app.middleName || ''} ${app.lastName || ''}`.replace(/\s+/g, ' ').trim();
       app.admissionLetterRendered = tpl
         .replace(/\{\{fullName\}\}/g, fullName)
@@ -3738,6 +3848,7 @@ apiRouter.patch(
         .replace(/\{\{departmentName\}\}/g, dept?.name || 'Academic Department')
         .replace(/\{\{schoolName\}\}/g, school?.name || 'Academic School')
         .replace(/\{\{session\}\}/g, app.session || requireSetting(state, 'currentSession', 'Academic Session'))
+        .replace(/\{\{certificationLevel\}\}/g, prog?.certificationLevel || prog?.qualification || app.certificationLevel || '')
         .replace(/\{\{matricNumber\}\}/g, app.admittedMatricNumber);
     }
 
@@ -4129,6 +4240,7 @@ apiRouter.get('/students/me/id-card', authenticateToken, async (req: Authenticat
   let outstandingCompulsoryItems:Array<{id:string;title:string;balance:number}>;
   let acceptanceFeePaid:boolean;
   let acceptanceAmount:number;
+  let idCardFeeSettled:boolean;
   if(db.getDatabaseAdapter()==='mysql'){
     try{
       const obligations=await getStudentFeesPg(String(student.id)) as any[];
@@ -4137,6 +4249,8 @@ apiRouter.get('/students/me/id-card', authenticateToken, async (req: Authenticat
       const acceptance=items.find(item=>item.feeCode==='ACCEPTANCE_FEE');
       acceptanceFeePaid=Boolean(acceptance&&acceptance.balance<=0);
       acceptanceAmount=acceptance?Number(obligations.find((row:any)=>String(row.id)===acceptance.id)?.amount_due||0):0;
+      const idCardItem=items.find(item=>item.feeCode==='STUDENT_ID_CARD');
+      idCardFeeSettled=Boolean(idCardItem&&idCardItem.balance<=0);
       const outstanding=items.filter(item=>item.category==='COMPULSORY'&&item.balance>0);
       totalOutstandingCompulsory=outstanding.reduce((sum,item)=>sum+item.balance,0);
       outstandingCompulsoryItems=outstanding.map(({id,title,balance})=>({id,title,balance}));
@@ -4145,13 +4259,37 @@ apiRouter.get('/students/me/id-card', authenticateToken, async (req: Authenticat
       return res.status(503).json({success:false,code:'RELATIONAL_FEE_GATE_UNAVAILABLE',message:'Student ID Card eligibility cannot be verified right now. No access has been granted.'});
     }
   }else{
-    const feeSummary=buildStudentFeeSummary(state,student);
+    const relationalObligations = db.withSqliteDatabase((database) =>
+      listSqliteStudentFeeObligations(database, String(student.id))
+    );
+
+    const obligationsById = new Map<string, any>();
+
+    for (const obligation of state.studentFeeObligations || []) {
+      if (obligation && obligation.id) {
+        obligationsById.set(String(obligation.id), obligation);
+      }
+    }
+
+    for (const obligation of relationalObligations) {
+      obligationsById.set(String(obligation.id), obligation);
+    }
+
+    const summaryState = {
+      ...state,
+      studentFeeObligations: Array.from(obligationsById.values()),
+    };
+
+    const feeSummary=buildStudentFeeSummary(summaryState,student);
     totalOutstandingCompulsory=feeSummary.totalOutstandingCompulsory;
     outstandingCompulsoryItems=feeSummary.outstandingCompulsoryItems.map(i=>({id:i.id,title:i.title,balance:i.balanceRemaining}));
     acceptanceFeePaid=feeSummary.acceptanceFeePaid;
     acceptanceAmount=student.acceptanceFeeAmount||resolveAcceptanceFeeAmount(state,student);
+
+    const idCardItem=feeSummary.items.find(i=>i.feeCode==='STUDENT_ID_CARD');
+    idCardFeeSettled=Boolean(idCardItem&&idCardItem.balanceRemaining<=0);
   }
-  if (totalOutstandingCompulsory > 0 || !acceptanceFeePaid) {
+  if (totalOutstandingCompulsory > 0 || !acceptanceFeePaid || !idCardFeeSettled) {
     db.logAudit({
       userId: user.id,
       userEmail: user.email,
@@ -4161,18 +4299,19 @@ apiRouter.get('/students/me/id-card', authenticateToken, async (req: Authenticat
         studentId: student.id,
         totalOutstandingCompulsory,
         acceptanceFeePaid,
+        idCardFeeSettled,
         unpaidItems: outstandingCompulsoryItems,
       },
       ipAddress: clientIp(req),
     });
     return res.status(403).json({
       success: false,
-      code: 'COMPULSORY_FEES_REQUIRED',
+      code: !idCardFeeSettled ? 'ID_CARD_FEE_REQUIRED' : 'COMPULSORY_FEES_REQUIRED',
       acceptanceFeeAmount: acceptanceAmount,
       totalOutstandingCompulsory,
       outstandingCompulsoryItems,
       message:
-        'Your Student ID Card is locked until all compulsory school and departmental fees are paid in full.',
+        (!idCardFeeSettled ? 'Your Student ID Card is locked until the Student ID Card Fee is paid in full or fully waived.' : 'Your Student ID Card is locked until all compulsory school and departmental fees are paid in full.'),
     });
   }
 
@@ -4189,6 +4328,42 @@ apiRouter.get('/students/me/id-card', authenticateToken, async (req: Authenticat
     ipAddress: clientIp(req),
   });
 
+  const registrarDisplayName = String((state.users || []).find((u: any) => u.role === 'REGISTRAR' && String(u.fullName || '').trim())?.fullName || '');
+  const rectorDisplayName = String((state.users || []).find((u: any) => u.role === 'RECTOR' && String(u.fullName || '').trim())?.fullName || '');
+  const brandingSnapshotKey = [String(student.id), String(student.matricNumber || '')].join('|');
+  const brandingSnapshots = Array.isArray(state.documentBrandingSnapshots)
+    ? state.documentBrandingSnapshots
+    : [];
+  let brandingSnapshot = brandingSnapshots.find((item: any) =>
+    item &&
+    item.docType === 'STUDENT_ID' &&
+    item.snapshotKey === brandingSnapshotKey
+  ) || null;
+
+  if (!brandingSnapshot && String(req.query.issue || '').toLowerCase() === 'true') {
+    const brandingSettings = state.settings || {};
+    brandingSnapshot = {
+      id: crypto.randomUUID(),
+      docType: 'STUDENT_ID',
+      snapshotKey: brandingSnapshotKey,
+      studentId: String(student.id),
+      matricNumber: String(student.matricNumber || ''),
+      registrarDisplayName,
+      rectorDisplayName,
+      registrarTitle: String(brandingSettings.studentIdCardRegistrarTitle || 'College Registrar'),
+      rectorTitle: String(brandingSettings.studentIdCardRectorTitle || 'Rector / Provost'),
+      registrarSignatureUrl: String(brandingSettings.studentIdCardRegistrarSignatureUrl || ''),
+      rectorSignatureUrl: String(brandingSettings.studentIdCardRectorSignatureUrl || ''),
+      schoolStampUrl: String(brandingSettings.studentIdCardSchoolStampUrl || ''),
+      template: String(brandingSettings.studentIdCardTemplate || ''),
+      footer: String(brandingSettings.studentIdCardFooter || ''),
+      issuedAt: utcNowIso(),
+    };
+
+    state.documentBrandingSnapshots = [...brandingSnapshots, brandingSnapshot];
+    db.saveState();
+  }
+
   return res.json({
     success: true,
     student: {
@@ -4202,6 +4377,9 @@ apiRouter.get('/students/me/id-card', authenticateToken, async (req: Authenticat
       acceptanceFeePaid,
       acceptanceFeeAmount: acceptanceAmount,
       idCardEligible: true,
+      registrarDisplayName,
+      rectorDisplayName,
+      brandingSnapshot,
       totalOutstandingCompulsory,
       outstandingCompulsoryItems,
     },
@@ -6773,7 +6951,7 @@ apiRouter.post(
         res.status(409); return await sendJsonAfterPersistence(res, {
           success: false,
           message: eligibility.eligible
-            ? 'Final certificate can only be issued to graduated students. Student has met all academic graduation requirements ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â approve graduation in Registrar: Academic Progression ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ Graduation Review first.'
+            ? 'Final certificate can only be issued to graduated students. Student has met all academic graduation requirements ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â approve graduation in Registrar: Academic Progression ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ Graduation Review first.'
             : eligibility.blockedReason
             ? `Final certificate can only be issued to graduated students. ${eligibility.blockedReason}`
             : 'Final certificate can only be issued to graduated students.',
@@ -6812,11 +6990,11 @@ apiRouter.post(
     if (!gate.eligible) {
       const docLabel = docType === 'FINAL_CERTIFICATE' ? 'certificate' : 'transcript';
       const detailText = gate.blockingItems
-        .map((b) => `${b.title}: Ã¢â€šÂ¦${b.balanceRemaining.toLocaleString('en-NG')}`)
+        .map((b) => `${b.title}: ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¦${b.balanceRemaining.toLocaleString('en-NG')}`)
         .join('; ');
       res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
-        message: `Cannot generate ${docLabel}: ${gate.blockingItems.length} unpaid fee item(s) ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â ${detailText}.`,
+        message: `Cannot generate ${docLabel}: ${gate.blockingItems.length} unpaid fee item(s) ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ${detailText}.`,
         blockingItems: gate.blockingItems,
         pendingVerificationItems: gate.pendingVerificationItems,
         statusLines: gate.statusLines,
@@ -7279,7 +7457,33 @@ apiRouter.get('/finance/my-fee-summary', authenticateToken, async (req: Authenti
 
   const rec = reconcileStudentInvoicesAndPayments(state, student);
   if (rec.changed) db.saveState();
-  const summary = buildStudentFeeSummary(state, student);
+
+  let summaryState = state;
+
+  if (db.getDatabaseAdapter() === 'sqlite') {
+    const relationalObligations = db.withSqliteDatabase((database) =>
+      listSqliteStudentFeeObligations(database, String(student.id))
+    );
+
+    const obligationsById = new Map<string, any>();
+
+    for (const obligation of state.studentFeeObligations || []) {
+      if (obligation && obligation.id) {
+        obligationsById.set(String(obligation.id), obligation);
+      }
+    }
+
+    for (const obligation of relationalObligations) {
+      obligationsById.set(String(obligation.id), obligation);
+    }
+
+    summaryState = {
+      ...state,
+      studentFeeObligations: Array.from(obligationsById.values()),
+    };
+  }
+
+  const summary = buildStudentFeeSummary(summaryState, student);
   return await sendJsonAfterPersistence(res, { success: true, summary });
 });
 
@@ -9046,3 +9250,5 @@ apiRouter.post(
     });
   }
 );
+
+

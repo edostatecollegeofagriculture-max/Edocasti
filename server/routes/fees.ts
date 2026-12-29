@@ -1,4 +1,4 @@
-import {
+﻿import {
   createFeeDesignation,
   listFeeDesignations,
   updateFeeDesignation,
@@ -40,6 +40,7 @@ import {
   setFeeScheduleActive,
   unpublishProgramFeeSchedule,
   updateFeeCatalogItem,
+  createStudentIdCardObligation,
   updateFeeScheduleItem,
   deleteProgramFeeSchedule,
 } from '../services/fees';
@@ -590,7 +591,7 @@ feesRouter.patch('/catalog/:itemId', requireBursaryAuthority, async (req: Authen
     const body = bodyObject(req);
     const cid = reqString(req.params.itemId, 'Fee catalog ID');
     const updates: Record<string, any> = {};
-    for (const field of ['name', 'amount', 'feeType', 'category', 'isActive', 'description', 'feeCode', 'chargeMode']) {
+    for (const field of ['name', 'amount', 'feeType', 'category', 'isActive', 'description', 'feeCode', 'chargeMode', 'scope']) {
       if (field in body) updates[field] = body[field];
     }
     if ('amount' in updates) {
@@ -843,6 +844,34 @@ feesRouter.get('/students/:studentId/fees', async (req: AuthenticatedRequest, re
   }
 });
 
+feesRouter.post('/students/:studentId/id-card-obligation', requireRoles('SUPER_ADMIN'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const body = bodyObject(req);
+
+    const result = await createStudentIdCardObligation({
+      studentId: reqString(req.params.studentId, 'Student ID'),
+      programmeId: reqString(body.programmeId, 'Programme ID'),
+      session: reqString(body.session, 'Academic session'),
+      level: reqString(body.level, 'Student level'),
+      feeCatalogItemId: reqString(body.feeCatalogItemId, 'Fee Item ID'),
+      actorUserId: req.user?.id || '',
+      ipAddress: clientIp(req),
+    });
+
+    return res.status(result.created ? 201 : 200).json({
+      success: true,
+      data: result,
+      message: result.created
+        ? 'Student ID Card fee obligation created.'
+        : 'Student ID Card fee obligation already exists.',
+    });
+  } catch (error: any) {
+    return res.status(error.statusCode || 400).json({
+      success: false,
+      message: error.message || 'Unable to create Student ID Card fee obligation.',
+    });
+  }
+});
 feesRouter.post('/payments', requireBursaryAuthority, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const body = bodyObject(req);
@@ -914,6 +943,7 @@ feesRouter.get('/students/:studentId/payments', async (req: AuthenticatedRequest
 });
 
 export default feesRouter;
+
 
 
 

@@ -31,6 +31,11 @@ export function resetApplicationAdmissionState(
   delete app.studentMatricNumber;
   delete app.admissionLetterIssuedAt;
   delete app.admissionLetterRendered;
+  delete app.admissionLetterTemplateSnapshot;
+  delete app.admissionLetterRegistrarSignatureSnapshot;
+  delete app.admissionLetterSchoolStampSnapshot;
+  delete app.admissionLetterFooterSnapshot;
+  delete app.admissionLetterRegistrarNameSnapshot;
 
   const removedMatrics = new Set<string>();
   if (Array.isArray(state.students)) {

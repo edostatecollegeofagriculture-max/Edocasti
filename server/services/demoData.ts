@@ -1,4 +1,4 @@
-import { db, utcNowIso } from '../db';
+﻿import { db, utcNowIso } from '../db';
 
 const MANIFEST_KEY = 'demoSeedManifest';
 
@@ -517,7 +517,7 @@ export function seedGeneralAgricDepartmentAndProgramme(actor: { id: string; emai
   const targetDeptCode = 'ECASTI-GA';
   const targetDeptName = 'General Agriculture';
   const targetDeptDesc =
-    'Agricultutral Technology is an aspect of Agriculture that deals with all aspect of agriculture.';
+    'Agricultural Technology is an aspect of Agriculture that deals with all aspect of agriculture.';
 
   let dept = state.departments.find(
     (d: any) => String(d.code || '').trim().toUpperCase() === targetDeptCode
@@ -537,9 +537,9 @@ export function seedGeneralAgricDepartmentAndProgramme(actor: { id: string; emai
   }
 
   const targetProgCode = 'ECASTI-AT';
-  const targetProgName = 'Agricultutral Technology';
+  const targetProgName = 'Agricultural Technology';
   const targetProgDesc =
-    'Agricultutral Technology is an aspect of Agriculture that deals with agricultural products enhancement.';
+    'Agricultural Technology is an aspect of Agriculture that deals with agricultural products enhancement.';
 
   let prog = state.programmes.find(
     (p: any) => String(p.code || '').trim().toUpperCase() === targetProgCode
@@ -572,21 +572,21 @@ export function seedGeneralAgricDepartmentAndProgramme(actor: { id: string; emai
     semester: 'First Semester' | 'Second Semester';
   }> = [
     // ND I First Semester
-    { code: 'ECASTI-AT-NDI-FS-01', title: 'ND I First Simester Course 1', level: 'ND I', semester: 'First Semester' },
-    { code: 'ECASTI-AT-NDI-FS-02', title: 'ND I First Simester Course 2', level: 'ND I', semester: 'First Semester' },
-    { code: 'ECASTI-AT-NDI-FS-03', title: 'ND I First Simester Course 3', level: 'ND I', semester: 'First Semester' },
+    { code: 'ECASTI-AT-NDI-FS-01', title: 'ND I First Semester Course 1', level: 'ND I', semester: 'First Semester' },
+    { code: 'ECASTI-AT-NDI-FS-02', title: 'ND I First Semester Course 2', level: 'ND I', semester: 'First Semester' },
+    { code: 'ECASTI-AT-NDI-FS-03', title: 'ND I First Semester Course 3', level: 'ND I', semester: 'First Semester' },
     // ND I Second Semester
-    { code: 'ECASTI-AT-NDI-SS-01', title: 'ND I Second Simester Course 1', level: 'ND I', semester: 'Second Semester' },
-    { code: 'ECASTI-AT-NDI-SS-02', title: 'ND I Second Simester Course 2', level: 'ND I', semester: 'Second Semester' },
-    { code: 'ECASTI-AT-NDI-SS-03', title: 'ND I Second Simester Course 3', level: 'ND I', semester: 'Second Semester' },
+    { code: 'ECASTI-AT-NDI-SS-01', title: 'ND I Second Semester Course 1', level: 'ND I', semester: 'Second Semester' },
+    { code: 'ECASTI-AT-NDI-SS-02', title: 'ND I Second Semester Course 2', level: 'ND I', semester: 'Second Semester' },
+    { code: 'ECASTI-AT-NDI-SS-03', title: 'ND I Second Semester Course 3', level: 'ND I', semester: 'Second Semester' },
     // ND II First Semester
-    { code: 'ECASTI-AT-NDII-FS-01', title: 'ND II First Simester Course 1', level: 'ND II', semester: 'First Semester' },
-    { code: 'ECASTI-AT-NDII-FS-02', title: 'ND II First Simester Course 2', level: 'ND II', semester: 'First Semester' },
-    { code: 'ECASTI-AT-NDII-FS-03', title: 'ND II First Simister Course 3', level: 'ND II', semester: 'First Semester' },
+    { code: 'ECASTI-AT-NDII-FS-01', title: 'ND II First Semester Course 1', level: 'ND II', semester: 'First Semester' },
+    { code: 'ECASTI-AT-NDII-FS-02', title: 'ND II First Semester Course 2', level: 'ND II', semester: 'First Semester' },
+    { code: 'ECASTI-AT-NDII-FS-03', title: 'ND II First Semester Course 3', level: 'ND II', semester: 'First Semester' },
     // ND II Second Semester
-    { code: 'ECASTI-AT-NDII-SS-01', title: 'ND II Second Simester Course 1', level: 'ND II', semester: 'Second Semester' },
-    { code: 'ECASTI-AT-NDII-SS-02', title: 'ND II Second Simester Course 2', level: 'ND II', semester: 'Second Semester' },
-    { code: 'ECASTI-AT-NDII-SS-03', title: 'ND II Second Simester Course 3', level: 'ND II', semester: 'Second Semester' },
+    { code: 'ECASTI-AT-NDII-SS-01', title: 'ND II Second Semester Course 1', level: 'ND II', semester: 'Second Semester' },
+    { code: 'ECASTI-AT-NDII-SS-02', title: 'ND II Second Semester Course 2', level: 'ND II', semester: 'Second Semester' },
+    { code: 'ECASTI-AT-NDII-SS-03', title: 'ND II Second Semester Course 3', level: 'ND II', semester: 'Second Semester' },
   ];
 
   const seededCourses: Array<{
@@ -702,3 +702,4 @@ export function seedGeneralAgricDepartmentAndProgramme(actor: { id: string; emai
     existingCoursesCount,
   };
 }
+

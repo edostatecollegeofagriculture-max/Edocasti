@@ -8,6 +8,7 @@ export interface FeeLedgerItem {
   invoiceId?: string;
   title: string;
   category: string;
+  feeCode?: string;
   session: string;
   level?: string;
   dueDate?: string;
@@ -570,8 +571,8 @@ export function reconcileStudentInvoicesAndPayments(
       inv.reconciledAt = utcNowIso();
       inv.reconciledBy = 'Authoritative Payment Reconciliation';
       inv.reconciledNotes = bundleIncludesAcceptance
-        ? `Reconciled ₦${schoolFeeVerifiedPaid.toLocaleString('en-NG')} verified school fee payment(s) + ₦${separateAcceptanceCredit.toLocaleString('en-NG')} verified acceptance fee${invWaivers > 0 ? ` + ₦${invWaivers.toLocaleString('en-NG')} waiver` : ''}.`
-        : `Reconciled ₦${schoolFeeVerifiedPaid.toLocaleString('en-NG')} verified payment(s)${invWaivers > 0 ? ` + ₦${invWaivers.toLocaleString('en-NG')} waiver` : ''}.`;
+        ? `Reconciled â‚¦${schoolFeeVerifiedPaid.toLocaleString('en-NG')} verified school fee payment(s) + â‚¦${separateAcceptanceCredit.toLocaleString('en-NG')} verified acceptance fee${invWaivers > 0 ? ` + â‚¦${invWaivers.toLocaleString('en-NG')} waiver` : ''}.`
+        : `Reconciled â‚¦${schoolFeeVerifiedPaid.toLocaleString('en-NG')} verified payment(s)${invWaivers > 0 ? ` + â‚¦${invWaivers.toLocaleString('en-NG')} waiver` : ''}.`;
       changed = true;
       notes.push(`Consolidated invoice ${inv.invoiceNumber || inv.id}: ${inv.reconciledNotes}`);
     } else if (totalSettledTowardInv > 0 && totalSettledTowardInv < invAmount && inv.status === 'UNPAID') {
@@ -600,8 +601,28 @@ export function buildStudentFeeSummary(
   const { activeInvoices: studentInvoices } = partitionDeduplicatedInvoices(allStudentInvoices);
 
   const verifiedPayments: any[] = (state.payments || []).filter(
-    (p: any) => p.studentId === student.id && isVerifiedPayment(p)
+    (p: any) =>
+      p.studentId === student.id &&
+      String(p.feeType || '').toUpperCase() !== 'APPLICATION_FEE' &&
+      isVerifiedPayment(p)
   );
+
+  const historicalApplicationPayments: any[] = (state.payments || [])
+    .filter(
+      (p: any) =>
+        p.studentId === student.id &&
+        String(p.feeType || '').toUpperCase() === 'APPLICATION_FEE' &&
+        String(p.provider || '').toLowerCase() === 'paystack' &&
+        String(p.status || '').toUpperCase() === 'PAID' &&
+        p.verificationSource === 'PAYSTACK_SERVER_API' &&
+        Boolean(p.applicationId)
+    )
+    .map((p: any) => ({
+      ...p,
+      feeTitle: p.feeTitle || 'Application Fee',
+      channel: p.channel || 'Paystack',
+      paidAt: p.paidAt || p.verifiedAt || p.createdAt,
+    }));
   const pendingPaymentsRaw: any[] = (state.payments || []).filter(
     (p: any) => p.studentId === student.id && isPendingPayment(p)
   );
@@ -886,6 +907,7 @@ export function buildStudentFeeSummary(
       sourceId: ob.id,
       title: obTitle,
       category: isComp ? 'Compulsory Fee' : 'Optional Fee',
+      feeCode: ob.feeCode ? String(ob.feeCode) : undefined,
       session: obSession,
       level: ob.level || studentLevel,
       isCompulsory: isComp,
@@ -1006,8 +1028,16 @@ const acceptanceFeePaid = acceptanceCorrection
           acceptanceItem.balanceRemaining <= 0)
     );
 
-  const sortedPayments = [...verifiedPayments].sort(
-    (a, b) => new Date(b.paidAt || 0).getTime() - new Date(a.paidAt || 0).getTime()
+  const paymentHistoryById = new Map<string, any>();
+
+  [...verifiedPayments, ...historicalApplicationPayments].forEach((payment: any) => {
+    paymentHistoryById.set(String(payment.id || payment.reference), payment);
+  });
+
+  const sortedPayments = [...paymentHistoryById.values()].sort(
+    (a, b) =>
+      new Date(b.paidAt || b.verifiedAt || b.createdAt || 0).getTime() -
+      new Date(a.paidAt || a.verifiedAt || a.createdAt || 0).getTime()
   );
 
   const pendingStudentPayments: PendingPaymentRecord[] = [
@@ -1056,7 +1086,12 @@ const acceptanceFeePaid = acceptanceCorrection
     totalWaivedCompulsory: sumBy(compulsoryItems, (i) => i.amountWaived),
     totalOutstandingCompulsory,
     acceptanceFeePaid,
-    idCardEligible: totalOutstandingCompulsory <= 0,
+    idCardEligible:
+      acceptanceFeePaid &&
+      Boolean(items.find(
+        (item) => item.feeCode === 'STUDENT_ID_CARD' && item.balanceRemaining <= 0
+      )) &&
+      totalOutstandingCompulsory <= 0,
     payments: sortedPayments,
     pendingPayments: pendingStudentPayments,
     totalPendingVerification,
@@ -1157,11 +1192,11 @@ export function evaluateDocumentPaymentGate(
   const docLabel = docType === 'TRANSCRIPT' ? 'Transcript processing fee' : 'Final certificate fee';
   if (existingDocInvoice && documentFeeAmount !== null) {
     statusLines.push(
-      `${docLabel}: ₦${documentFeeAmount.toLocaleString('en-NG')} – ${documentFeeStatus}`
+      `${docLabel}: â‚¦${documentFeeAmount.toLocaleString('en-NG')} â€“ ${documentFeeStatus}`
     );
   } else if (resolution.ok) {
     statusLines.push(
-      `${docLabel} (${resolution.feeName} [${resolution.feeCode}]): ₦${resolution.amount.toLocaleString('en-NG')} (invoice issued upon generation)`
+      `${docLabel} (${resolution.feeName} [${resolution.feeCode}]): â‚¦${resolution.amount.toLocaleString('en-NG')} (invoice issued upon generation)`
     );
   }
   if (resolution.ok === false) {
@@ -1175,11 +1210,11 @@ export function evaluateDocumentPaymentGate(
   }
   for (const p of pendingVerificationItems) {
     statusLines.push(
-      `Payment verification pending: ${p.title} (₦${p.amount.toLocaleString('en-NG')} · Ref ${p.reference})`
+      `Payment verification pending: ${p.title} (â‚¦${p.amount.toLocaleString('en-NG')} Â· Ref ${p.reference})`
     );
   }
   if (blockingItems.length === 0 && resolution.ok) {
-    statusLines.push('No outstanding applicable general fees – Ready for issuance.');
+    statusLines.push('No outstanding applicable general fees â€“ Ready for issuance.');
   }
 
   return {

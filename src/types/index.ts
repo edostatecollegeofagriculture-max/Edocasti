@@ -92,6 +92,7 @@ export interface InstitutionSettings {
   minJambScore?: number;
   minOLevelCredits?: number;
   admissionLetterTemplate?: string;
+  admissionLetterFooter?: string;
   notAdmittedDefaultReason?: string;
   logoUrl?: string;
   /** Global application background logo opacity, stored as a 0–1 value. */
@@ -102,6 +103,46 @@ export interface InstitutionSettings {
   rectorSignatureUrl?: string;
   bursarSignatureUrl?: string;
   schoolStampUrl?: string;
+
+  resultSlipTemplate?: string;
+  resultSlipFooter?: string;
+  resultSlipRegistrarName?: string;
+  resultSlipRegistrarTitle?: string;
+  resultSlipRegistrarSignatureUrl?: string;
+  resultSlipExamOfficerName?: string;
+  resultSlipExamOfficerTitle?: string;
+  resultSlipExamOfficerSignatureUrl?: string;
+  resultSlipSchoolStampUrl?: string;
+
+  studentIdCardTemplate?: string;
+  studentIdCardFooter?: string;
+  studentIdCardRegistrarName?: string;
+  studentIdCardRegistrarTitle?: string;
+  studentIdCardRegistrarSignatureUrl?: string;
+  studentIdCardRectorName?: string;
+  studentIdCardRectorTitle?: string;
+  studentIdCardRectorSignatureUrl?: string;
+  studentIdCardSchoolStampUrl?: string;
+
+  transcriptTemplate?: string;
+  transcriptFooter?: string;
+  transcriptRegistrarName?: string;
+  transcriptRegistrarTitle?: string;
+  transcriptRegistrarSignatureUrl?: string;
+  transcriptRectorName?: string;
+  transcriptRectorTitle?: string;
+  transcriptRectorSignatureUrl?: string;
+  transcriptSchoolStampUrl?: string;
+
+  finalCertificateTemplate?: string;
+  finalCertificateFooter?: string;
+  finalCertificateRegistrarName?: string;
+  finalCertificateRegistrarTitle?: string;
+  finalCertificateRegistrarSignatureUrl?: string;
+  finalCertificateRectorName?: string;
+  finalCertificateRectorTitle?: string;
+  finalCertificateRectorSignatureUrl?: string;
+  finalCertificateSchoolStampUrl?: string;
 }
 
 export interface Department {
@@ -325,6 +366,7 @@ export interface AdmissionApplication {
   admissionDecisionStatus?: 'ADMITTED' | 'NOT_ADMITTED' | 'WAITLISTED' | null;
   admissionDecisionAt?: string;
   admissionDecisionBy?: string;
+  admissionLetterRegistrarNameSnapshot?: string;
   rejectionReason?: string;
   screeningNotes?: string;
   reviewedBy?: string;

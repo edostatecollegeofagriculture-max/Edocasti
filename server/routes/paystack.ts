@@ -1,5 +1,10 @@
 import { Router, type Response } from 'express';
 import {
+  listSqliteStudentFeeObligations,
+  recordSqlitePaystackObligationSettlement,
+  recordSqlitePaystackAcceptancePayment,
+} from '../services/sqliteFeeRepository';
+import {
   authenticateToken,
   type AuthenticatedRequest,
 } from '../auth';
@@ -122,19 +127,24 @@ async function settleVerifiedPayment(
   settlementLocks.add(reference);
   let stateRef: Record<string, any> | null = null;
   let stateBefore: Record<string, any> | null = null;
+
   try {
     const state = db.getState();
     stateRef = state;
     stateBefore = cloneApplicationState(state);
+
     const payment = (state.payments || []).find((item: any) =>
       item.reference === reference && item.provider === 'Paystack'
     );
+
     if (!payment) {
       return { ok: false, message: 'No matching EDOCASTI payment attempt was found.' };
     }
+
     if (String(payment.status || '').toUpperCase() === 'VERIFIED') {
       return { ok: true, alreadyProcessed: true, message: 'Payment was already verified.' };
     }
+
     if (String(payment.status || '').toUpperCase() !== 'PENDING') {
       return { ok: false, message: 'This payment attempt is no longer eligible for settlement.' };
     }
@@ -144,8 +154,10 @@ async function settleVerifiedPayment(
           item.id === payment.invoiceId && item.studentId === payment.studentId
         )
       : null;
+
     const student = (state.students || []).find((item: any) => item.id === payment.studentId);
     const studentUser = student ? getUserForStudent(state, student) : null;
+
     if (!student || !studentUser?.email || (payment.invoiceId && !invoice)) {
       return { ok: false, message: 'The invoice or student account could not be reconciled.' };
     }
@@ -157,14 +169,147 @@ async function settleVerifiedPayment(
       email: String(payment.email || studentUser.email),
       mode: expectedMode,
     });
+
     if (!validation.ok) {
       return { ok: false, message: validation.reason };
     }
 
+    if (db.getDatabaseAdapter() === 'sqlite') {
+      try {
+        const settlement = db.withSqliteTransaction((database) => {
+          const relationalObligations = listSqliteStudentFeeObligations(
+            database,
+            String(student.id)
+          );
+
+          const obligationsById = new Map<string, any>();
+
+          for (const obligation of state.studentFeeObligations || []) {
+            if (obligation?.id) obligationsById.set(String(obligation.id), obligation);
+          }
+
+          for (const obligation of relationalObligations) {
+            if (obligation?.id) obligationsById.set(String(obligation.id), obligation);
+          }
+
+          state.studentFeeObligations = Array.from(obligationsById.values());
+
+          const summary = buildStudentFeeSummary(state, student);
+          const feeItem = payment.feeItemId
+            ? summary.items.find((item) => item.id === payment.feeItemId)
+            : null;
+
+          const result = applyVerifiedPaymentToLedger({
+            state,
+            payment,
+            student,
+            feeItem,
+            invoice,
+            transaction,
+            verifiedAt: utcNowIso(),
+            verifiedBy: 'Paystack server-to-server verification',
+            consolidatedInvoice: Boolean(invoice && isConsolidatedGroupingInvoice(invoice)),
+            provider: 'Paystack',
+            channel: 'Paystack',
+          });
+
+          if (!result.ok) {
+            const error: any = new Error(result.message);
+            error.code = 'PAYSTACK_SETTLEMENT_REJECTED';
+            throw error;
+          }
+
+          if (feeItem?.sourceType === 'OBLIGATION') {
+            const obligationId = String(feeItem.sourceId || '');
+            const providerTransactionId = Number(transaction.id);
+
+            if (!obligationId) {
+              throw new Error('[EDOCASTI] The relational fee obligation ID is missing during settlement.');
+            }
+
+            const relationalResult = recordSqlitePaystackObligationSettlement(
+              database,
+              {
+                reference,
+                studentId: String(student.id),
+                obligationId,
+                amount: Number(result.amount),
+                verifiedAt: utcNowIso(),
+                providerTransactionId,
+              }
+            );
+
+            payment.obligationId = obligationId;
+            payment.relationalPaymentId = relationalResult.paymentId;
+            payment.relationalReceiptNumber = relationalResult.receiptNumber;
+
+            return {
+              ...result,
+              relationalPaymentId: relationalResult.paymentId,
+              relationalReceiptNumber: relationalResult.receiptNumber,
+            };
+          }
+
+          const isAcceptancePayment =
+            feeItem?.sourceType === 'ACCEPTANCE' ||
+            /acceptance/i.test(String(payment.title || '')) ||
+            String(payment.feeItemId || '').startsWith('acceptance-');
+
+          if (isAcceptancePayment) {
+            const relationalResult = recordSqlitePaystackAcceptancePayment(
+              database,
+              {
+                reference,
+                studentId: String(student.id),
+                amount: Number(result.amount),
+                verifiedAt: utcNowIso(),
+                providerTransactionId: Number(transaction.id),
+                description: String(payment.title || 'Admission Acceptance Fee'),
+                session: student.session || student.academicSession
+                  ? String(student.session || student.academicSession)
+                  : null,
+              }
+            );
+
+            payment.relationalPaymentId = relationalResult.paymentId;
+            payment.relationalReceiptNumber = relationalResult.receiptNumber;
+
+            return {
+              ...result,
+              relationalPaymentId: relationalResult.paymentId,
+              relationalReceiptNumber: relationalResult.receiptNumber,
+            };
+          }
+
+          return result;
+        });
+
+        stateBefore = null;
+
+        return {
+          ok: true,
+          message: 'Paystack payment verified and recorded.',
+        };
+      } catch (error: any) {
+        if (stateRef && stateBefore) {
+          restoreApplicationState(stateRef, stateBefore);
+          stateBefore = null;
+        }
+
+        if (error?.code === 'PAYSTACK_SETTLEMENT_REJECTED') {
+          return { ok: false, message: String(error.message) };
+        }
+
+        throw error;
+      }
+    }
+
+    // Preserve the existing non-SQLite settlement path.
     const summary = buildStudentFeeSummary(state, student);
     const feeItem = payment.feeItemId
       ? summary.items.find((item) => item.id === payment.feeItemId)
       : null;
+
     const settlement = applyVerifiedPaymentToLedger({
       state,
       payment,
@@ -178,14 +323,13 @@ async function settleVerifiedPayment(
       provider: 'Paystack',
       channel: 'Paystack',
     });
+
     if (!settlement.ok) {
       restoreApplicationState(state, stateBefore);
       stateBefore = null;
       return { ok: false, message: settlement.message };
     }
 
-    // logAudit persists the complete state once; do not mark the payment before
-    // invoice/obligation consistency checks have completed.
     db.logAudit({
       action: 'PAYSTACK_PAYMENT_VERIFIED',
       resource: 'FINANCE',
@@ -201,17 +345,20 @@ async function settleVerifiedPayment(
         providerTransactionId: payment.providerTransactionId,
       },
     });
+
     await db.flushPendingWrites();
     stateBefore = null;
+
     return { ok: true, message: 'Paystack payment verified and recorded.' };
   } catch (error) {
-    if (stateRef && stateBefore) restoreApplicationState(stateRef, stateBefore);
+    if (stateRef && stateBefore) {
+      restoreApplicationState(stateRef, stateBefore);
+    }
     throw error;
   } finally {
     settlementLocks.delete(reference);
   }
 }
-
 paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   let initializationLockKey: string | null = null;
   let stateRef: Record<string, any> | null = null;
@@ -294,8 +441,33 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
       : null;
     if (invoiceId && !invoice) return res.status(404).json({ success: false, message: 'Invoice not found for this student.' });
 
-    const summary = buildStudentFeeSummary(state, student);
-    const feeItem = feeItemId ? summary.items.find((item) => item.id === feeItemId) : null;
+    let summaryState = state;
+
+    if (db.getDatabaseAdapter() === 'sqlite') {
+      const relationalObligations = db.withSqliteDatabase((database) =>
+        listSqliteStudentFeeObligations(database, String(student.id))
+      );
+
+      const obligationsById = new Map<string, any>();
+
+      for (const obligation of state.studentFeeObligations || []) {
+        if (obligation?.id) obligationsById.set(String(obligation.id), obligation);
+      }
+
+      for (const obligation of relationalObligations) {
+        obligationsById.set(String(obligation.id), obligation);
+      }
+
+      summaryState = {
+        ...state,
+        studentFeeObligations: Array.from(obligationsById.values()),
+      };
+    }
+
+    const summary = buildStudentFeeSummary(summaryState, student);
+const feeItem = feeItemId
+  ? summary.items.find((item) => item.id === feeItemId)
+  : null;
     if (feeItemId && !feeItem) return res.status(404).json({ success: false, message: 'Fee item not found on this student ledger.' });
     const feeItemInvoice = feeItem?.invoiceId
       ? (state.invoices || []).find((item: any) => item.id === feeItem.invoiceId && item.studentId === student.id)
@@ -349,42 +521,95 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
         if (!sameTarget) {
           return res.status(409).json({ success: false, message: 'This Idempotency-Key was already used for a different fee item.' });
         }
-        if (idempotentAttempt.status === 'PENDING') {
-          return res.json({
-            success: true,
-            simulation: simulationEnabled,
-            authorizationUrl: idempotentAttempt.authorizationUrl || undefined,
-            reference: idempotentAttempt.reference,
-            amount: idempotentAttempt.amount,
-            currency: 'NGN',
-            mode: simulationEnabled ? 'simulation' : config!.mode,
-            reusedPendingAttempt: true,
-          });
+        if (idempotentAttempt.status !== 'PENDING') {
+          return res.status(409).json({ success: false, message: 'This idempotent payment request has already been settled or closed.' });
         }
-        return res.status(409).json({ success: false, message: 'This idempotent payment request has already been settled or closed.' });
       }
     }
 
     const recentPending = (state.payments || []).find((payment: any) =>
       payment.provider === provider &&
-      (payment.invoiceId === resolvedInvoice?.id || payment.feeItemId === resolvedFeeItemId) &&
+      ((Boolean(resolvedInvoice?.id) && payment.invoiceId === resolvedInvoice.id) ||
+       (Boolean(resolvedFeeItemId) && payment.feeItemId === resolvedFeeItemId)) &&
       payment.studentId === student.id &&
       payment.status === 'PENDING'
     );
     if (recentPending) {
       if (Number(recentPending.amountKobo) !== amountKobo) {
-        return res.status(409).json({ success: false, message: 'A pending checkout exists for a different balance. Verify or reconcile the existing attempt before starting another.' });
+        return res.status(409).json({
+          success: false,
+          message: 'A pending checkout exists for a different balance. Reconcile it before starting another.'
+        });
       }
-      return res.json({
-        success: true,
-        simulation: simulationEnabled,
-        authorizationUrl: recentPending.authorizationUrl || undefined,
-        reference: recentPending.reference,
-        amount: recentPending.amount,
-        currency: 'NGN',
-        mode: simulationEnabled ? 'simulation' : config!.mode,
-        reusedPendingAttempt: true,
-      });
+
+      if (provider !== 'Paystack' || !recentPending.reference || !config) {
+        return res.status(409).json({
+          success: false,
+          message: 'The existing checkout cannot be safely verified. No new checkout was created.'
+        });
+      }
+
+      const existingTransaction = await verifyPaystackTransaction(
+        String(recentPending.reference),
+        config
+      );
+
+      const providerStatus = String(existingTransaction.status || '').toLowerCase();
+      const transactionMatches =
+        String(existingTransaction.reference || '') === String(recentPending.reference) &&
+        Number(existingTransaction.amount) === Number(recentPending.amountKobo) &&
+        String(existingTransaction.currency || '').toUpperCase() === 'NGN' &&
+        String(existingTransaction.domain || '').toLowerCase() === config.mode &&
+        String(existingTransaction.customer?.email || '').trim().toLowerCase() ===
+          String(recentPending.email || user.email).trim().toLowerCase();
+
+      if (!transactionMatches) {
+        return res.status(409).json({
+          success: false,
+          code: 'PAYSTACK_ATTEMPT_RECONCILIATION_REQUIRED',
+          message: 'Paystack returned transaction details that do not match the existing checkout. No new checkout was created.'
+        });
+      }
+
+      if (providerStatus === 'success') {
+        const settlement = await settleVerifiedPayment(
+          String(recentPending.reference),
+          existingTransaction,
+          config.mode
+        );
+
+        if (!settlement.ok) {
+          return res.status(409).json({
+            success: false,
+            code: 'PAYMENT_RECONCILIATION_REQUIRED',
+            message: settlement.message,
+            paymentRecorded: false
+          });
+        }
+
+        return res.status(409).json({
+          success: false,
+          code: 'PAYMENT_ALREADY_CONFIRMED',
+          message: 'Paystack confirms this payment was successful. The existing payment has been reconciled; do not start another checkout.'
+        });
+      }
+
+      if (providerStatus !== 'abandoned' && providerStatus !== 'failed') {
+        return res.status(409).json({
+          success: false,
+          code: 'PAYSTACK_ATTEMPT_STILL_OPEN',
+          message: 'The existing Paystack checkout is not confirmed as abandoned or failed. No new checkout was created.'
+        });
+      }
+
+      recentPending.status = providerStatus === 'abandoned' ? 'ABANDONED' : 'FAILED';
+      recentPending.failureReason = String(
+        existingTransaction.gateway_response || providerStatus
+      );
+      recentPending.updatedAt = utcNowIso();
+
+      db.saveState();
+      await db.flushPendingWrites();
     }
 
     const reference = simulationEnabled
@@ -618,13 +843,151 @@ paystackRouter.get('/verify/:reference', authenticateToken, async (req: Authenti
     );
     if (!attempt) return res.status(404).json({ success: false, message: 'Payment attempt not found.' });
     if (attempt.status === 'VERIFIED') {
-      return res.json({ success: true, status: 'VERIFIED', paymentRecorded: true, reference, payment: publicPaymentReceipt(attempt) });
+      const isAcceptanceAttempt =
+        /acceptance/i.test(String(attempt.title || '')) ||
+        String(attempt.feeItemId || '').startsWith('acceptance-');
+
+      if (
+        isAcceptanceAttempt &&
+        db.getDatabaseAdapter() === 'sqlite' &&
+        !attempt.relationalPaymentId
+      ) {
+        // The application ledger already says VERIFIED. Reconcile only the
+        // missing relational payment; never replay fee-crediting logic.
+        if (
+          attempt.paymentMode &&
+          String(attempt.paymentMode).toLowerCase() !== String(config.mode).toLowerCase()
+        ) {
+          return res.status(409).json({
+            success: false,
+            code: 'PAYMENT_RECONCILIATION_REQUIRED',
+            message: 'The payment mode does not match the configured Paystack mode. The existing verified ledger entry has not been changed.',
+            paymentRecorded: true,
+            relationalReconciled: false,
+          });
+        }
+
+        const studentUser = getUserForStudent(state, student);
+        if (!studentUser?.email) {
+          return res.status(409).json({
+            success: false,
+            code: 'PAYMENT_RECONCILIATION_REQUIRED',
+            message: 'The student account email could not be confirmed. The existing verified ledger entry has not been changed.',
+            paymentRecorded: true,
+            relationalReconciled: false,
+          });
+        }
+
+        let transaction: PaystackTransaction;
+        try {
+          transaction = await verifyPaystackTransaction(reference, config);
+        } catch {
+          return res.status(503).json({
+            success: false,
+            code: 'PAYMENT_RECONCILIATION_REQUIRED',
+            message: 'Paystack could not be reached to re-confirm this existing payment. The verified application-ledger entry remains unchanged.',
+            paymentRecorded: true,
+            relationalReconciled: false,
+          });
+        }
+
+        if (String(transaction.status || '').toLowerCase() !== 'success') {
+          return res.status(409).json({
+            success: false,
+            code: 'PAYMENT_RECONCILIATION_REQUIRED',
+            message: 'Paystack did not confirm a successful transaction. The existing verified application-ledger entry remains unchanged.',
+            paymentRecorded: true,
+            relationalReconciled: false,
+          });
+        }
+
+        const validation = validatePaystackTransaction(transaction, {
+          reference,
+          amountKobo: Number(attempt.amountKobo),
+          currency: 'NGN',
+          email: String(attempt.email || studentUser.email),
+          mode: config.mode,
+        });
+
+        if (!validation.ok) {
+          return res.status(409).json({
+            success: false,
+            code: 'PAYMENT_RECONCILIATION_REQUIRED',
+            message: validation.reason,
+            paymentRecorded: true,
+            relationalReconciled: false,
+          });
+        }
+
+        const providerTransactionId = Number(transaction.id);
+        if (
+          !Number.isSafeInteger(providerTransactionId) ||
+          providerTransactionId <= 0 ||
+          (
+            attempt.providerTransactionId &&
+            String(attempt.providerTransactionId) !== String(transaction.id)
+          )
+        ) {
+          return res.status(409).json({
+            success: false,
+            code: 'PAYMENT_RECONCILIATION_REQUIRED',
+            message: 'The provider transaction ID does not match the existing verified payment.',
+            paymentRecorded: true,
+            relationalReconciled: false,
+          });
+        }
+
+        try {
+          const relationalResult = db.withSqliteTransaction((database) =>
+            recordSqlitePaystackAcceptancePayment(database, {
+              reference,
+              studentId: String(student.id),
+              amount: Number(attempt.amount),
+              verifiedAt: String(attempt.verifiedAt || utcNowIso()),
+              providerTransactionId,
+              description: String(attempt.title || 'Admission Acceptance Fee'),
+              session: student.session || student.academicSession
+                ? String(student.session || student.academicSession)
+                : null,
+            })
+          );
+
+          attempt.relationalPaymentId = relationalResult.paymentId;
+          attempt.relationalReceiptNumber = relationalResult.receiptNumber;
+          db.saveState();
+          await db.flushPendingWrites();
+        } catch (error) {
+          console.error(
+            '[EDOCASTI] Acceptance Fee relational reconciliation failed:',
+            error instanceof Error ? error.message : 'Unknown error'
+          );
+          return res.status(409).json({
+            success: false,
+            code: 'PAYMENT_RECONCILIATION_REQUIRED',
+            message: 'The payment is verified in the application ledger, but its relational record could not be reconciled. No new fee obligation or allocation was created.',
+            paymentRecorded: true,
+            relationalReconciled: false,
+          });
+        }
+      }
+
+      return res.json({
+        success: true,
+        status: 'VERIFIED',
+        paymentRecorded: true,
+        reference,
+        relationalReconciled: Boolean(attempt.relationalPaymentId),
+        obligationId: attempt.obligationId || null,
+        relationalPaymentId: attempt.relationalPaymentId || null,
+        relationalReceiptNumber: attempt.relationalReceiptNumber || null,
+        payment: publicPaymentReceipt(attempt),
+      });
     }
 
     const transaction = await verifyPaystackTransaction(reference, config);
     if (String(transaction.status || '').toLowerCase() !== 'success') {
       if (['failed', 'abandoned'].includes(String(transaction.status || '').toLowerCase())) {
-        attempt.status = 'FAILED';
+        attempt.status = String(transaction.status || '').toLowerCase() === 'abandoned' ? 'ABANDONED' : 'FAILED';
         attempt.failureReason = String(transaction.gateway_response || transaction.status);
         attempt.updatedAt = utcNowIso();
         db.saveState();
@@ -643,7 +1006,17 @@ paystackRouter.get('/verify/:reference', authenticateToken, async (req: Authenti
       return res.status(409).json({ success: false, code: 'PAYMENT_RECONCILIATION_REQUIRED', message: result.message, paymentRecorded: false });
     }
     const verifiedPayment = (db.getState().payments || []).find((payment: any) => payment.reference === reference && payment.provider === 'Paystack');
-    return res.json({ success: true, status: 'VERIFIED', paymentRecorded: true, reference, payment: verifiedPayment ? publicPaymentReceipt(verifiedPayment) : undefined, message: result.message });
+    return res.json({
+      success: true,
+      status: 'VERIFIED',
+      paymentRecorded: true,
+      reference,
+      obligationId: verifiedPayment?.obligationId || null,
+      relationalPaymentId: verifiedPayment?.relationalPaymentId || null,
+      relationalReceiptNumber: verifiedPayment?.relationalReceiptNumber || null,
+      payment: verifiedPayment ? publicPaymentReceipt(verifiedPayment) : undefined,
+      message: result.message,
+    });
   } catch (error) {
     console.error('[EDOCASTI] Paystack verification failed:', error instanceof Error ? error.message : 'Unknown error');
     return res.status(503).json({

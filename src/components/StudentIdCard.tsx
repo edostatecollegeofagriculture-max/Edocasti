@@ -1,7 +1,13 @@
 import React, { useState } from 'react';
 import { InstitutionSettings, Student } from '../types';
 import { SchoolLogo } from './SchoolLogo';
-import { RotateCw, ShieldCheck, Phone, UserCheck } from 'lucide-react';
+import {
+  RotateCw,
+  ShieldCheck,
+  Phone,
+  UserCheck,
+  MapPin,
+} from 'lucide-react';
 
 interface Props {
   student: Partial<Student> & {
@@ -13,6 +19,8 @@ interface Props {
     photoUrl?: string;
   };
   settings?: InstitutionSettings | null;
+  registrarDisplayName?: string;
+  rectorDisplayName?: string;
   forceSide?: 'front' | 'back';
   interactive?: boolean;
   className?: string;
@@ -21,6 +29,8 @@ interface Props {
 export const StudentIdCard: React.FC<Props> = ({
   student,
   settings,
+  registrarDisplayName,
+  rectorDisplayName,
   forceSide,
   interactive = true,
   className = '',
@@ -33,232 +43,356 @@ export const StudentIdCard: React.FC<Props> = ({
     .split(' ')
     .filter(Boolean)
     .slice(0, 2)
-    .map((n) => n[0])
+    .map((name) => name[0])
     .join('')
     .toUpperCase();
 
+  const institutionName =
+    settings?.institutionName ||
+    'Edo State College of Agriculture, Science and Technology';
+
+  const shortName = settings?.shortName || 'EDOCASTI';
+  const matricNumber = student.matricNumber || 'NOT ASSIGNED';
+  const session = settings?.currentSession || 'NOT SPECIFIED';
+
   return (
-    <div className={`w-full max-w-[440px] mx-auto select-none ${className}`}>
+    <div className={`w-full max-w-[520px] mx-auto ${className}`}>
       {interactive && !forceSide && (
-        <div className="flex items-center justify-between mb-2 text-xs text-slate-500 dark:text-slate-400">
-          <span className="font-medium">
-            {flipped ? 'Back View — Security, Stamp & Emergency Bio' : 'Front View — Student Identity Credential'}
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs text-slate-500 dark:text-slate-400">
+          <span className="font-semibold">
+            {flipped ? 'CARD BACK' : 'CARD FRONT'}
           </span>
           <button
             type="button"
-            onClick={() => setIsFlipped((prev) => !prev)}
-            className="inline-flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap"
+            onClick={() => setIsFlipped((previous) => !previous)}
+            className="inline-flex items-center gap-2 rounded-full border border-emerald-200 dark:border-emerald-800 px-3 py-2 font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950 cursor-pointer"
           >
-            <RotateCw className="w-3.5 h-3.5" /> Click card to flip
+            <RotateCw className="w-4 h-4" />
+            Flip ID Card
           </button>
         </div>
       )}
 
       <div
         onClick={() => {
-          if (interactive && !forceSide) setIsFlipped((prev) => !prev);
-        }}
-        role={interactive && !forceSide ? 'button' : undefined}
-        tabIndex={interactive && !forceSide ? 0 : undefined}
-        onKeyDown={(e) => {
-          if (interactive && !forceSide && (e.key === 'Enter' || e.key === ' ')) {
-            e.preventDefault();
-            setIsFlipped((prev) => !prev);
+          if (interactive && !forceSide) {
+            setIsFlipped((previous) => !previous);
           }
         }}
-        style={{ perspective: '1200px' }}
-        className={`w-full aspect-[1.586/1] ${interactive && !forceSide ? 'cursor-pointer' : ''}`}
+        role={interactive && !forceSide ? 'button' : undefined}
+        aria-label="Student identity card. Activate to flip sides."
+        tabIndex={interactive && !forceSide ? 0 : undefined}
+        onKeyDown={(event) => {
+          if (
+            interactive &&
+            !forceSide &&
+            (event.key === 'Enter' || event.key === ' ')
+          ) {
+            event.preventDefault();
+            setIsFlipped((previous) => !previous);
+          }
+        }}
+        style={{ perspective: '1400px' }}
+        className={`w-full aspect-[1.586/1] ${
+          interactive && !forceSide ? 'cursor-pointer' : ''
+        }`}
       >
         <div
+          className="relative w-full h-full"
           style={{
             transformStyle: 'preserve-3d',
             transition: 'transform 0.65s cubic-bezier(0.22, 1, 0.36, 1)',
-            transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
+            transform: interactive && !forceSide && flipped
+              ? 'rotateY(180deg)'
+              : 'rotateY(0deg)',
           }}
-          className="relative w-full h-full"
         >
-          {/* FRONT SIDE */}
-          <div
-            style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
-            className="absolute inset-0 rounded-2xl overflow-hidden shadow-xl border-2 border-emerald-900 bg-linear-to-br from-emerald-950 via-emerald-900 to-slate-900 text-white p-4 sm:p-5 flex flex-col justify-between"
-          >
-            <div className="absolute -right-10 -bottom-10 opacity-10 pointer-events-none">
-              <SchoolLogo size={200} variant="watermark" />
-            </div>
-
-            {/* Header */}
-            <div className="flex items-center justify-between gap-2 border-b border-emerald-700/60 pb-2.5 relative z-10">
-              <div className="flex items-center gap-2.5">
-                <SchoolLogo size={38} className="shrink-0 bg-white/10 rounded-lg p-0.5" />
-                <div>
-                  <div className="text-[11px] font-black tracking-wider text-amber-300 uppercase">
-                    {settings?.shortName || 'EDOCASTI'} • IGUORIAKHI
-                  </div>
-                  <div className="text-[9px] text-emerald-100 leading-tight max-w-[230px]">
-                    {settings?.institutionName || 'Edo State College of Agriculture, Science and Technology'}
-                  </div>
-                </div>
-              </div>
-              <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[9px] font-black uppercase tracking-wider shrink-0">
-                Student ID
-              </span>
-            </div>
-
-            {/* Body */}
-            <div className="flex items-center gap-3.5 my-auto py-2 relative z-10">
-              <div className="w-20 h-24 sm:w-24 sm:h-28 rounded-xl border-2 border-amber-400 bg-slate-100 overflow-hidden flex items-center justify-center shrink-0 shadow-md">
-                {photo ? (
-                  <img
-                    src={photo}
-                    alt={student.fullName || 'Student Passport'}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="text-emerald-900 font-black text-xl tracking-wider">{initials}</div>
-                )}
-              </div>
-
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="text-[10px] uppercase tracking-wider text-emerald-300 font-semibold">
-                  Matriculation No.
-                </div>
-                <div className="font-mono text-xs sm:text-sm font-black text-amber-300 truncate">
-                  {student.matricNumber || 'EDOCASTI/ND/2025/0000'}
-                </div>
-                <div className="text-sm sm:text-base font-extrabold text-white leading-tight truncate pt-0.5">
-                  {student.fullName || 'Registered Student'}
-                </div>
-                <div className="text-[11px] text-emerald-100 truncate">
-                  {student.programmeName || 'Agricultural Technology'}
-                </div>
-                <div className="flex items-center gap-3 pt-1 text-[10px] text-emerald-200">
-                  <span>
-                    Level: <strong className="text-white">{student.level || 'ND I'}</strong>
-                  </span>
-                  <span>
-                    Session: <strong className="text-white">{settings?.currentSession || '2025/2026'}</strong>
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Footer */}
-            <div className="flex items-end justify-between border-t border-emerald-700/60 pt-2 relative z-10 text-[9px] text-emerald-200">
-              <div>
-                <div>Valid Academic Credential</div>
-                <div className="font-semibold text-amber-300">{student.departmentName || 'Academic Registry'}</div>
-              </div>
-              <div className="text-right">
-                {settings?.registrarSignatureUrl ? (
-                  <img
-                    src={settings.registrarSignatureUrl}
-                    alt="Registrar Signature"
-                    className="h-6 object-contain ml-auto brightness-150 contrast-125 bg-white/90 px-1.5 rounded"
-                  />
-                ) : (
-                  <div className="font-serif italic text-xs text-amber-200">Barr. I. Edokpayi</div>
-                )}
-                <div className="text-[8px] uppercase tracking-wider text-emerald-300">College Registrar</div>
-              </div>
-            </div>
-          </div>
-
-          {/* BACK SIDE */}
+          {/* FRONT */}
           <div
             style={{
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
-              transform: 'rotateY(180deg)',
+              display: forceSide === 'back' ? 'none' : undefined,
             }}
-            className="absolute inset-0 rounded-2xl overflow-hidden shadow-xl border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 p-4 sm:p-5 flex flex-col justify-between"
+            className="absolute inset-0 overflow-hidden rounded-2xl border border-emerald-700 bg-gradient-to-br from-emerald-950 via-emerald-900 to-slate-950 text-white shadow-2xl flex flex-col"
           >
-            {/* Magnetic Strip */}
-            <div className="-mx-5 -mt-5 h-7 bg-slate-900 flex items-center justify-between px-4 text-[9px] font-mono text-amber-300 tracking-widest mb-2">
-              <span>{settings?.shortName || 'EDOCASTI'} SECURITY CREDENTIAL</span>
-              <span>{student.matricNumber || 'EDOCASTI'}</span>
+            <div className="absolute -right-12 -bottom-16 opacity-[0.08] pointer-events-none">
+              <SchoolLogo size={240} variant="watermark" />
             </div>
 
-            <div className="grid grid-cols-12 gap-3 items-start text-[10px] flex-1">
-              <div className="col-span-8 space-y-1.5">
-                <div className="font-bold text-emerald-900 dark:text-emerald-400 uppercase tracking-wider flex items-center gap-1">
-                  <ShieldCheck className="w-3.5 h-3.5" /> Cardholder Terms & Verification
+            <div className="relative z-10 flex items-center gap-3 px-4 py-3 border-b border-white/15 bg-black/10">
+              <div className="w-12 h-12 shrink-0 rounded-xl bg-white p-1.5 flex items-center justify-center">
+                <SchoolLogo size={40} />
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <div className="text-[11px] sm:text-sm font-black uppercase tracking-wide text-amber-300 leading-tight">
+                  {shortName}
                 </div>
-                <p className="text-[10px] leading-snug text-slate-600 dark:text-slate-300">
-                  This card remains the property of{' '}
-                  <strong>{settings?.institutionName || 'EDOCASTI, Iguoriakhi'}</strong>. Present on request for
-                  examinations, demonstration farm access, and library clearance.
-                </p>
-                <div className="pt-1 space-y-0.5 text-[10px] text-slate-700 dark:text-slate-300">
-                  <div className="flex items-center gap-1.5">
-                    <Phone className="w-3 h-3 text-emerald-700 dark:text-emerald-400" />
-                    <span>Emergency: {student.emergencyContact || settings?.contactPhone || '+234 800 336 2278'}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <UserCheck className="w-3 h-3 text-emerald-700 dark:text-emerald-400" />
-                    <span>
-                      Next of Kin: {student.nextOfKin || 'Verified Guardian'} • Gender: {student.gender || 'N/A'}
-                    </span>
-                  </div>
+                <div className="text-[8px] sm:text-[10px] text-emerald-100 leading-snug mt-1">
+                  {institutionName}
                 </div>
               </div>
 
-              {/* Official Editable Stamp */}
-              <div className="col-span-4 flex flex-col items-center justify-center text-center">
-                {settings?.schoolStampUrl ? (
+              <div className="shrink-0 rounded-lg bg-amber-400 text-emerald-950 px-2.5 py-1.5 text-[9px] font-black uppercase tracking-wider">
+                Student ID
+              </div>
+            </div>
+
+            <div className="relative z-10 flex-1 min-h-0 flex items-center gap-3 sm:gap-5 px-4 py-3">
+              <div className="w-[27%] max-w-[112px] aspect-[3/4] shrink-0 overflow-hidden rounded-xl border-2 border-amber-400 bg-white shadow-lg">
+                {photo ? (
                   <img
-                    src={settings.schoolStampUrl}
-                    alt="Official College Stamp"
-                    className="w-16 h-16 object-contain"
+                    src={photo}
+                    alt={student.fullName || 'Student photograph'}
+                    className="w-full h-full object-cover"
                   />
                 ) : (
-                  <div className="w-16 h-16 rounded-full border-2 border-dashed border-emerald-700 dark:border-emerald-400 flex flex-col items-center justify-center text-[8px] font-black text-emerald-800 dark:text-emerald-300 rotate-[-8deg] p-1">
-                    <span>REGISTRAR</span>
-                    <span className="text-[7px]">EDOCASTI</span>
-                    <span>VERIFIED</span>
+                  <div className="w-full h-full flex items-center justify-center text-3xl font-black text-emerald-900">
+                    {initials}
                   </div>
                 )}
-                <span className="text-[8px] text-slate-500 mt-1 uppercase font-semibold">Official Seal</span>
+              </div>
+
+              <div className="flex-1 min-w-0 space-y-2">
+                <div>
+                  <div className="text-[8px] sm:text-[9px] uppercase tracking-[0.16em] text-emerald-300 font-bold">
+                    Matriculation Number
+                  </div>
+                  <div className="text-xs sm:text-sm font-black font-mono text-amber-300 break-words">
+                    {matricNumber}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[8px] uppercase tracking-wider text-emerald-300 font-bold">
+                    Student Name
+                  </div>
+                  <div className="text-sm sm:text-lg font-black leading-tight break-words">
+                    {student.fullName || 'Registered Student'}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[8px] uppercase tracking-wider text-emerald-300 font-bold">
+                    Programme
+                  </div>
+                  <div className="text-[10px] sm:text-xs font-semibold leading-tight">
+                    {student.programmeName || 'Not specified'}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <div>
+                    <div className="text-[8px] uppercase text-emerald-300 font-bold">
+                      Level
+                    </div>
+                    <div className="text-[10px] sm:text-xs font-bold">
+                      {student.level || 'Not specified'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[8px] uppercase text-emerald-300 font-bold">
+                      Session
+                    </div>
+                    <div className="text-[10px] sm:text-xs font-bold">
+                      {session}
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
-            {/* Footer Barcode & Signature */}
-            <div className="border-t border-slate-200 dark:border-slate-800 pt-2 flex items-end justify-between gap-2">
-              <div className="space-y-0.5">
-                <div className="flex items-center gap-[1.5px] h-5">
-                  {(student.matricNumber || 'EDOCASTI2025').split('').map((ch, idx) => (
-                    <div
-                      key={idx}
-                      className="bg-slate-900 dark:bg-slate-200 h-full"
-                      style={{ width: `${(ch.charCodeAt(0) % 3) + 1}px` }}
-                    />
-                  ))}
-                  {(student.matricNumber || 'EDOCASTI2025').split('').map((ch, idx) => (
-                    <div
-                      key={`b-${idx}`}
-                      className="bg-slate-900 dark:bg-slate-200 h-full"
-                      style={{ width: `${((ch.charCodeAt(0) + 1) % 3) + 1}px` }}
-                    />
-                  ))}
+            <div className="relative z-10 flex items-center justify-between gap-2 px-4 py-2 border-t border-white/20 bg-black/15">
+              <div className="min-w-0">
+                <div className="text-[8px] text-emerald-200 uppercase tracking-wider">
+                  Department
                 </div>
-                <div className="text-[8px] font-mono text-slate-500">
-                  If found, return to Registrar, {settings?.address || 'Iguoriakhi, Edo State'}
+                <div className="text-[9px] sm:text-[10px] font-bold text-amber-300 truncate">
+                  {student.departmentName || 'Academic Registry'}
                 </div>
               </div>
-
               <div className="text-right shrink-0">
-                {settings?.rectorSignatureUrl ? (
+                {settings?.studentIdCardRegistrarSignatureUrl ? (
                   <img
-                    src={settings.rectorSignatureUrl}
-                    alt="Rector Signature"
-                    className="h-5 object-contain ml-auto"
+                    src={settings.studentIdCardRegistrarSignatureUrl}
+                    alt="Registrar signature"
+                    className="h-5 max-w-24 object-contain ml-auto"
                   />
                 ) : (
-                  <div className="font-serif italic text-[10px] text-emerald-800 dark:text-emerald-400">
-                    Prof. P. O. Aghimien
-                  </div>
+                  <div className="w-20 border-b border-emerald-200/70 mb-1" />
                 )}
-                <div className="text-[8px] text-slate-500 uppercase">Rector / Provost</div>
+                <div className="text-[8px] font-bold text-white">
+                  {registrarDisplayName?.trim() || 'Registrar not assigned'}
+                </div>
+                <div className="text-[8px] uppercase tracking-wider text-emerald-200">
+                  {settings?.studentIdCardRegistrarTitle || 'College Registrar'}
+                </div>
               </div>
+            </div>
+          </div>
+
+          {/* BACK */}
+          <div
+            style={{
+              backfaceVisibility: 'hidden',
+              WebkitBackfaceVisibility: 'hidden',
+              transform: forceSide ? 'none' : 'rotateY(180deg)',
+              display: forceSide === 'front' ? 'none' : undefined,
+            }}
+            className="absolute inset-0 overflow-hidden rounded-2xl border border-slate-300 bg-gradient-to-br from-white to-emerald-50 text-slate-900 shadow-2xl flex flex-col"
+          >
+            <div className="flex items-center justify-between gap-2 bg-emerald-950 text-white px-4 py-3">
+              <div className="text-[9px] sm:text-[11px] font-black tracking-widest uppercase">
+                {shortName} Security Credential
+              </div>
+              <ShieldCheck className="w-5 h-5 text-amber-400 shrink-0" />
+            </div>
+
+            <div className="flex-1 min-h-0 px-4 py-3 flex flex-col justify-between">
+              <div className="grid grid-cols-[1fr_auto] gap-3">
+                <div className="min-w-0">
+                  <div className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-emerald-900 flex items-center gap-1.5 mb-2">
+                    <ShieldCheck className="w-4 h-4" />
+                    Cardholder Information
+                  </div>
+
+                  {settings?.studentIdCardTemplate?.trim() ? (
+                    <div className="text-[7px] sm:text-[8px] leading-relaxed text-slate-600 whitespace-pre-line">
+                      {settings.studentIdCardTemplate
+                        .replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_match, key) => ({
+                          fullName: String(student.fullName || ''),
+                          matricNumber: String(student.matricNumber || ''),
+                          programmeName: String(student.programmeName || ''),
+                          departmentName: String(student.departmentName || ''),
+                          session: String(settings?.currentSession || ''),
+                          schoolName: String(settings?.institutionName || ''),
+                        })[key as 'fullName' | 'matricNumber' | 'programmeName' | 'departmentName' | 'session' | 'schoolName'] ?? '')
+                        .replace(/\*\*(.*?)\*\*/g, '$1')}
+                    </div>
+                  ) : (
+                    <p className="text-[9px] sm:text-[10px] leading-relaxed text-slate-600">
+                      This identity card remains the property of{' '}
+                      <strong>{shortName}</strong>. It must be presented when
+                      requested by authorised college officials.
+                    </p>
+                  )}
+
+                  <div className="mt-3 space-y-2 text-[9px] sm:text-[10px]">
+                    <div className="flex gap-2 items-start">
+                      <Phone className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-500 uppercase text-[8px]">
+                          Emergency Contact
+                        </div>
+                        <div className="font-semibold break-words">
+                          {student.emergencyContact ||
+                            settings?.contactPhone ||
+                            'Not provided'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex gap-2 items-start">
+                      <UserCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-500 uppercase text-[8px]">
+                          Next of Kin
+                        </div>
+                        <div className="font-semibold break-words">
+                          {student.nextOfKin || 'Not provided'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex gap-2 items-start">
+                      <MapPin className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-500 uppercase text-[8px]">
+                          College Address
+                        </div>
+                        <div className="font-semibold leading-snug">
+                          {settings?.address || 'Iguoriakhi, Edo State, Nigeria'}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-col items-center justify-start pt-2 w-[76px]">
+                  {settings?.studentIdCardSchoolStampUrl ? (
+                    <img
+                      src={settings.studentIdCardSchoolStampUrl}
+                      alt="Official college stamp"
+                      className="w-16 h-16 object-contain"
+                    />
+                  ) : (
+                    <div className="w-16 h-16 rounded-full border-2 border-dashed border-emerald-700 flex flex-col items-center justify-center text-center text-[7px] font-black text-emerald-800 p-1">
+                      <span>{shortName}</span>
+                      <span className="border-t border-emerald-700 my-1 w-full" />
+                      <span>OFFICIAL</span>
+                    </div>
+                  )}
+                  <span className="mt-1 text-[7px] font-bold uppercase tracking-wider text-slate-500">
+                    College Seal
+                  </span>
+                </div>
+              </div>
+
+              <div className="border-t border-emerald-200 pt-2 flex items-end justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-stretch gap-[2px] h-6 overflow-hidden">
+                    {(matricNumber + matricNumber)
+                      .split('')
+                      .slice(0, 42)
+                      .map((character, index) => (
+                        <div
+                          key={index}
+                          className="bg-slate-900 shrink-0"
+                          style={{
+                            width: `${(character.charCodeAt(0) % 3) + 1}px`,
+                          }}
+                        />
+                      ))}
+                  </div>
+                  <div className="font-mono text-[8px] text-slate-600 mt-1 break-all">
+                    {matricNumber}
+                  </div>
+                  <div className="text-[7px] text-slate-500 mt-1">
+                    If found, please return to the College Registrar.
+                  </div>
+                </div>
+
+                <div className="text-right shrink-0">
+                  {settings?.studentIdCardRectorSignatureUrl ? (
+                    <img
+                      src={settings.studentIdCardRectorSignatureUrl}
+                      alt="Rector signature"
+                      className="h-6 max-w-24 object-contain ml-auto"
+                    />
+                  ) : (
+                    <div className="w-20 border-b border-slate-500 mb-1" />
+                  )}
+                  <div className="text-[8px] font-bold text-slate-800">
+                    {rectorDisplayName?.trim() || 'Rector not assigned'}
+                  </div>
+                  <div className="text-[8px] uppercase font-bold text-slate-600">
+                    {settings?.studentIdCardRectorTitle || 'Rector / Provost'}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-emerald-950 text-center text-[8px] tracking-widest uppercase text-emerald-100 py-1.5">
+{(settings?.studentIdCardFooter || 'Knowledge - Innovation - Food Security')
+                .replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_match, key) => ({
+                  fullName: String(student.fullName || ''),
+                  matricNumber: String(student.matricNumber || ''),
+                  programmeName: String(student.programmeName || ''),
+                  departmentName: String(student.departmentName || ''),
+                  session: String(settings?.currentSession || ''),
+                  schoolName: String(settings?.institutionName || ''),
+                })[key as 'fullName' | 'matricNumber' | 'programmeName' | 'departmentName' | 'session' | 'schoolName'] ?? '')}
             </div>
           </div>
         </div>

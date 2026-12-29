@@ -1,4 +1,5 @@
 import React, { useRef } from 'react';
+import { api } from '../services/api';
 import { Printer, Download, X, CheckCircle, Shield, Award } from 'lucide-react';
 import { InstitutionSettings } from '../types';
 import { SchoolLogo } from './SchoolLogo';
@@ -24,6 +25,38 @@ interface Props {
 
 export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, settings }) => {
   const docRef = useRef<HTMLDivElement | null>(null);
+  const [resultSlipSnapshot, setResultSlipSnapshot] = React.useState<any>(null);
+  const [resultSlipSnapshotLoading, setResultSlipSnapshotLoading] = React.useState(false);
+  const pendingResultSlipAction = useRef<'print' | 'download' | null>(null);
+  const handleDownloadRef = useRef<(() => void) | null>(null);
+
+  React.useEffect(() => {
+    if (!isOpen) {
+      pendingResultSlipAction.current = null;
+      setResultSlipSnapshotLoading(false);
+      setResultSlipSnapshot(null);
+      return;
+    }
+
+    if ((type !== 'RESULT_SLIP' && type !== 'STUDENT_ID') || !resultSlipSnapshot || !pendingResultSlipAction.current) {
+      return;
+    }
+
+    const action = pendingResultSlipAction.current;
+    pendingResultSlipAction.current = null;
+
+    const timer = window.setTimeout(() => {
+      if (action === 'print') {
+        window.print();
+      } else {
+        handleDownloadRef.current?.();
+      }
+      setResultSlipSnapshotLoading(false);
+    }, 180);
+
+    return () => window.clearTimeout(timer);
+  }, [isOpen, type, resultSlipSnapshot]);
+
 
   if (!isOpen || !data) return null;
 
@@ -31,6 +64,48 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
     settings?.institutionName || 'Edo State College of Agriculture, Science and Technology, Iguoriakhi';
   const shortName = settings?.shortName || 'EDOCASTI';
   const currentSession = settings?.currentSession || '2025/2026';
+
+  const hasStudentIdCardSnapshot = resultSlipSnapshot?.docType === 'STUDENT_ID';
+  const studentIdCardSettings = {
+    studentIdCardTemplate: hasStudentIdCardSnapshot
+      ? resultSlipSnapshot.template || ''
+      : settings?.studentIdCardTemplate,
+    ...settings,
+    studentIdCardRegistrarSignatureUrl: hasStudentIdCardSnapshot
+      ? resultSlipSnapshot.registrarSignatureUrl || ''
+      : settings?.studentIdCardRegistrarSignatureUrl,
+    studentIdCardRectorSignatureUrl: hasStudentIdCardSnapshot
+      ? resultSlipSnapshot.rectorSignatureUrl || ''
+      : settings?.studentIdCardRectorSignatureUrl,
+    studentIdCardSchoolStampUrl: hasStudentIdCardSnapshot
+      ? resultSlipSnapshot.schoolStampUrl || ''
+      : settings?.studentIdCardSchoolStampUrl,
+    studentIdCardRegistrarTitle: hasStudentIdCardSnapshot
+      ? resultSlipSnapshot.registrarTitle || 'College Registrar'
+      : settings?.studentIdCardRegistrarTitle,
+    studentIdCardRectorTitle: hasStudentIdCardSnapshot
+      ? resultSlipSnapshot.rectorTitle || 'Rector / Provost'
+      : settings?.studentIdCardRectorTitle,
+    studentIdCardFooter: hasStudentIdCardSnapshot
+      ? resultSlipSnapshot.footer || ''
+      : settings?.studentIdCardFooter,
+  };
+
+  const studentIdCardRegistrarName = hasStudentIdCardSnapshot
+    ? resultSlipSnapshot.registrarDisplayName || ''
+    : data?.student?.registrarDisplayName || '';
+
+  const studentIdCardRectorName = hasStudentIdCardSnapshot
+    ? resultSlipSnapshot.rectorDisplayName || ''
+    : data?.student?.rectorDisplayName || '';
+
+  const admissionFooterText =
+    typeof data.admissionLetterFooterSnapshot === 'string'
+      ? data.admissionLetterFooterSnapshot
+      : (
+          settings?.admissionLetterFooter ||
+          `Official System Record generated from the ${shortName} Integrated College Management Portal. Verify via portal.edocasti.edu.ng.`
+        );
 
   const person = data.student || data.applicant || data;
 
@@ -80,17 +155,155 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
     person.session ||
     currentSession;
 
+  const admissionLetterTemplateSnapshot =
+    typeof data.admissionLetterTemplateSnapshot === 'string' &&
+    data.admissionLetterTemplateSnapshot.trim()
+      ? data.admissionLetterTemplateSnapshot
+      : null;
+  const admissionLevel = String(
+    data.certificationLevel || person.certificationLevel || data.level || person.level || ''
+  );
+  const certificationLevel = /HND/i.test(admissionLevel)
+    ? 'HND'
+    : /ND/i.test(admissionLevel)
+      ? 'ND'
+      : admissionLevel;
+  const admissionLetterTemplateValues: Record<string, string> = {
+    fullName: studentName,
+    programmeName: admissionProgramme,
+    departmentName: data.departmentName || person.departmentName || '',
+    schoolName: data.schoolName || person.schoolName || institutionName,
+    session: admissionSession,
+    matricNumber: person.matricNumber || data.matricNumber || data.admittedMatricNumber || person.admittedMatricNumber || '',
+    certificationLevel,
+  };
+  const admissionLetterBody = admissionLetterTemplateSnapshot
+    ? admissionLetterTemplateSnapshot.replace(
+        /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g,
+        (_match: string, key: string) => admissionLetterTemplateValues[key] ?? ''
+      )
+    : '';
+
+  const resolvedStudentIdCardFooter = String(
+    studentIdCardSettings.studentIdCardFooter || ''
+  ).replace(
+    /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g,
+    (_match: string, key: string) => admissionLetterTemplateValues[key] ?? ''
+  );
+
   const admissionDate =
     data.decisionAt ||
     data.generatedAt ||
     person.decisionAt ||
     person.createdAt;
 
-  const handlePrint = () => {
-    window.print();
+  const transcriptBranding = data?.brandingSnapshot || null;
+const certificateBranding = data?.brandingSnapshot || null;
+
+const renderSnapshotStamp = (
+  snapshot: any,
+  fallbackUrl: string | undefined
+) => {
+  const stampUrl = snapshot ? snapshot.schoolStampUrl : fallbackUrl;
+
+  if (stampUrl) {
+    return (
+      <div className="flex items-center justify-center min-w-[100px]">
+        <img src={stampUrl} alt="Official school stamp" className="max-h-24 max-w-28 object-contain" />
+      </div>
+    );
+  }
+
+  return snapshot ? null : renderOfficialStamp();
+};
+const handlePrint = () => {
+    if (type === 'STUDENT_ID') {
+      if (resultSlipSnapshotLoading) return;
+
+      setResultSlipSnapshotLoading(true);
+      pendingResultSlipAction.current = 'print';
+
+      void api.getMyIdCard(true).then((response) => {
+        if (!response?.success || response?.student?.idCardEligible !== true || response?.student?.brandingSnapshot?.docType !== 'STUDENT_ID') {
+          throw new Error('The Student ID Card branding snapshot could not be prepared. Please confirm your card eligibility.');
+        }
+        setResultSlipSnapshot(response.student.brandingSnapshot);
+      }).catch((error) => {
+        pendingResultSlipAction.current = null;
+        setResultSlipSnapshotLoading(false);
+        window.alert(error instanceof Error ? error.message : 'Unable to prepare the Student ID Card for printing.');
+      });
+
+      return;
+    }
+
+    if (type !== 'RESULT_SLIP') {
+      window.print();
+      return;
+    }
+
+    if (resultSlipSnapshotLoading) return;
+
+    setResultSlipSnapshotLoading(true);
+    pendingResultSlipAction.current = 'print';
+
+    void api.getOrCreateResultSlipBrandingSnapshot({
+      session: data?.session || currentSession || '',
+      semester: data?.semester || '',
+    }).then((response) => {
+      if (!response?.success || !response?.snapshot) {
+        throw new Error('The Statement of Result branding snapshot was not returned.');
+      }
+      setResultSlipSnapshot(response.snapshot);
+    }).catch((error) => {
+      pendingResultSlipAction.current = null;
+      setResultSlipSnapshotLoading(false);
+      window.alert(error instanceof Error ? error.message : 'Unable to prepare the Statement of Result for printing.');
+    });
   };
 
   const handleDownload = () => {
+    if (type === 'STUDENT_ID' && resultSlipSnapshot?.docType !== 'STUDENT_ID') {
+      if (resultSlipSnapshotLoading) return;
+
+      setResultSlipSnapshotLoading(true);
+      pendingResultSlipAction.current = 'download';
+
+      void api.getMyIdCard(true).then((response) => {
+        if (!response?.success || response?.student?.idCardEligible !== true || response?.student?.brandingSnapshot?.docType !== 'STUDENT_ID') {
+          throw new Error('The Student ID Card branding snapshot could not be prepared. Please confirm your card eligibility.');
+        }
+        setResultSlipSnapshot(response.student.brandingSnapshot);
+      }).catch((error) => {
+        pendingResultSlipAction.current = null;
+        setResultSlipSnapshotLoading(false);
+        window.alert(error instanceof Error ? error.message : 'Unable to prepare the Student ID Card for download.');
+      });
+
+      return;
+    }
+    if (type === 'RESULT_SLIP' && !resultSlipSnapshot) {
+      if (resultSlipSnapshotLoading) return;
+
+      setResultSlipSnapshotLoading(true);
+      pendingResultSlipAction.current = 'download';
+
+      void api.getOrCreateResultSlipBrandingSnapshot({
+        session: data?.session || currentSession || '',
+        semester: data?.semester || '',
+      }).then((response) => {
+        if (!response?.success || !response?.snapshot) {
+          throw new Error('The Statement of Result branding snapshot was not returned.');
+        }
+        setResultSlipSnapshot(response.snapshot);
+      }).catch((error) => {
+        pendingResultSlipAction.current = null;
+        setResultSlipSnapshotLoading(false);
+        window.alert(error instanceof Error ? error.message : 'Unable to prepare the Statement of Result for download.');
+      });
+
+      return;
+    }
     const htmlContent = docRef.current?.innerHTML || '';
     const title = `${shortName}_${type}_${(matricNumber || 'document').replace(/[^a-zA-Z0-9_-]/g, '_')}`;
     const fullHtml = `<!DOCTYPE html>
@@ -100,8 +313,44 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
   <title>${title}</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; padding: 32px; background: #ffffff; color: #0f172a; }
-    @media print { body { padding: 0; } }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      padding: 32px;
+      background: #ffffff;
+      color: #0f172a;
+    }
+
+    @page {
+      size: ${type === 'STUDENT_ID' ? 'A4 landscape' : 'A4'};
+      margin: ${type === 'STUDENT_ID' ? '8mm' : '14mm'};
+    }
+
+    @media print {
+      body { padding: 0; }
+
+      #printable-slip.student-id-print-only {
+        height: auto !important;
+        min-height: 0 !important;
+        max-height: none !important;
+        overflow: visible !important;
+      }
+
+
+      .student-id-print-layout {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 8mm !important;
+        width: 100% !important;
+        align-items: center !important;
+      }
+
+      .student-id-print-layout > div {
+        width: 100% !important;
+        max-width: none !important;
+        margin: 0 !important;
+        break-inside: avoid !important;
+      }
+    }
   </style>
 </head>
 <body>
@@ -128,7 +377,7 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
     <div className="text-center min-w-[160px]">
       <div className="h-12 flex items-end justify-center pb-1">
         {sigUrl ? (
-          <img src={sigUrl} alt={signerTitle} className="max-h-11 object-contain" />
+          <img src={sigUrl} alt="Official signature" className="max-h-11 object-contain" />
         ) : (
           <span className="font-serif italic text-lg text-slate-700">{fallbackText}</span>
         )}
@@ -140,11 +389,11 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
     </div>
   );
 
-  const renderOfficialStamp = () => (
+  const renderOfficialStamp = (stampUrl: string | undefined = settings?.schoolStampUrl) => (
     <div className="flex flex-col items-center justify-center">
-      {settings?.schoolStampUrl ? (
+      {stampUrl ? (
         <img
-          src={settings.schoolStampUrl}
+          src={stampUrl}
           alt="Official College Stamp"
           className="w-24 h-24 object-contain"
         />
@@ -168,12 +417,14 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
     </div>
   );
 
+  handleDownloadRef.current = handleDownload;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-4 overflow-y-auto">
       <style>{`
         @page {
-          size: A4;
-          margin: 14mm;
+          size: ${type === 'STUDENT_ID' ? 'A4 landscape' : 'A4'};
+          margin: ${type === 'STUDENT_ID' ? '8mm' : '14mm'};
         }
 
         @media print {
@@ -202,6 +453,29 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
           .no-print {
             display: none !important;
           }
+
+          .student-id-print-layout {
+            display: grid !important;
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            gap: 8mm !important;
+            width: 100% !important;
+            align-items: center !important;
+          }
+
+          .student-id-print-layout > div {
+            width: 100% !important;
+            max-width: none !important;
+            margin: 0 !important;
+            break-inside: avoid !important;
+          }
+
+          #printable-slip.student-id-print-only {
+            height: auto !important;
+            min-height: 0 !important;
+            max-height: none !important;
+            overflow: visible !important;
+          }
+
 
           tr, img {
             break-inside: avoid;
@@ -243,7 +517,9 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
         </div>
 
         {/* Printable Document Area */}
-        <div ref={docRef} className="p-6 sm:p-8 overflow-y-auto print:p-0 print:m-0 bg-white text-slate-900" id="printable-slip">
+        <div ref={docRef} className={`p-6 sm:p-8 overflow-y-auto print:p-0 print:m-0 bg-white text-slate-900 ${type === 'STUDENT_ID' ? 'student-id-print-only' : ''}`} id="printable-slip">
+          {type !== 'STUDENT_ID' && (
+          <>
           {/* Institution Official Letterhead */}
           <div className="border-b-2 border-emerald-800 pb-4 text-center relative">
             <SchoolLogo size={68} className="mx-auto mb-2 shadow-xs" />
@@ -264,6 +540,8 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
               <span>Phone: {settings?.contactPhone || '+234 800 336 2278'}</span>
             </div>
           </div>
+          </>
+          )}
 
           {type === 'APPLICATION_SLIP' && (
             <div className="mt-6 space-y-5 text-slate-800 text-sm">
@@ -332,25 +610,29 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
                 </h2>
               </div>
 
-              <p>
-                Dear{' '}
-                <strong className="uppercase">
-                  {admissionFirstName} {admissionLastName}
-                </strong>,
-              </p>
+              {!admissionLetterTemplateSnapshot && (
+                <p>
+                  Dear{' '}
+                  <strong className="uppercase">
+                    {studentName.trim() || 'Applicant'}
+                  </strong>,
+                </p>
+              )}
 
               <p className="leading-relaxed">
-                {data.admissionLetterRendered || person.admissionLetterRendered ? (
-                  <span>{data.admissionLetterRendered || person.admissionLetterRendered}</span>
+                {admissionLetterTemplateSnapshot ? (
+                  <span className="whitespace-pre-line">{admissionLetterBody}</span>
                 ) : (
                   <>
                     I am pleased to inform you that following your satisfactory performance in the admissions screening
                     exercise, the Admissions Committee and the Academic Board have offered you provisional admission into{' '}
-                    <strong>{institutionName}</strong> for the <strong>{admissionSession}</strong> academic session.
+                    <strong>{admissionProgramme}</strong> for the <strong>{admissionSession}</strong> academic session.
                   </>
                 )}
               </p>
 
+              {!admissionLetterTemplateSnapshot && (
+                <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-emerald-50/50 p-4 rounded-xl border border-emerald-200">
                 <div>
                   <div className="text-xs text-slate-500">Admitted Programme:</div>
@@ -361,7 +643,7 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
                 <div>
                   <div className="text-xs text-slate-500">Provisional Matriculation Number:</div>
                   <div className="font-mono font-bold text-emerald-900">
-                    {data.admittedMatricNumber || person.admittedMatricNumber || matricNumber || 'Assigned on Acceptance'}
+                    {person.matricNumber || data.matricNumber || data.admittedMatricNumber || person.admittedMatricNumber || 'Assigned on Acceptance'}
                   </div>
                 </div>
                 <div>
@@ -398,14 +680,22 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
                 </ul>
               </div>
 
+              </>
+              )}
               <div className="pt-4 flex flex-wrap justify-between items-end gap-4 border-t border-slate-200 mt-6">
                 {renderOfficialSignature(
-                  settings?.registrarSignatureUrl,
-                  'Itohan Edokpayi',
-                  'Barr. Itohan Edokpayi',
+                  (typeof data.admissionLetterRegistrarSignatureSnapshot === 'string' ? (data.admissionLetterRegistrarSignatureSnapshot || undefined) : settings?.registrarSignatureUrl),
+                  'Registrar',
+                  (typeof data.admissionLetterRegistrarNameSnapshot === 'string' && data.admissionLetterRegistrarNameSnapshot.trim()
+                    ? data.admissionLetterRegistrarNameSnapshot.trim()
+                    : 'Registrar'),
                   `Registrar, ${shortName}`
                 )}
-                {renderOfficialStamp()}
+                {renderOfficialStamp(
+                  typeof data.admissionLetterSchoolStampSnapshot === 'string'
+                    ? (data.admissionLetterSchoolStampSnapshot || undefined)
+                    : settings?.schoolStampUrl
+                )}
               </div>
             </div>
           )}
@@ -624,6 +914,19 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
                 <h2 className="text-base font-bold text-slate-900 uppercase underline">
                   Official Statement of Academic Results
                 </h2>
+                {(resultSlipSnapshot?.template || '').trim() && (
+                  <div className="my-3 text-sm text-slate-700 whitespace-pre-line">
+                    {(resultSlipSnapshot?.template || '')
+                      .replace(/\{\{fullName\}\}/g, data?.student?.fullName || data?.fullName || '')
+                      .replace(/\{\{matricNumber\}\}/g, data?.student?.matricNumber || data?.matricNumber || '')
+                      .replace(/\{\{programmeName\}\}/g, data?.student?.programmeName || data?.programmeName || '')
+                      .replace(/\{\{departmentName\}\}/g, data?.student?.departmentName || data?.departmentName || '')
+                      .replace(/\{\{session\}\}/g, data?.session || currentSession || '')
+                      .replace(/\{\{semester\}\}/g, data?.semester || '')
+                      .replace(/\{\{level\}\}/g, data?.level || '')
+                      .replace(/\{\{cgpa\}\}/g, String(data?.cgpa ?? ''))}
+                  </div>
+                )}
                 <p className="text-xs text-slate-600">
                   {data.level ? `${data.level} | ` : ''}
                   {data.session || currentSession} Session | {data.semester || ''}
@@ -693,12 +996,23 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
 
               <div className="pt-4 flex flex-wrap justify-between items-end gap-4 border-t border-slate-200 text-xs">
                 {renderOfficialSignature(
-                  settings?.registrarSignatureUrl,
-                  'Dr. O. Iyoha',
-                  'Examination Officer & Registrar',
-                  'Academic Results Authority'
+                  resultSlipSnapshot?.examOfficer?.signatureUrl || settings?.resultSlipExamOfficerSignatureUrl,
+                  '',
+                  resultSlipSnapshot?.examOfficer?.name || settings?.resultSlipExamOfficerName || 'Examination Officer',
+                  resultSlipSnapshot?.examOfficer?.title || settings?.resultSlipExamOfficerTitle || 'Academic Results Authority'
                 )}
-                {renderOfficialStamp()}
+                {renderOfficialSignature(
+                  resultSlipSnapshot?.registrar?.signatureUrl || settings?.resultSlipRegistrarSignatureUrl,
+                  '',
+                  resultSlipSnapshot?.registrar?.name || settings?.resultSlipRegistrarName || 'College Registrar',
+                  resultSlipSnapshot?.registrar?.title || settings?.resultSlipRegistrarTitle || 'Registrar'
+                )}
+                {renderSnapshotStamp(resultSlipSnapshot, settings?.resultSlipSchoolStampUrl)}
+                {(resultSlipSnapshot?.footer || settings?.resultSlipFooter) && (
+                  <div className="w-full pt-3 text-center text-[10px] text-slate-500 whitespace-pre-line">
+                    {resultSlipSnapshot?.footer || settings?.resultSlipFooter}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -792,17 +1106,17 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
 
               <div className="pt-4 flex flex-wrap justify-between items-end gap-4 border-t border-slate-200">
                 {renderOfficialSignature(
-                  settings?.registrarSignatureUrl,
+                  transcriptBranding ? transcriptBranding.registrar?.signatureUrl : (settings?.transcriptRegistrarSignatureUrl || settings?.registrarSignatureUrl),
                   'Barr. I. Edokpayi',
-                  'Barr. Itohan Edokpayi',
-                  'College Registrar'
+                  transcriptBranding?.registrar?.name || settings?.transcriptRegistrarName || 'Barr. Itohan Edokpayi',
+                  transcriptBranding?.registrar?.title || settings?.transcriptRegistrarTitle || 'College Registrar'
                 )}
-                {renderOfficialStamp()}
+                {renderSnapshotStamp(transcriptBranding, settings?.transcriptSchoolStampUrl || settings?.schoolStampUrl)}
                 {renderOfficialSignature(
-                  settings?.rectorSignatureUrl,
+                  transcriptBranding ? transcriptBranding.rector?.signatureUrl : (settings?.transcriptRectorSignatureUrl || settings?.rectorSignatureUrl),
                   'Prof. P. O. Aghimien',
-                  'Prof. Patrick O. Aghimien',
-                  'Rector / Provost'
+                  transcriptBranding?.rector?.name || settings?.transcriptRectorName || 'Prof. Patrick O. Aghimien',
+                  transcriptBranding?.rector?.title || settings?.transcriptRectorTitle || 'Rector / Provost'
                 )}
               </div>
             </div>
@@ -852,17 +1166,17 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
 
               <div className="pt-6 flex flex-wrap justify-between items-end gap-4 border-t border-slate-300">
                 {renderOfficialSignature(
-                  settings?.rectorSignatureUrl,
+                  certificateBranding ? certificateBranding.rector?.signatureUrl : (settings?.finalCertificateRectorSignatureUrl || settings?.rectorSignatureUrl),
                   'Prof. P. O. Aghimien',
-                  'Prof. Patrick O. Aghimien',
-                  'Rector / Provost'
+                  certificateBranding?.rector?.name || settings?.finalCertificateRectorName || 'Prof. Patrick O. Aghimien',
+                  certificateBranding?.rector?.title || settings?.finalCertificateRectorTitle || 'Rector / Provost'
                 )}
-                {renderOfficialStamp()}
+                {renderSnapshotStamp(certificateBranding, settings?.finalCertificateSchoolStampUrl || settings?.schoolStampUrl)}
                 {renderOfficialSignature(
-                  settings?.registrarSignatureUrl,
+                  certificateBranding ? certificateBranding.registrar?.signatureUrl : (settings?.finalCertificateRegistrarSignatureUrl || settings?.registrarSignatureUrl),
                   'Barr. I. Edokpayi',
-                  'Barr. Itohan Edokpayi',
-                  'College Registrar'
+                  certificateBranding?.registrar?.name || settings?.finalCertificateRegistrarName || 'Barr. Itohan Edokpayi',
+                  certificateBranding?.registrar?.title || settings?.finalCertificateRegistrarTitle || 'College Registrar'
                 )}
               </div>
             </div>
@@ -895,20 +1209,26 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
                 <div className="no-print">
                   <StudentIdCard
                     student={{ ...(data.student || data), photoUrl: studentPhoto }}
-                    settings={settings}
+                    settings={{ ...studentIdCardSettings, studentIdCardFooter: resolvedStudentIdCardFooter } as InstitutionSettings}
+                    registrarDisplayName={studentIdCardRegistrarName}
+                    rectorDisplayName={studentIdCardRectorName}
                     interactive={true}
                   />
                 </div>
-                <div className="hidden print:grid grid-cols-1 gap-6">
+                <div className="student-id-print-layout hidden print:grid grid-cols-2 gap-6">
                   <StudentIdCard
                     student={{ ...(data.student || data), photoUrl: studentPhoto }}
-                    settings={settings}
+                    settings={{ ...studentIdCardSettings, studentIdCardFooter: resolvedStudentIdCardFooter } as InstitutionSettings}
+                    registrarDisplayName={studentIdCardRegistrarName}
+                    rectorDisplayName={studentIdCardRectorName}
                     forceSide="front"
                     interactive={false}
                   />
                   <StudentIdCard
                     student={{ ...(data.student || data), photoUrl: studentPhoto }}
-                    settings={settings}
+                    settings={{ ...studentIdCardSettings, studentIdCardFooter: resolvedStudentIdCardFooter } as InstitutionSettings}
+                    registrarDisplayName={studentIdCardRegistrarName}
+                    rectorDisplayName={studentIdCardRectorName}
                     forceSide="back"
                     interactive={false}
                   />
@@ -917,12 +1237,29 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
             )
           )}
 
+          {type !== 'STUDENT_ID' && (
+          <>
           {/* Footer note */}
-          <div className="mt-8 pt-4 border-t border-slate-200 text-[10px] text-slate-400 text-center">
-            Official System Record generated from the {shortName} Integrated College Management Portal. Verify via portal.edocasti.edu.ng.
+          <div className="student-id-document-footer mt-8 pt-4 border-t border-slate-200 text-[10px] text-slate-400 text-center whitespace-pre-line">
+            {type === 'ADMISSION_LETTER'
+              ? admissionFooterText
+              : type === 'TRANSCRIPT'
+                ? (transcriptBranding
+                    ? transcriptBranding.footer
+                    : (settings?.transcriptFooter || `Official System Record generated from the ${shortName} Integrated College Management Portal. Verify via portal.edocasti.edu.ng.`))
+                : type === 'FINAL_CERTIFICATE'
+                  ? (certificateBranding
+                      ? certificateBranding.footer
+                      : (settings?.finalCertificateFooter || `Official System Record generated from the ${shortName} Integrated College Management Portal. Verify via portal.edocasti.edu.ng.`))
+                  : `Official System Record generated from the ${shortName} Integrated College Management Portal. Verify via portal.edocasti.edu.ng.`}
           </div>
+          </>
+          )}
         </div>
       </div>
     </div>
   );
 };
+
+
+

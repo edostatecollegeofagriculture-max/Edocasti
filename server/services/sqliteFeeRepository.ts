@@ -199,6 +199,7 @@ export function updateSqliteFeeCatalogItem(
     'description',
     'chargeMode',
     'feeCode',
+    'scope',
   ];
 
   for (const key of Object.keys(updates)) {
@@ -215,10 +216,17 @@ export function updateSqliteFeeCatalogItem(
     if (!existing) {
       throw new Error('Fee catalogue item was not found.');
     }
-    if (existing.fee_code && 'chargeMode' in updates) {
-      throw new Error(
-        'Dedicated admission and document fee items must keep their designated workflow.'
-      );
+    // System Fee Item designations are permanent; charging mode remains editable.
+    if (existing.fee_code && 'feeCode' in updates) {
+      const requestedFeeCode = updates.feeCode == null
+        ? null
+        : String(updates.feeCode).trim();
+
+      if (requestedFeeCode !== String(existing.fee_code)) {
+        throw new Error(
+          'A system Fee Item designation cannot be changed or removed.'
+        );
+      }
     }
 
     const next = {
@@ -273,6 +281,19 @@ export function updateSqliteFeeCatalogItem(
       throw new Error('Invalid fee charging mode.');
     }
 
+
+    const requestedScope = updates.scope;
+    if (chargeMode === 'ACADEMIC') {
+      if (!requestedScope || !['GENERAL', 'PROGRAMME', 'PROGRAMME_LEVEL'].includes(requestedScope.type)) {
+        throw new Error('Choose a valid academic Fee Item scope.');
+      }
+      if (requestedScope.type !== 'GENERAL') {
+        requestedScope.programmeId = text(requestedScope.programmeId, 'Programme ID', 256);
+      }
+      if (requestedScope.type === 'PROGRAMME_LEVEL') {
+        requestedScope.level = text(requestedScope.level, 'Programme level', 100);
+      }
+    }
     database.prepare(`
       UPDATE fee_catalog
       SET name = ?, amount = ?, fee_type = ?, category = ?,
@@ -291,6 +312,103 @@ export function updateSqliteFeeCatalogItem(
       id
     );
 
+    // Synchronize this Fee Item across currently published, active schedules.
+    // Existing student obligations and payment records are deliberately untouched.
+    const publishedSchedules = database.prepare(`
+      SELECT id, programme_id, session, level
+      FROM program_fee_schedule
+      WHERE status = 'PUBLISHED' AND is_active = 1
+    `).all() as SqliteRow[];
+    for (const schedule of publishedSchedules) {
+      const existingScheduleItem = database.prepare(`
+        SELECT id, amount_override, allocation_priority,
+               fee_name_snapshot, fee_category_snapshot, fee_type_snapshot
+        FROM program_fee_schedule_items
+        WHERE schedule_id = $scheduleId AND fee_catalog_item_id = $feeCatalogItemId
+      `).get({
+        '$scheduleId': String(schedule.id),
+        '$feeCatalogItemId': id,
+      }) as SqliteRow | undefined;
+      const matchesScope =
+        next.isActive &&
+        chargeMode === 'ACADEMIC' &&
+        (
+          requestedScope.type === 'GENERAL' ||
+          (
+            requestedScope.programmeId === String(schedule.programme_id) &&
+            (
+              requestedScope.type === 'PROGRAMME' ||
+              (
+                requestedScope.type === 'PROGRAMME_LEVEL' &&
+                requestedScope.level === String(schedule.level)
+              )
+            )
+          )
+        );
+      if (matchesScope && existingScheduleItem) {
+        database.prepare(`
+          UPDATE program_fee_schedule_items
+          SET base_amount_snapshot = $baseAmount, fee_name_snapshot = $feeName, fee_category_snapshot = $feeCategory, fee_type_snapshot = $feeType WHERE id = $itemId AND schedule_id = $scheduleId
+        `).run({
+          '$baseAmount': next.amount,
+          '$feeName': next.name,
+          '$feeCategory': next.category,
+          '$feeType': next.feeType,
+          '$itemId': String(existingScheduleItem.id),
+          '$scheduleId': String(schedule.id),
+        });
+        audit(database, actor, 'FEE_SCHEDULE_ITEM_UPDATED',
+          'PROGRAM_FEE_SCHEDULE', String(schedule.id), {
+            itemId: existingScheduleItem.id,
+            feeCatalogItemId: id,
+            reason: 'FEE_CATALOG_SCOPE_SYNC',
+            preservedAmountOverride: existingScheduleItem.amount_override,
+            preservedAllocationPriority: existingScheduleItem.allocation_priority,
+            updatedBaseAmount: next.amount,
+            feeNameSnapshot: next.name,
+          }, ipAddress);
+      } else if (matchesScope && !existingScheduleItem) {
+        const scheduleItemId = crypto.randomUUID();
+        database.prepare(`
+          INSERT INTO program_fee_schedule_items (
+            id, schedule_id, fee_catalog_item_id, base_amount_snapshot,
+            amount_override, fee_name_snapshot, fee_category_snapshot,
+            fee_type_snapshot, allocation_priority
+          ) VALUES ($itemId, $scheduleId, $feeCatalogItemId, $baseAmount, NULL, $feeName, $feeCategory, $feeType, 100)
+        `).run({
+          '$itemId': scheduleItemId,
+          '$scheduleId': String(schedule.id),
+          '$feeCatalogItemId': id,
+          '$baseAmount': next.amount,
+          '$feeName': next.name,
+          '$feeCategory': next.category,
+          '$feeType': next.feeType,
+        });
+        audit(database, actor, 'FEE_SCHEDULE_ITEM_ADDED',
+          'PROGRAM_FEE_SCHEDULE', String(schedule.id), {
+            itemId: scheduleItemId,
+            feeCatalogItemId: id,
+            reason: 'FEE_CATALOG_SCOPE_SYNC',
+            amountOverride: null,
+            allocationPriority: 100,
+          }, ipAddress);
+      } else if (!matchesScope && existingScheduleItem) {
+        database.prepare(`
+          DELETE FROM program_fee_schedule_items
+          WHERE id = $itemId AND schedule_id = $scheduleId
+        `).run({
+          '$itemId': String(existingScheduleItem.id),
+          '$scheduleId': String(schedule.id),
+        });
+        audit(database, actor, 'FEE_SCHEDULE_ITEM_REMOVED',
+          'PROGRAM_FEE_SCHEDULE', String(schedule.id), {
+            itemId: existingScheduleItem.id,
+            feeCatalogItemId: id,
+            feeNameSnapshot: existingScheduleItem.fee_name_snapshot,
+            reason: 'FEE_CATALOG_SCOPE_SYNC',
+          }, ipAddress);
+      }
+    }
     audit(database, actor, 'FEE_CATALOG_UPDATED', 'FEE_CATALOG', id, {
       before: mapCatalog(existing),
       after: next,
@@ -1061,7 +1179,7 @@ export function setSqliteFeeScheduleActive(
   }
 }
 
-// Fee designation registry — Super Admin management operations.
+// Fee designation registry ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â Super Admin management operations.
 
 function mapFeeDesignation(row: SqliteRow) {
   return {
@@ -1080,6 +1198,62 @@ function mapFeeDesignation(row: SqliteRow) {
 }
 
 
+export function listSqliteStudentFeeObligations(
+  database: DatabaseSync,
+  studentId: string
+) {
+  const id = text(studentId, 'Student ID', 256);
+
+  const rows = database.prepare(`
+    SELECT
+      o.id,
+      o.student_id,
+      o.programme_id,
+      o.session,
+      o.level,
+      o.fee_catalog_item_id,
+      fc.fee_code AS fee_code,
+      o.fee_name_snapshot,
+      o.fee_category_snapshot,
+      o.fee_type_snapshot,
+      o.allocation_priority_snapshot,
+      o.amount_due,
+      o.amount_paid,
+      o.balance,
+      o.status,
+      o.due_date,
+      o.source,
+      o.generated_at
+    FROM student_fee_obligations o
+    LEFT JOIN fee_catalog fc
+      ON fc.id = o.fee_catalog_item_id
+    WHERE o.student_id = ?
+    ORDER BY o.generated_at ASC, o.id ASC
+  `).all(id) as SqliteRow[];
+
+  return rows.map((row) => ({
+    id: String(row.id),
+    studentId: String(row.student_id),
+    programmeId: String(row.programme_id),
+    session: String(row.session),
+    level: String(row.level),
+    feeCatalogItemId: row.fee_catalog_item_id == null
+      ? null
+      : String(row.fee_catalog_item_id),
+    feeCode: row.fee_code == null ? undefined : String(row.fee_code),
+    feeNameSnapshot: String(row.fee_name_snapshot),
+    feeCategorySnapshot: String(row.fee_category_snapshot),
+    feeTypeSnapshot: String(row.fee_type_snapshot),
+    allocationPrioritySnapshot: Number(row.allocation_priority_snapshot),
+    amountDue: Number(row.amount_due),
+    amountPaid: Number(row.amount_paid),
+    balance: Number(row.balance),
+    status: String(row.status),
+    dueDate: row.due_date == null ? null : String(row.due_date),
+    source: String(row.source),
+    generatedAt: String(row.generated_at),
+  }));
+}
 export function generateSqliteStudentFeeObligations(
   database: DatabaseSync,
   params: {
@@ -1248,6 +1422,176 @@ export function generateSqliteStudentFeeObligations(
       skippedCount,
       totalAmount,
       obligationIds,
+    };
+  });
+}
+
+
+export function createSqliteStudentIdCardObligation(
+  database: DatabaseSync,
+  params: {
+    studentId: string;
+    programmeId: string;
+    session: string;
+    level: string;
+    feeCatalogItemId: string;
+    actorUserId: string;
+    ipAddress?: string | null;
+  }
+) {
+  const studentId = text(params.studentId, 'Student ID', 200);
+  const programmeId = text(params.programmeId, 'Programme ID', 200);
+  const session = text(params.session, 'Academic session', 200);
+  const level = text(params.level, 'Student level', 200);
+  const feeCatalogItemId = text(params.feeCatalogItemId, 'Fee Item ID', 200);
+  const actor = text(params.actorUserId, 'Actor user ID', 256);
+
+  return transaction(database, () => {
+    const item = database.prepare(`
+      SELECT
+        i.fee_catalog_item_id,
+        i.fee_name_snapshot,
+        i.fee_category_snapshot,
+        i.fee_type_snapshot,
+        i.allocation_priority,
+        COALESCE(i.amount_override, i.base_amount_snapshot) AS scheduled_amount,
+        fc.fee_code,
+        fc.charge_mode,
+        fc.is_active
+      FROM program_fee_schedule s
+      INNER JOIN program_fee_schedule_items i
+        ON i.schedule_id = s.id
+      INNER JOIN fee_catalog fc
+        ON fc.id = i.fee_catalog_item_id
+      WHERE s.programme_id = ?
+        AND s.session = ?
+        AND s.level = ?
+        AND s.status = 'PUBLISHED'
+        AND s.is_active = 1
+        AND i.fee_catalog_item_id = ?
+      ORDER BY s.published_at DESC
+      LIMIT 1
+    `).get(
+      programmeId,
+      session,
+      level,
+      feeCatalogItemId
+    ) as SqliteRow | undefined;
+
+    if (!item) {
+      throw new Error(
+        'Student ID Card Fee is not assigned to an active published schedule for this student.'
+      );
+    }
+
+    if (String(item.fee_code) !== 'STUDENT_ID_CARD') {
+      throw new Error('The selected Fee Item is not the Student ID Card Fee.');
+    }
+
+    if (String(item.charge_mode) !== 'ACADEMIC' || Number(item.is_active) !== 1) {
+      throw new Error('Student ID Card Fee must be active and configured for academic billing.');
+    }
+
+    if (String(item.fee_type_snapshot) !== 'ONE_TIME') {
+      throw new Error('Student ID Card Fee must be configured as a one-time fee.');
+    }
+
+    const feeAmount = amount(Number(item.scheduled_amount));
+
+    const existing = database.prepare(`
+      SELECT id, programme_id, level, amount_due
+      FROM student_fee_obligations
+      WHERE student_id = ?
+        AND fee_catalog_item_id = ?
+        AND session = ?
+      LIMIT 1
+    `).get(
+      studentId,
+      feeCatalogItemId,
+      session
+    ) as SqliteRow | undefined;
+
+    if (existing) {
+      if (
+        String(existing.programme_id) !== programmeId ||
+        String(existing.level) !== level
+      ) {
+        throw new Error(
+          'An ID Card Fee obligation already exists for this student and session under a different programme or level.'
+        );
+      }
+
+      return {
+        created: false,
+        alreadyExists: true,
+        obligationId: String(existing.id),
+        amount: Number(existing.amount_due),
+      };
+    }
+
+    const obligationId = crypto.randomUUID();
+
+    database.prepare(`
+      INSERT INTO student_fee_obligations (
+        id,
+        student_id,
+        programme_id,
+        session,
+        level,
+        fee_catalog_item_id,
+        fee_name_snapshot,
+        fee_category_snapshot,
+        fee_type_snapshot,
+        allocation_priority_snapshot,
+        amount_due,
+        amount_paid,
+        balance,
+        status,
+        due_date,
+        source,
+        generated_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'UNPAID', NULL, 'ADMISSION', ?)
+    `).run(
+      obligationId,
+      studentId,
+      programmeId,
+      session,
+      level,
+      feeCatalogItemId,
+      String(item.fee_name_snapshot),
+      String(item.fee_category_snapshot),
+      String(item.fee_type_snapshot),
+      Number(item.allocation_priority),
+      feeAmount,
+      feeAmount,
+      now()
+    );
+
+    audit(
+      database,
+      actor,
+      'STUDENT_SINGLE_FEE_OBLIGATION_GENERATED',
+      'STUDENT_FEE_OBLIGATION',
+      obligationId,
+      {
+        studentId,
+        feeCatalogItemId,
+        feeCode: 'STUDENT_ID_CARD',
+        feeName: String(item.fee_name_snapshot),
+        amount: feeAmount,
+        programmeId,
+        session,
+        level,
+      },
+      params.ipAddress ?? null
+    );
+
+    return {
+      created: true,
+      alreadyExists: false,
+      obligationId,
+      amount: feeAmount,
     };
   });
 }
@@ -1709,7 +2053,7 @@ export function deleteSqliteFeeDesignation(
     if (references.length > 0) {
       const summary = references
         .map(reference =>
-          `${reference.itemName} (${reference.itemId}) — ${reference.table}: ${reference.count} reference(s)`
+          `${reference.itemName} (${reference.itemId}) ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â ${reference.table}: ${reference.count} reference(s)`
         )
         .join('; ');
 
@@ -2488,4 +2832,394 @@ export function deleteSqliteFeeWorkflowKeyOption(
 
     return { id: optionId, deleted: true };
   });
+}
+
+/**
+ * Records a verified Paystack payment against one relational student fee
+ * obligation. The caller MUST execute this function inside
+ * DatabaseEngine.withSqliteTransaction(); this function does not open
+ * or commit a transaction itself.
+ */
+export function recordSqlitePaystackObligationSettlement(
+  database: DatabaseSync,
+  params: {
+    reference: string;
+    studentId: string;
+    obligationId: string;
+    amount: number;
+    verifiedAt: string;
+    providerTransactionId: number;
+  }
+): {
+  alreadyProcessed: boolean;
+  paymentId: string;
+  receiptNumber: string;
+  obligationId: string;
+  amount: number;
+} {
+  const reference = text(params.reference, 'Paystack reference');
+  const studentId = text(params.studentId, 'Student ID');
+  const obligationId = text(params.obligationId, 'Fee obligation ID');
+  const paymentAmount = Math.round(Number(params.amount) * 100) / 100;
+  const verifiedAt = text(params.verifiedAt, 'Verification timestamp');
+  const providerTransactionId = Number(params.providerTransactionId);
+
+  if (
+    !reference ||
+    !studentId ||
+    !obligationId ||
+    !verifiedAt ||
+    !Number.isFinite(paymentAmount) ||
+    paymentAmount <= 0 ||
+    !Number.isSafeInteger(providerTransactionId) ||
+    providerTransactionId <= 0
+  ) {
+    throw new Error('[EDOCASTI] Paystack settlement details are incomplete or invalid.');
+  }
+
+  const idempotencyKey = `PAYSTACK:${reference}`;
+
+  const existingPayment = database.prepare(`
+    SELECT id, receipt_number, student_id, amount, method
+    FROM student_payments
+    WHERE idempotency_key = ?
+  `).get(idempotencyKey) as
+    | {
+        id: string;
+        receipt_number: string;
+        student_id: string;
+        amount: number;
+        method: string;
+      }
+    | undefined;
+
+  if (existingPayment) {
+    if (
+      existingPayment.student_id !== studentId ||
+      Math.round(Number(existingPayment.amount) * 100) / 100 !== paymentAmount
+    ) {
+      throw new Error('[EDOCASTI] This Paystack reference is already linked to a different payment.');
+    }
+
+    const existingAllocation = database.prepare(`
+      SELECT id
+      FROM student_payment_allocations
+      WHERE payment_id = ? AND obligation_id = ?
+    `).get(existingPayment.id, obligationId);
+
+    if (!existingAllocation) {
+      throw new Error('[EDOCASTI] Existing Paystack payment has no matching obligation allocation. Manual reconciliation is required.');
+    }
+
+    return {
+      alreadyProcessed: true,
+      paymentId: existingPayment.id,
+      receiptNumber: existingPayment.receipt_number,
+      obligationId,
+      amount: paymentAmount,
+    };
+  }
+
+  const obligation = database.prepare(`
+    SELECT
+      id,
+      student_id,
+      fee_catalog_item_id,
+      fee_name_snapshot,
+      fee_category_snapshot,
+      amount_due,
+      amount_paid,
+      balance,
+      status,
+      session
+    FROM student_fee_obligations
+    WHERE id = ? AND student_id = ?
+  `).get(obligationId, studentId) as
+    | {
+        id: string;
+        student_id: string;
+        fee_catalog_item_id: string;
+        fee_name_snapshot: string;
+        fee_category_snapshot: string;
+        amount_due: number;
+        amount_paid: number;
+        balance: number;
+        status: string;
+        session: string;
+      }
+    | undefined;
+
+  if (!obligation) {
+    throw new Error('[EDOCASTI] The relational fee obligation could not be found for this student.');
+  }
+
+  const currentBalance = Math.round(Number(obligation.balance) * 100) / 100;
+  const currentPaid = Math.round(Number(obligation.amount_paid) * 100) / 100;
+  const amountDue = Math.round(Number(obligation.amount_due) * 100) / 100;
+
+  if (currentBalance <= 0 || currentBalance !== paymentAmount) {
+    throw new Error('[EDOCASTI] The outstanding fee balance changed after checkout. Manual reconciliation is required.');
+  }
+
+  if (
+    !obligation.fee_catalog_item_id ||
+    !obligation.fee_name_snapshot ||
+    !obligation.fee_category_snapshot
+  ) {
+    throw new Error('[EDOCASTI] The fee obligation is missing required payment allocation snapshots.');
+  }
+
+  const paymentId = crypto.randomUUID();
+  const receiptSuffix = crypto.randomUUID()
+    .replace(/-/g, '')
+    .slice(0, 10)
+    .toUpperCase();
+  const receiptDate = new Date(verifiedAt);
+
+  if (Number.isNaN(receiptDate.getTime())) {
+    throw new Error('[EDOCASTI] The Paystack verification timestamp is invalid.');
+  }
+
+  const receiptNumber =
+    `EDO-FEE-${receiptDate.toISOString().slice(0, 10).replace(/-/g, '')}-${receiptSuffix}`;
+
+  const updatedPaid = Math.round((currentPaid + paymentAmount) * 100) / 100;
+  const updatedBalance = Math.round((currentBalance - paymentAmount) * 100) / 100;
+  const updatedStatus = updatedBalance === 0 ? 'PAID' : 'PARTIALLY_PAID';
+
+  database.prepare(`
+    INSERT INTO student_payments (
+      id,
+      receipt_number,
+      idempotency_key,
+      student_id,
+      amount,
+      method,
+      recorded_by,
+      recorded_at,
+      notes,
+      session
+    ) VALUES (?, ?, ?, ?, ?, 'PAYSTACK', 'system:paystack', ?, ?, ?)
+  `).run(
+    paymentId,
+    receiptNumber,
+    idempotencyKey,
+    studentId,
+    paymentAmount,
+    verifiedAt,
+    `Paystack reference ${reference}; provider transaction ${providerTransactionId}`,
+    obligation.session
+  );
+
+  const updateResult = database.prepare(`
+    UPDATE student_fee_obligations
+    SET amount_paid = ?, balance = ?, status = ?
+    WHERE id = ? AND student_id = ? AND balance = ?
+  `).run(
+    updatedPaid,
+    updatedBalance,
+    updatedStatus,
+    obligationId,
+    studentId,
+    currentBalance
+  );
+
+  if (Number(updateResult.changes) !== 1) {
+    throw new Error('[EDOCASTI] The fee obligation changed during Paystack settlement.');
+  }
+
+  database.prepare(`
+    INSERT INTO student_payment_allocations (
+      id,
+      payment_id,
+      obligation_id,
+      fee_catalog_item_id,
+      fee_name_snapshot,
+      fee_category_snapshot,
+      amount_allocated
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    crypto.randomUUID(),
+    paymentId,
+    obligationId,
+    obligation.fee_catalog_item_id,
+    obligation.fee_name_snapshot,
+    obligation.fee_category_snapshot,
+    paymentAmount
+  );
+
+  audit(
+    database,
+    'system:paystack',
+    'PAYSTACK_PAYMENT_SETTLED',
+    'STUDENT_PAYMENT',
+    paymentId,
+    {
+      reference,
+      providerTransactionId,
+      studentId,
+      obligationId,
+      amount: paymentAmount,
+      currency: 'NGN',
+      receiptNumber,
+    }
+  );
+
+  return {
+    alreadyProcessed: false,
+    paymentId,
+    receiptNumber,
+    obligationId,
+    amount: paymentAmount,
+  };
+}
+
+/**
+ * Records a Paystack-verified legacy Acceptance Fee as a relational
+ * student payment. This intentionally creates no obligation or allocation.
+ * The caller must provide the surrounding SQLite transaction.
+ */
+export function recordSqlitePaystackAcceptancePayment(
+  database: DatabaseSync,
+  params: {
+    reference: string;
+    studentId: string;
+    amount: number;
+    verifiedAt: string;
+    providerTransactionId: number;
+    description?: string;
+    session?: string | null;
+  }
+): {
+  alreadyProcessed: boolean;
+  paymentId: string;
+  receiptNumber: string;
+  amount: number;
+} {
+  const reference = text(params.reference, 'Paystack reference');
+  const studentId = text(params.studentId, 'Student ID');
+  const paymentAmount = amount(params.amount);
+  const verifiedAt = text(params.verifiedAt, 'Verification timestamp');
+  const providerTransactionId = Number(params.providerTransactionId);
+  const description = text(
+    params.description || 'Admission Acceptance Fee',
+    'Payment description',
+    200
+  );
+  const session = params.session
+    ? text(params.session, 'Session', 50)
+    : null;
+
+  if (
+    !Number.isSafeInteger(providerTransactionId) ||
+    providerTransactionId <= 0
+  ) {
+    throw new Error('[EDOCASTI] The Paystack provider transaction ID is invalid.');
+  }
+
+  const receiptDate = new Date(verifiedAt);
+  if (Number.isNaN(receiptDate.getTime())) {
+    throw new Error('[EDOCASTI] The Paystack verification timestamp is invalid.');
+  }
+
+  const idempotencyKey = `PAYSTACK:${reference}`;
+
+  const existing = database.prepare(`
+    SELECT id, receipt_number, student_id, amount, method
+    FROM student_payments
+    WHERE idempotency_key = ?
+  `).get(idempotencyKey) as
+    | {
+        id: string;
+        receipt_number: string;
+        student_id: string;
+        amount: number;
+        method: string;
+      }
+    | undefined;
+
+  if (existing) {
+    const allocation = database.prepare(`
+      SELECT id
+      FROM student_payment_allocations
+      WHERE payment_id = ?
+      LIMIT 1
+    `).get(existing.id);
+
+    if (
+      existing.student_id !== studentId ||
+      existing.method !== 'PAYSTACK' ||
+      Math.round(Number(existing.amount) * 100) / 100 !== paymentAmount ||
+      allocation
+    ) {
+      throw new Error(
+        '[EDOCASTI] The Paystack reference conflicts with an existing relational payment.'
+      );
+    }
+
+    return {
+      alreadyProcessed: true,
+      paymentId: existing.id,
+      receiptNumber: existing.receipt_number,
+      amount: paymentAmount,
+    };
+  }
+
+  const paymentId = crypto.randomUUID();
+  const receiptSuffix = crypto.randomUUID()
+    .replace(/-/g, '')
+    .slice(0, 10)
+    .toUpperCase();
+  const receiptNumber =
+    `EDO-FEE-${receiptDate.toISOString().slice(0, 10).replace(/-/g, '')}-${receiptSuffix}`;
+
+  database.prepare(`
+    INSERT INTO student_payments (
+      id,
+      receipt_number,
+      idempotency_key,
+      student_id,
+      amount,
+      method,
+      recorded_by,
+      recorded_at,
+      notes,
+      session
+    ) VALUES (?, ?, ?, ?, ?, 'PAYSTACK', 'system:paystack', ?, ?, ?)
+  `).run(
+    paymentId,
+    receiptNumber,
+    idempotencyKey,
+    studentId,
+    paymentAmount,
+    verifiedAt,
+    `${description}; Paystack reference ${reference}; provider transaction ${providerTransactionId}`,
+    session
+  );
+
+  audit(
+    database,
+    'system:paystack',
+    'PAYSTACK_ACCEPTANCE_PAYMENT_RECORDED',
+    'STUDENT_PAYMENT',
+    paymentId,
+    {
+      reference,
+      providerTransactionId,
+      studentId,
+      amount: paymentAmount,
+      currency: 'NGN',
+      description,
+      receiptNumber,
+      allocationCreated: false,
+      reconciliationOnly: true,
+    }
+  );
+
+  return {
+    alreadyProcessed: false,
+    paymentId,
+    receiptNumber,
+    amount: paymentAmount,
+  };
 }

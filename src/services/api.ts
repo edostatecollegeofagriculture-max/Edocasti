@@ -258,7 +258,7 @@ class ApiService {
 
   // Settings
   getSettings() {
-    return this.request<{ success: boolean; settings: any }>('/settings');
+    return this.request<{ success: boolean; settings: any }>('/settings', { cache: 'no-store' });
   }
 
   updateSettings(payload: any) {
@@ -501,7 +501,7 @@ class ApiService {
   }
 
   getMyApplication() {
-    return this.request<{ success: boolean; application: any }>('/admissions/my-application');
+    return this.request<{ success: boolean; application: any }>('/admissions/my-application', { cache: 'no-store' });
   }
 
   getApplicationById(id: string) {
@@ -742,8 +742,11 @@ class ApiService {
     return this.request<{ success: boolean; student: any }>('/students/me');
   }
 
-  getMyIdCard() {
-    return this.request<{ success: boolean; student: any }>('/students/me/id-card');
+  getMyIdCard(issue = false) {
+    const endpoint = issue
+      ? '/students/me/id-card?issue=true'
+      : '/students/me/id-card';
+    return this.request<{ success: boolean; student: any }>(endpoint);
   }
 
   getMyStudentDocuments() {
@@ -1191,7 +1194,20 @@ class ApiService {
   }
 
   getMyDocuments() {
-    return this.request<{ success: boolean; documents: any[]; acceptanceFeePaid?: boolean; acceptanceFeeAmount?: number }>('/documents-v2/my-documents');
+    return this.request<{ success: boolean; documents: any[]; acceptanceFeePaid?: boolean; acceptanceFeeAmount?: number }>('/documents-v2/my-documents', { cache: 'no-store' });
+  }
+
+  getOrCreateResultSlipBrandingSnapshot(payload: {
+    session: string;
+    semester: string;
+  }) {
+    return this.request<{ success: boolean; snapshot: any }>(
+      '/documents-v2/my-documents/result-slip-branding-snapshot',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
   }
 
   generateDocument(payload: {
@@ -1423,6 +1439,11 @@ class ApiService {
       description: string;
       chargeMode: 'ACADEMIC' | 'ON_REQUEST' | null;
       feeCode: string | null;
+      scope?: {
+        type: 'GENERAL' | 'PROGRAMME' | 'PROGRAMME_LEVEL';
+        programmeId?: string;
+        level?: string;
+      };
     }>
   ) {
     return this.request<{

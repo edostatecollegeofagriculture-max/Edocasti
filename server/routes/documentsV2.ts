@@ -149,8 +149,8 @@ documentsV2Router.get(
           documentFeeError: catalogResolution.ok ? null : catalogResolution.message,
           documentFeeErrorCode: catalogResolution.ok ? null : catalogResolution.errorCode,
           statusLines: [
-            ...blockingItems.map((item: any) => `Outstanding applicable fee: ${item.fee_name_snapshot} – ₦${Number(item.balance).toLocaleString('en-NG')}`),
-            request ? `Document fee: ₦${Number(request.amount_snapshot).toLocaleString('en-NG')} – ${documentFeeStatus}` : 'Document fee request has not yet been created.',
+            ...blockingItems.map((item: any) => `Outstanding applicable fee: ${item.fee_name_snapshot} â€“ â‚¦${Number(item.balance).toLocaleString('en-NG')}`),
+            request ? `Document fee: â‚¦${Number(request.amount_snapshot).toLocaleString('en-NG')} â€“ ${documentFeeStatus}` : 'Document fee request has not yet been created.',
           ],
           totalApplicableAll: obligations.reduce((sum: number, item: any) => sum + Number(item.amount_due || 0), 0),
           totalPaidAll: obligations.reduce((sum: number, item: any) => sum + Number(item.amount_paid || 0), 0),
@@ -195,7 +195,7 @@ const gate = evaluateDocumentPaymentGate(state, student, docType, catalogResolut
         gradSync.eligibility.graduationApprovedBy || student.graduationApprovedBy || null,
       blockedGraduationReason:
         gradSync.eligibility.currentStage !== 'GRADUATED' && gradSync.eligibility.eligible
-          ? 'Final certificate can only be issued to graduated students. Student has met all academic graduation requirements — approve graduation in Registrar: Academic Progression → Graduation Review first.'
+          ? 'Final certificate can only be issued to graduated students. Student has met all academic graduation requirements â€” approve graduation in Registrar: Academic Progression â†’ Graduation Review first.'
           : gradSync.eligibility.blockedReason,
       nonGraduatingReasons: gradSync.eligibility.nonGraduatingReasons,
       paymentGate: {
@@ -262,11 +262,25 @@ documentsV2Router.get('/my-documents', authenticateToken, async (req: Authentica
       matricNumber: student.matricNumber,
       studentName: (usr ? usr.fullName : null) || fallbackName,
       programmeName: programme ? programme.name : 'National Diploma Programme',
+      certificationLevel: programme?.certificationLevel || programme?.qualification || admissionApp.certificationLevel || '',
+      schoolName: ((state.schools || []).find((s: any) => s.id === (department?.schoolId || programme?.schoolId || admissionApp.schoolId)))?.name || '',
       departmentName: department ? department.name || '' : '',
       level: student.level,
       photoUrl:
         student.photoUrl || (usr ? usr.photoUrl : '') || admissionApp.photoUrl || '',
       session: admissionApp.session,
+      admissionLetterTemplateSnapshot: admissionApp.admissionLetterTemplateSnapshot || null,
+      admissionLetterRegistrarSignatureSnapshot: typeof admissionApp.admissionLetterRegistrarSignatureSnapshot === 'string' ? admissionApp.admissionLetterRegistrarSignatureSnapshot : null,
+      admissionLetterSchoolStampSnapshot: typeof admissionApp.admissionLetterSchoolStampSnapshot === 'string' ? admissionApp.admissionLetterSchoolStampSnapshot : null,
+      admissionLetterFooterSnapshot: typeof admissionApp.admissionLetterFooterSnapshot === 'string' ? admissionApp.admissionLetterFooterSnapshot : null,
+      admissionLetterRegistrarNameSnapshot:
+        typeof admissionApp.admissionLetterRegistrarNameSnapshot === 'string'
+          ? admissionApp.admissionLetterRegistrarNameSnapshot
+          : String((state.users || []).find((user: any) =>
+              String(user.role || '').toUpperCase() === 'REGISTRAR' &&
+              user.isActive !== false &&
+              user.active !== false
+            )?.fullName || ''),
       generatedAt: admissionApp.decisionAt || admissionApp.submittedAt,
       generatedBy: admissionApp.reviewedBy || 'Admissions Office',
       paymentStatus: 'NOT_REQUIRED',
@@ -332,6 +346,10 @@ documentsV2Router.get('/my-documents', authenticateToken, async (req: Authentica
     }
     issuedDocs.push(item);
   }
+
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
 
   return await sendJsonAfterPersistence(res, {
     success: true,
@@ -437,7 +455,7 @@ documentsV2Router.post(
         res.status(409); return await sendJsonAfterPersistence(res, {
           success: false,
           message: eligibility.eligible
-            ? 'Final certificate can only be issued to graduated students. Student has met all academic graduation requirements — approve graduation in Registrar: Academic Progression → Graduation Review first.'
+            ? 'Final certificate can only be issued to graduated students. Student has met all academic graduation requirements â€” approve graduation in Registrar: Academic Progression â†’ Graduation Review first.'
             : eligibility.blockedReason
             ? `Final certificate can only be issued to graduated students. ${eligibility.blockedReason}`
             : 'Final certificate can only be issued to graduated students.',
@@ -544,6 +562,38 @@ documentsV2Router.post(
       }
 
       const currentSession = String(student.graduationSession || student.progressionSession || state.settings?.currentSession || '2026/2027');
+      const brandingSettings = state.settings || {};
+      const brandingSnapshot = docType === 'TRANSCRIPT'
+        ? {
+            template: brandingSettings.transcriptTemplate || '',
+            footer: brandingSettings.transcriptFooter || '',
+            registrar: {
+              name: brandingSettings.transcriptRegistrarName || '',
+              title: brandingSettings.transcriptRegistrarTitle || '',
+              signatureUrl: brandingSettings.transcriptRegistrarSignatureUrl || '',
+            },
+            rector: {
+              name: brandingSettings.transcriptRectorName || '',
+              title: brandingSettings.transcriptRectorTitle || '',
+              signatureUrl: brandingSettings.transcriptRectorSignatureUrl || '',
+            },
+            schoolStampUrl: brandingSettings.transcriptSchoolStampUrl || '',
+          }
+        : {
+            template: brandingSettings.finalCertificateTemplate || '',
+            footer: brandingSettings.finalCertificateFooter || '',
+            registrar: {
+              name: brandingSettings.finalCertificateRegistrarName || '',
+              title: brandingSettings.finalCertificateRegistrarTitle || '',
+              signatureUrl: brandingSettings.finalCertificateRegistrarSignatureUrl || '',
+            },
+            rector: {
+              name: brandingSettings.finalCertificateRectorName || '',
+              title: brandingSettings.finalCertificateRectorTitle || '',
+              signatureUrl: brandingSettings.finalCertificateRectorSignatureUrl || '',
+            },
+            schoolStampUrl: brandingSettings.finalCertificateSchoolStampUrl || '',
+          };
       const issuedList: any[] = Array.isArray(state.issuedDocuments) ? state.issuedDocuments : (state.issuedDocuments = []);
       const prefix = docType === 'TRANSCRIPT' ? 'TRN' : 'CERT';
       const year = new Date().getUTCFullYear();
@@ -563,6 +613,7 @@ documentsV2Router.post(
         level: student.level,
         photoUrl: student.photoUrl || (usr ? usr.photoUrl : '') || (app ? app.photoUrl : '') || '',
         type: docType,
+        brandingSnapshot,
         documentNumber: docNumber,
         title: docType === 'TRANSCRIPT' ? 'Official Academic Transcript' : 'Final Diploma / Graduation Certificate',
         session: docType === 'FINAL_CERTIFICATE' ? (student.graduationSession || currentSession) : currentSession,
@@ -643,7 +694,7 @@ documentsV2Router.post(
 
       const docLabel = docType === 'FINAL_CERTIFICATE' ? 'certificate' : 'transcript';
       const detailText = gate.blockingItems
-        .map((b) => `${b.title}: ₦${b.balanceRemaining.toLocaleString('en-NG')}`)
+        .map((b) => `${b.title}: â‚¦${b.balanceRemaining.toLocaleString('en-NG')}`)
         .join('; ');
       const pendingSuffix =
         gate.pendingVerificationItems.length > 0
@@ -652,7 +703,7 @@ documentsV2Router.post(
 
       res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
-        message: `Cannot generate ${docLabel}: ${gate.blockingItems.length} unpaid fee item(s) — ${detailText}${pendingSuffix}.`,
+        message: `Cannot generate ${docLabel}: ${gate.blockingItems.length} unpaid fee item(s) â€” ${detailText}${pendingSuffix}.`,
         blockingItems: gate.blockingItems,
         pendingVerificationItems: gate.pendingVerificationItems,
         statusLines: gate.statusLines,
@@ -679,6 +730,37 @@ documentsV2Router.post(
     }
 
     const settings = state.settings || {};
+    const brandingSnapshot = docType === 'TRANSCRIPT'
+      ? {
+          template: settings.transcriptTemplate || '',
+          footer: settings.transcriptFooter || '',
+          registrar: {
+            name: settings.transcriptRegistrarName || '',
+            title: settings.transcriptRegistrarTitle || '',
+            signatureUrl: settings.transcriptRegistrarSignatureUrl || '',
+          },
+          rector: {
+            name: settings.transcriptRectorName || '',
+            title: settings.transcriptRectorTitle || '',
+            signatureUrl: settings.transcriptRectorSignatureUrl || '',
+          },
+          schoolStampUrl: settings.transcriptSchoolStampUrl || '',
+        }
+      : {
+          template: settings.finalCertificateTemplate || '',
+          footer: settings.finalCertificateFooter || '',
+          registrar: {
+            name: settings.finalCertificateRegistrarName || '',
+            title: settings.finalCertificateRegistrarTitle || '',
+            signatureUrl: settings.finalCertificateRegistrarSignatureUrl || '',
+          },
+          rector: {
+            name: settings.finalCertificateRectorName || '',
+            title: settings.finalCertificateRectorTitle || '',
+            signatureUrl: settings.finalCertificateRectorSignatureUrl || '',
+          },
+          schoolStampUrl: settings.finalCertificateSchoolStampUrl || '',
+        };
     const nowMs = Date.now();
     const currentSession = settings.currentSession || '2025/2026';
 
@@ -733,6 +815,7 @@ documentsV2Router.post(
       photoUrl:
         student.photoUrl || (usr ? usr.photoUrl : '') || (app ? app.photoUrl : '') || '',
       type: docType,
+      brandingSnapshot,
       documentNumber: docNumber,
       title:
         docType === 'TRANSCRIPT'
@@ -844,4 +927,109 @@ documentsV2Router.delete(
   }
 );
 
+
+documentsV2Router.post(
+  '/my-documents/result-slip-branding-snapshot',
+  authenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    const state = db.getState();
+    const user = req.user!;
+    const student = (state.students || []).find(
+      (item: any) => String(item.userId) === String(user.id)
+    );
+
+    if (!student) {
+      res.status(404);
+      return await sendJsonAfterPersistence(res, {
+        success: false,
+        message: 'Student profile not found.',
+      });
+    }
+
+    const session =
+      typeof req.body?.session === 'string' ? req.body.session.trim() : '';
+    const semester =
+      typeof req.body?.semester === 'string' ? req.body.semester.trim() : '';
+
+    if (!session || !semester || session.length > 100 || semester.length > 100) {
+      res.status(400);
+      return await sendJsonAfterPersistence(res, {
+        success: false,
+        message: 'A valid result session and semester are required.',
+      });
+    }
+
+    const publishedResults = (state.results || []).filter(
+      (result: any) =>
+        String(result.studentId) === String(student.id) &&
+        result.status === 'PUBLISHED' &&
+        String(result.session || '').trim() === session &&
+        String(result.semester || '').trim() === semester
+    );
+
+    if (publishedResults.length === 0) {
+      res.status(404);
+      return await sendJsonAfterPersistence(res, {
+        success: false,
+        message: 'No published results were found for this session and semester.',
+      });
+    }
+
+    if (!Array.isArray(state.documentBrandingSnapshots)) {
+      state.documentBrandingSnapshots = [];
+    }
+
+    const snapshotKey = [
+      String(student.id),
+      session,
+      semester,
+    ].join('|');
+
+    let snapshot = state.documentBrandingSnapshots.find(
+      (item: any) =>
+        item &&
+        item.documentType === 'RESULT_SLIP' &&
+        item.snapshotKey === snapshotKey
+    );
+
+    if (!snapshot) {
+      const settings = state.settings || {};
+
+      snapshot = {
+        id: crypto.randomUUID(),
+        snapshotKey,
+        documentType: 'RESULT_SLIP',
+        studentId: student.id,
+        session,
+        semester,
+        createdAt: utcNowIso(),
+        template: settings.resultSlipTemplate || '',
+        footer: settings.resultSlipFooter || '',
+        registrar: {
+          name: settings.resultSlipRegistrarName || '',
+          title: settings.resultSlipRegistrarTitle || '',
+          signatureUrl: settings.resultSlipRegistrarSignatureUrl || '',
+        },
+        examOfficer: {
+          name: settings.resultSlipExamOfficerName || '',
+          title: settings.resultSlipExamOfficerTitle || '',
+          signatureUrl: settings.resultSlipExamOfficerSignatureUrl || '',
+        },
+        schoolStampUrl: settings.resultSlipSchoolStampUrl || '',
+      };
+
+      state.documentBrandingSnapshots.push(snapshot);
+      db.saveState();
+    }
+
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+
+    return await sendJsonAfterPersistence(res, {
+      success: true,
+      snapshot,
+    });
+  }
+);
 export default documentsV2Router;
