@@ -114,6 +114,8 @@ export interface InstitutionSettings {
   resultSlipExamOfficerSignatureUrl?: string;
   resultSlipSchoolStampUrl?: string;
 
+  studentIdCardHeader?: string;
+  studentIdCardBackHeader?: string;
   studentIdCardTemplate?: string;
   studentIdCardFooter?: string;
   studentIdCardRegistrarName?: string;
@@ -956,3 +958,4 @@ export interface IssuedDocument {
   resultsSnapshot?: AssessmentResult[];
   hideScoreBreakdown?: boolean;
 }
+

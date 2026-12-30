@@ -149,8 +149,8 @@ documentsV2Router.get(
           documentFeeError: catalogResolution.ok ? null : catalogResolution.message,
           documentFeeErrorCode: catalogResolution.ok ? null : catalogResolution.errorCode,
           statusLines: [
-            ...blockingItems.map((item: any) => `Outstanding applicable fee: ${item.fee_name_snapshot} â€“ â‚¦${Number(item.balance).toLocaleString('en-NG')}`),
-            request ? `Document fee: â‚¦${Number(request.amount_snapshot).toLocaleString('en-NG')} â€“ ${documentFeeStatus}` : 'Document fee request has not yet been created.',
+            ...blockingItems.map((item: any) => `Outstanding applicable fee: ${item.fee_name_snapshot} – ₦${Number(item.balance).toLocaleString('en-NG')}`),
+            request ? `Document fee: ₦${Number(request.amount_snapshot).toLocaleString('en-NG')} – ${documentFeeStatus}` : 'Document fee request has not yet been created.',
           ],
           totalApplicableAll: obligations.reduce((sum: number, item: any) => sum + Number(item.amount_due || 0), 0),
           totalPaidAll: obligations.reduce((sum: number, item: any) => sum + Number(item.amount_paid || 0), 0),
@@ -195,7 +195,7 @@ const gate = evaluateDocumentPaymentGate(state, student, docType, catalogResolut
         gradSync.eligibility.graduationApprovedBy || student.graduationApprovedBy || null,
       blockedGraduationReason:
         gradSync.eligibility.currentStage !== 'GRADUATED' && gradSync.eligibility.eligible
-          ? 'Final certificate can only be issued to graduated students. Student has met all academic graduation requirements â€” approve graduation in Registrar: Academic Progression â†’ Graduation Review first.'
+          ? 'Final certificate can only be issued to graduated students. Student has met all academic graduation requirements — approve graduation in Registrar: Academic Progression → Graduation Review first.'
           : gradSync.eligibility.blockedReason,
       nonGraduatingReasons: gradSync.eligibility.nonGraduatingReasons,
       paymentGate: {
@@ -455,7 +455,7 @@ documentsV2Router.post(
         res.status(409); return await sendJsonAfterPersistence(res, {
           success: false,
           message: eligibility.eligible
-            ? 'Final certificate can only be issued to graduated students. Student has met all academic graduation requirements â€” approve graduation in Registrar: Academic Progression â†’ Graduation Review first.'
+            ? 'Final certificate can only be issued to graduated students. Student has met all academic graduation requirements — approve graduation in Registrar: Academic Progression → Graduation Review first.'
             : eligibility.blockedReason
             ? `Final certificate can only be issued to graduated students. ${eligibility.blockedReason}`
             : 'Final certificate can only be issued to graduated students.',
@@ -694,7 +694,7 @@ documentsV2Router.post(
 
       const docLabel = docType === 'FINAL_CERTIFICATE' ? 'certificate' : 'transcript';
       const detailText = gate.blockingItems
-        .map((b) => `${b.title}: â‚¦${b.balanceRemaining.toLocaleString('en-NG')}`)
+        .map((b) => `${b.title}: ₦${b.balanceRemaining.toLocaleString('en-NG')}`)
         .join('; ');
       const pendingSuffix =
         gate.pendingVerificationItems.length > 0
@@ -703,7 +703,7 @@ documentsV2Router.post(
 
       res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
-        message: `Cannot generate ${docLabel}: ${gate.blockingItems.length} unpaid fee item(s) â€” ${detailText}${pendingSuffix}.`,
+        message: `Cannot generate ${docLabel}: ${gate.blockingItems.length} unpaid fee item(s) — ${detailText}${pendingSuffix}.`,
         blockingItems: gate.blockingItems,
         pendingVerificationItems: gate.pendingVerificationItems,
         statusLines: gate.statusLines,

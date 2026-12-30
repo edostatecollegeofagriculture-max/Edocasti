@@ -134,6 +134,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
     outstandingCompulsoryItems?: FeeLedgerItem[];
     registrarDisplayName?: string;
     rectorDisplayName?: string;
+    brandingSnapshot?: any;
   }>({ checked: false, allowed: false });
 
   // Filters
@@ -380,13 +381,14 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
     let cancelled = false;
     (async () => {
       try {
-        const res = await api.getMyIdCard();
+        const res = await api.getMyIdCard(true);
         if (!cancelled && res?.success) {
           setIdCardServerCheck({
             checked: true,
             allowed: true,
             registrarDisplayName: res.student?.registrarDisplayName || '',
             rectorDisplayName: res.student?.rectorDisplayName || '',
+            brandingSnapshot: res.student?.brandingSnapshot || null,
           });
         }
       } catch (err: any) {
@@ -465,7 +467,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
       return;
     }
     if (isRegistrationClosed) {
-      setStatusMessage('Registration Closed ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the deadline for the active semester has passed.');
+      setStatusMessage('Registration Closed — the deadline for the active semester has passed.');
       return;
     }
     if (isRegistrationLocked) {
@@ -876,9 +878,25 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
   const isIdCardEligible = Boolean(
     feeSummary ? feeSummary.idCardEligible : acceptanceFeePaid && (student?.totalOutstandingCompulsory ?? 1) <= 0
   ) && (!idCardServerCheck.checked || idCardServerCheck.allowed);
-
   const resolvedPhoto = student?.photoUrl || user?.photoUrl || '';
+  const idCardSnapshot = idCardServerCheck.brandingSnapshot;
 
+  const liveIdCardSettings = settings && idCardSnapshot
+    ? {
+        ...settings,
+        institutionName: settings.institutionName?.trim() || 'Edo State College of Agriculture, Science and Technology, Iguoriakhi',
+        shortName: settings.shortName?.trim() || 'EDOCASTI',
+        studentIdCardTemplate: settings.studentIdCardTemplate ?? '',
+        studentIdCardFooter: settings.studentIdCardFooter ?? '',
+        studentIdCardRegistrarName: idCardSnapshot.registrarDisplayName || settings.studentIdCardRegistrarName || '',
+        studentIdCardRegistrarTitle: idCardSnapshot.registrarTitle ?? settings.studentIdCardRegistrarTitle ?? '',
+        studentIdCardRegistrarSignatureUrl: idCardSnapshot.registrarSignatureUrl ?? settings.studentIdCardRegistrarSignatureUrl ?? '',
+        studentIdCardRectorName: idCardSnapshot.rectorDisplayName || settings.studentIdCardRectorName || '',
+        studentIdCardRectorTitle: idCardSnapshot.rectorTitle ?? settings.studentIdCardRectorTitle ?? '',
+        studentIdCardRectorSignatureUrl: idCardSnapshot.rectorSignatureUrl ?? settings.studentIdCardRectorSignatureUrl ?? '',
+        studentIdCardSchoolStampUrl: idCardSnapshot.schoolStampUrl ?? settings.studentIdCardSchoolStampUrl ?? '',
+      }
+    : settings;
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       {user?.role === 'SUPER_ADMIN' && !student && !loading && (
@@ -886,7 +904,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
-                <UserCheck className="w-4 h-4 text-amber-600" /> Super Admin ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· Act As a Student Account
+                <UserCheck className="w-4 h-4 text-amber-600" /> Super Admin · Act As a Student Account
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                 Your Super Admin profile does not have a student matriculation record. Select any student below to view and act on their Student Portal.
@@ -907,7 +925,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                       {std.fullName || std.matricNumber}
                     </div>
                     <div className="text-[11px] font-mono text-emerald-800 dark:text-emerald-400 truncate">
-                      {std.matricNumber} ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· {std.level}
+                      {std.matricNumber} · {std.level}
                     </div>
                   </div>
                   <button
@@ -937,7 +955,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <span>ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â°ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¸ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â½ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“</span>
+                <span aria-label="No photo">👤</span>
               )}
             </div>
             {isPhotoLocked ? (
@@ -998,7 +1016,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
       {statusMessage && (
         <div className="p-4 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-800 rounded-xl text-xs text-emerald-900 dark:text-emerald-200 flex items-center justify-between">
           <span>{statusMessage}</span>
-          <button onClick={() => setStatusMessage(null)} className="font-bold text-emerald-700 dark:text-emerald-300 cursor-pointer">ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¢</button>
+          <button onClick={() => setStatusMessage(null)} className="font-bold text-emerald-700 dark:text-emerald-300 cursor-pointer">×</button>
         </div>
       )}
 
@@ -1091,7 +1109,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
           {isRegistrationClosed && !isGraduatedStudent && (
             <div className="p-4 rounded-xl border border-red-300 bg-red-50 text-xs text-red-900 flex items-center gap-2 font-semibold">
               <Lock className="w-4 h-4 text-red-700 shrink-0" />
-              Registration Closed ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the registration deadline ({registrationDeadline}) for {settings?.currentSession} ({selectedTerm}) has passed.
+              Registration Closed — the registration deadline ({registrationDeadline}) for {settings?.currentSession} ({selectedTerm}) has passed.
             </div>
           )}
 
@@ -1186,7 +1204,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
             <div className="p-4 rounded-xl border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-xs text-red-900 dark:text-red-200 space-y-1">
               <div className="font-black flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
-                Course Registration Rejected by HOD ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â Revision &amp; Resubmission Required
+                Course Registration Rejected by HOD — Revision &amp; Resubmission Required
               </div>
               <p>
                 <strong>Reason:</strong> {currentReg.rejectionComment || 'Please review your selected courses and resubmit.'}
@@ -1194,7 +1212,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
               {(currentReg.rejectedBy || currentReg.rejectedAt) && (
                 <p className="text-[11px] text-red-700 dark:text-red-300">
                   Reviewed by: {currentReg.rejectedBy || 'HOD'}
-                  {currentReg.rejectedAt ? ` ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· ${new Date(currentReg.rejectedAt).toLocaleString('en-GB')}` : ''}
+                  {currentReg.rejectedAt ? ` · ${new Date(currentReg.rejectedAt).toLocaleString('en-GB')}` : ''}
                 </p>
               )}
             </div>
@@ -1211,9 +1229,9 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                 }
               >
                 {currentReg?.status === 'APPROVED_BY_HOD'
-                  ? 'REGISTERED ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¢ APPROVED BY HOD'
+                  ? 'REGISTERED • APPROVED BY HOD'
                   : currentReg?.status === 'SUBMITTED'
-                  ? 'REGISTERED ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¢ SUBMITTED (AWAITING HOD APPROVAL)'
+                  ? 'REGISTERED • SUBMITTED (AWAITING HOD APPROVAL)'
                   : currentReg?.status === 'REJECTED'
                   ? 'REJECTED (EDIT & RESUBMIT)'
                   : 'NOT-REGISTERED'}
@@ -1255,7 +1273,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                 </div>
                 <div className="text-[11px] text-slate-600 dark:text-slate-400">
                   Stage: <strong>{eligibility.currentStage}</strong>
-                  {eligibility.graduationClass ? ` ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· Class: ${eligibility.graduationClass}` : ''}
+                  {eligibility.graduationClass ? ` · Class: ${eligibility.graduationClass}` : ''}
                 </div>
               </div>
             )}
@@ -1338,7 +1356,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                           {group.level}
                         </span>
                         <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                          {group.level} ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â {group.semester}
+                          {group.level} — {group.semester}
                         </h3>
                       </div>
                       <p className="text-xs text-slate-500 mt-0.5">{group.session} Session</p>
@@ -1387,7 +1405,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                           <th className="p-3">Course Code</th>
                           <th className="p-3">Course Title</th>
                           <th className="p-3 text-center">Units</th>
-                          <th className="p-3">Course Movement (Lecturer ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ HOD ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ Exam Officer)</th>
+                          <th className="p-3">Course Movement (Lecturer → HOD → Exam Officer)</th>
                           <th className="p-3 text-center">Total Score</th>
                           <th className="p-3 text-center">Grade</th>
                           <th className="p-3 text-center">Grade Point</th>
@@ -1437,7 +1455,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                                   >
                                     1. Lecturer{r.submittedBy ? ` (${r.submittedBy})` : ''}
                                   </span>
-                                  <span className="text-slate-400">ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢</span>
+                                  <span className="text-slate-400">→</span>
                                   <span
                                     className={`px-2 py-0.5 rounded ${
                                       r.status === 'REJECTED' && !r.hodApprovedBy
@@ -1449,7 +1467,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                                   >
                                     2. HOD{r.hodApprovedBy ? ` (${r.hodApprovedBy})` : ''}
                                   </span>
-                                  <span className="text-slate-400">ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢</span>
+                                  <span className="text-slate-400">→</span>
                                   <span
                                     className={`px-2 py-0.5 rounded ${
                                       stepPublished
@@ -1471,12 +1489,12 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                                 {r.status !== 'PUBLISHED' && (
                                   <p className={`mt-1 text-[10px] ${isRejectedOrReturned ? 'text-red-700 font-semibold' : 'text-slate-500'}`}>
                                     {r.status === 'HOD_APPROVED'
-                                      ? 'Approved by HOD ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â awaiting Exam Officer review & publication'
+                                      ? 'Approved by HOD — awaiting Exam Officer review & publication'
                                       : r.status === 'RETURNED_FOR_CORRECTION'
                                       ? `Returned to lecturer for correction${r.returnedComment ? `: ${r.returnedComment}` : ''}`
                                       : r.status === 'REJECTED'
                                       ? `Result withheld / rejected${r.rejectionComment ? `: ${r.rejectionComment}` : ''}`
-                                      : 'Submitted by Lecturer ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â awaiting HOD approval'}
+                                      : 'Submitted by Lecturer — awaiting HOD approval'}
                                   </p>
                                 )}
                               </td>
@@ -1562,7 +1580,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                       </div>
                       <p className="text-slate-600 dark:text-slate-300">{cmp.details}</p>
                       <p className="text-[11px] text-slate-500">
-                        {cmp.session} ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· {cmp.semester} ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· Submitted {new Date(cmp.createdAt).toLocaleDateString('en-GB')}
+                        {cmp.session} · {cmp.semester} · Submitted {new Date(cmp.createdAt).toLocaleDateString('en-GB')}
                       </p>
                       {cmp.resolutionNotes && (
                         <p className="text-[11px] text-emerald-800 dark:text-emerald-300 font-semibold mt-1">
@@ -1602,7 +1620,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                       Result Complaint / Review Request
                     </h3>
                     <p className="text-xs text-slate-500">
-                      <span className="font-mono font-bold text-emerald-800">{complaintModalResult.courseCode}</span> ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â {complaintModalResult.courseTitle} ({complaintModalResult.session}, {complaintModalResult.semester})
+                      <span className="font-mono font-bold text-emerald-800">{complaintModalResult.courseCode}</span> — {complaintModalResult.courseTitle} ({complaintModalResult.session}, {complaintModalResult.semester})
                     </p>
                   </div>
                   <button
@@ -2051,22 +2069,32 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                     ? 'bg-emerald-100/80 border-emerald-300 text-emerald-900'
                     : 'bg-red-50 border-red-200 text-red-900'
                 }`}>
-                  <div className="text-[11px] font-bold uppercase">ID Card Clearance</div>
-                  <div className="text-sm font-black mt-1 flex items-center gap-1.5">
-                    {feeSummary.idCardEligible ? (
-                      <>
-                        <CheckCircle2 className="w-4 h-4 text-emerald-700" /> Cleared
-                      </>
-                    ) : (
-                      <>
-                        <Lock className="w-4 h-4 text-red-700" /> Clearance Pending
-                        <span className="block">
-                          ID Card Fee Balance: ₦{Number(feeSummary.items.find((item) => item.feeCode === 'STUDENT_ID_CARD')?.balanceRemaining ?? 0).toLocaleString('en-NG')}
-                        </span>
-                        <span className="block">
-                          Total Compulsory Fees Outstanding: ₦{feeSummary.totalOutstandingCompulsory.toLocaleString('en-NG')}
-                        </span>
-                      </>
+                  <div className="text-[11px] font-bold uppercase tracking-wide">ID Card Clearance</div>
+                  <div className="mt-2 space-y-3">
+                    <div className="flex items-center gap-2 text-sm font-black">
+                      {feeSummary.idCardEligible ? (
+                        <>
+                          <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                          <span>Cleared</span>
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-4 h-4 text-red-700 shrink-0" />
+                          <span>Clearance Pending</span>
+                        </>
+                      )}
+                    </div>
+                    {!feeSummary.idCardEligible && (
+                      <div className="space-y-2 border-t border-current/10 pt-2">
+                        <div className="flex flex-col gap-0.5">
+                          <span className="text-[10px] font-semibold uppercase tracking-wide opacity-75">ID Card Fee Balance</span>
+                          <span className="text-sm font-black">{'\u20A6'}{Number(feeSummary.items.find((item) => item.feeCode === 'STUDENT_ID_CARD')?.balanceRemaining ?? 0).toLocaleString('en-NG')}</span>
+                        </div>
+                        <div className="flex flex-col gap-0.5">
+                          <span className="text-[10px] font-semibold uppercase tracking-wide opacity-75">Total Compulsory Fees Outstanding</span>
+                          <span className="text-sm font-black">{'\u20A6'}{feeSummary.totalOutstandingCompulsory.toLocaleString('en-NG')}</span>
+                        </div>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -2091,7 +2119,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                   </h3>
                   <p className="text-xs text-slate-600 dark:text-slate-300">
                     {feeSummary.totalOutstandingAll > 0
-                      ? `Settle ${feeSummary.outstandingItems.length} outstanding fee item(s) individually through Paystack. Formula: Applicable (₦${feeSummary.totalApplicableAll.toLocaleString('en-NG')}) ÃƒÆ’Ã‚Â¢Ãƒâ€¹Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ Paid (₦${feeSummary.totalPaidAll.toLocaleString('en-NG')}) ÃƒÆ’Ã‚Â¢Ãƒâ€¹Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ Waivers (₦${feeSummary.totalWaivedAll.toLocaleString('en-NG')}).`
+                      ? `Settle ${feeSummary.outstandingItems.length} outstanding fee item(s) individually through Paystack. Formula: Applicable (₦${feeSummary.totalApplicableAll.toLocaleString('en-NG')}) − Waivers (₦${feeSummary.totalWaivedAll.toLocaleString('en-NG')}).`
                       : 'Your compulsory and itemized fees are completely settled. Student ID Card and cleared receipts are active.'}
                   </p>
                 </div>
@@ -2245,7 +2273,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                             )}
                           </div>
                           <div className="text-[11px] text-slate-500">
-                            Total ₦{item.amountDue.toLocaleString('en-NG')} ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· Paid ₦{item.amountPaid.toLocaleString('en-NG')}
+                            Total ₦{item.amountDue.toLocaleString('en-NG')} ·  Paid ₦{item.amountPaid.toLocaleString('en-NG')}
                           </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
@@ -2387,7 +2415,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                       <div>
                         <div className="font-mono font-bold text-slate-500">{inv.invoiceNumber}</div>
                         <div className="font-bold text-slate-900 dark:text-white">{inv.title}</div>
-                        <div className="text-slate-500">₦{Number(inv.amount).toLocaleString('en-NG')} ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· {inv.status}</div>
+                        <div className="text-slate-500">₦{Number(inv.amount).toLocaleString('en-NG')} ·  {inv.status}</div>
                       </div>
                       {inv.status === 'PAID' ? (
                         <button
@@ -2554,9 +2582,9 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
             <>
               <StudentIdCard
                 student={{ ...(student || {}), fullName: student?.fullName || user?.fullName, photoUrl: resolvedPhoto }}
-                settings={settings}
-                registrarDisplayName={idCardServerCheck.registrarDisplayName}
-                rectorDisplayName={idCardServerCheck.rectorDisplayName}
+                settings={liveIdCardSettings}
+                registrarDisplayName={idCardSnapshot?.registrarDisplayName || idCardServerCheck.registrarDisplayName}
+                rectorDisplayName={idCardSnapshot?.rectorDisplayName || idCardServerCheck.rectorDisplayName}
                 interactive={true}
               />
 
@@ -2687,7 +2715,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                     </div>
                     <div>
                       <span className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-400 block">Graduation Session</span>
-                      <span className="font-bold text-slate-900 dark:text-white">{gradSession || 'ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â'}</span>
+                      <span className="font-bold text-slate-900 dark:text-white">{gradSession || '—'}</span>
                     </div>
                     <div>
                       <span className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-400 block">Graduation Date</span>
@@ -2738,7 +2766,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                     }`}
                   >
                     {eligibility.currentStage === 'GRADUATED'
-                      ? 'Graduated ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â All Requirements Completed'
+                      ? 'Graduated — All Requirements Completed'
                       : eligibility.eligible
                       ? 'Cleared for Advancement / Graduation'
                       : 'Action / Clearance Pending'}
@@ -2806,10 +2834,10 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                       <div key={req.courseId} className="p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
                         <div>
                           <div className="font-bold text-slate-900 dark:text-white">
-                            <span className="font-mono text-emerald-800 dark:text-emerald-400">{req.courseCode}</span> ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â {req.courseTitle}
+                            <span className="font-mono text-emerald-800 dark:text-emerald-400">{req.courseCode}</span> — {req.courseTitle}
                           </div>
                           <div className="text-[11px] text-slate-500 mt-0.5">
-                            {req.level} ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· {req.semester} ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· {req.creditUnits} Units
+                            {req.level} · {req.semester} · {req.creditUnits} Units
                           </div>
                           <div className="text-[11px] text-slate-600 dark:text-slate-300 mt-1">
                             {req.statusDescription}
@@ -2825,7 +2853,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                           }`}
                         >
                           {req.issueCategory === 'FAILED'
-                            ? 'Failed ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â Retake Required'
+                            ? 'Failed — Retake Required'
                             : req.issueCategory === 'UNPUBLISHED_RESULT'
                             ? `Pending Publication (${req.latestResultStatus || 'In Review'})`
                             : 'No Result Recorded'}
@@ -2860,14 +2888,14 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                   <div className="flex-1 pb-6">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="font-semibold text-sm text-slate-900 dark:text-white">
-                        {event.fromStage ? `${event.fromStage} ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ ${event.toStage}` : `Admitted to ${event.toStage}`}
+                        {event.fromStage ? `${event.fromStage} → ${event.toStage}` : `Admitted to ${event.toStage}`}
                       </h3>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                         {event.decisionType}
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-                      {event.session} ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· {new Date(event.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                      {event.session} · {new Date(event.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
                     </p>
                     {event.reason && (
                       <p className="text-xs italic text-slate-500 mt-1">{event.reason}</p>
@@ -2886,5 +2914,6 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
     </div>
   );
 };
+
 
 

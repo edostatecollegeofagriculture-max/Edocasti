@@ -1647,7 +1647,7 @@ const countCredits = (s1: OLevelSitting, s2?: OLevelSitting | null) => {
               disabled={sitting.subjects.length <= 4}
               className="col-span-1 text-red-600 font-bold disabled:text-slate-300 cursor-pointer"
             >
-              Ã—
+              ×
             </button>
           </div>
         ))}
@@ -1710,14 +1710,14 @@ const countCredits = (s1: OLevelSitting, s2?: OLevelSitting | null) => {
       {successMsg && (
         <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center justify-between">
           <span>{successMsg}</span>
-          <button onClick={() => setSuccessMsg(null)} className="font-bold text-emerald-600 cursor-pointer">âœ•</button>
+          <button onClick={() => setSuccessMsg(null)} className="font-bold text-emerald-600 cursor-pointer">✕</button>
         </div>
       )}
 
       {errorMsg && (
         <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800 flex items-center justify-between">
           <span>{errorMsg}</span>
-          <button onClick={() => setErrorMsg(null)} className="font-bold text-red-600 cursor-pointer">âœ•</button>
+          <button onClick={() => setErrorMsg(null)} className="font-bold text-red-600 cursor-pointer">✕</button>
         </div>
       )}
 
@@ -1912,7 +1912,7 @@ const countCredits = (s1: OLevelSitting, s2?: OLevelSitting | null) => {
                       {selectedApp.firstName} {selectedApp.lastName} · {selectedApp.certificationLevel || 'ND'} · {selectedApp.stateOfOrigin} ({selectedApp.lga})
                     </p>
                   </div>
-                  <button onClick={() => setSelectedApp(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer">âœ•</button>
+                  <button onClick={() => setSelectedApp(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer">✕</button>
                 </div>
 
                 <div className="space-y-3 text-xs">
@@ -2028,7 +2028,7 @@ const countCredits = (s1: OLevelSitting, s2?: OLevelSitting | null) => {
                       onClick={() => setProfileModalApp(null)}
                       className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold cursor-pointer"
                     >
-                      âœ• Close
+                      ✕ Close
                     </button>
                   </div>
                 </div>
@@ -2335,7 +2335,7 @@ Next
                     <h3 className="text-base font-black text-slate-900">Decline Admission Application</h3>
                     <p className="text-slate-500">Ref: {rejectModalApp.applicationNumber}</p>
                   </div>
-                  <button type="button" onClick={() => setRejectModalApp(null)} className="text-slate-400 cursor-pointer">âœ•</button>
+                  <button type="button" onClick={() => setRejectModalApp(null)} className="text-slate-400 cursor-pointer">✕</button>
                 </div>
                 <textarea
                   required
@@ -2528,10 +2528,6 @@ Next
                       {myApp.offerResponse !== 'DECLINED' && (
                         <div className="space-y-2 pt-1 border-t border-emerald-200">
                           <div className="text-[11px] font-bold text-emerald-950">
-                            Acceptance Fee: {formatConfiguredFee(settings?.acceptanceFee)}
-                          </div>
-                          <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-[11px] text-amber-900">
-                            Online acceptance-fee payment is temporarily unavailable while verified payment processing is being secured. Do not submit a teller number or transaction reference here. Existing admission and offer-response actions remain available.
                           </div>
                           <div className="grid grid-cols-2 gap-2">
                             <button
@@ -2569,7 +2565,7 @@ Next
                         onClick={onGoToStudentWorkspace}
                         className="w-full py-2 bg-emerald-800 text-white font-semibold rounded-lg mt-2 cursor-pointer"
                       >
-                        Go to Student Workspace â†’
+                        Go to Student Workspace →
                       </button>
                     </div>
                   )}
@@ -2629,7 +2625,7 @@ Next
                   }}
                   className="px-5 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold cursor-pointer"
                 >
-                  Open 7-Step Application Form â†’
+                  Open 7-Step Application Form →
                 </button>
               </div>
 
@@ -2742,7 +2738,7 @@ Next
                             >
                               <div className="font-black text-sm">{lvl === 'Basic' ? 'Basic Certificate' : lvl}</div>
                               <div className="text-[11px] text-slate-500">
-                                {lvl === 'Basic' ? '1 Year (No JAMB)' : lvl === 'ND' ? '2 Years (JAMB â‰¥ ' + minJambScore + ')' : '2 Years (ND + 1Yr IT)'}
+                                {lvl === 'Basic' ? '1 Year (No JAMB)' : lvl === 'ND' ? '2 Years (JAMB ≥ ' + minJambScore + ')' : '2 Years (ND + 1Yr IT)'}
                               </div>
                             </button>
                           ))}
@@ -2806,7 +2802,7 @@ Next
                       {selectedProgrammeObj && (
                         <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 space-y-1">
                           <div className="text-[11px] font-bold uppercase text-emerald-800">
-                            Academic Hierarchy: {selectedSchoolObj?.name || 'School'} â€º {selectedDepartmentObj?.name || 'Department'} â€º {selectedProgrammeObj.name}
+                            Academic Hierarchy: {selectedSchoolObj?.name || 'School'} › {selectedDepartmentObj?.name || 'Department'} › {selectedProgrammeObj.name}
                           </div>
                           <p className="text-[11px] text-slate-700">{selectedProgrammeObj.description}</p>
                         </div>

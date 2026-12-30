@@ -917,7 +917,8 @@ apiRouter.get('/settings', (_req: AuthenticatedRequest, res: Response) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
-  return res.json({ success: true, settings: db.getState().settings || {} });
+  const currentSettings = db.getState().settings || {};
+  return res.json({ success: true, settings: currentSettings });
 });
 
 apiRouter.put(
@@ -959,6 +960,8 @@ apiRouter.put(
       'resultSlipRegistrarTitle',
       'resultSlipExamOfficerName',
       'resultSlipExamOfficerTitle',
+      'studentIdCardHeader',
+      'studentIdCardBackHeader',
       'studentIdCardTemplate',
       'studentIdCardFooter',
       'studentIdCardRegistrarName',
@@ -6951,7 +6954,7 @@ apiRouter.post(
         res.status(409); return await sendJsonAfterPersistence(res, {
           success: false,
           message: eligibility.eligible
-            ? 'Final certificate can only be issued to graduated students. Student has met all academic graduation requirements ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â approve graduation in Registrar: Academic Progression ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ Graduation Review first.'
+            ? 'Final certificate can only be issued to graduated students. Student has met all academic graduation requirements — approve graduation in Registrar: Academic Progression → Graduation Review first.'
             : eligibility.blockedReason
             ? `Final certificate can only be issued to graduated students. ${eligibility.blockedReason}`
             : 'Final certificate can only be issued to graduated students.',
@@ -6990,11 +6993,11 @@ apiRouter.post(
     if (!gate.eligible) {
       const docLabel = docType === 'FINAL_CERTIFICATE' ? 'certificate' : 'transcript';
       const detailText = gate.blockingItems
-        .map((b) => `${b.title}: ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¦${b.balanceRemaining.toLocaleString('en-NG')}`)
+        .map((b) => `${b.title}: ₦${b.balanceRemaining.toLocaleString('en-NG')}`)
         .join('; ');
       res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
-        message: `Cannot generate ${docLabel}: ${gate.blockingItems.length} unpaid fee item(s) ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ${detailText}.`,
+        message: `Cannot generate ${docLabel}: ${gate.blockingItems.length} unpaid fee item(s) — ${detailText}.`,
         blockingItems: gate.blockingItems,
         pendingVerificationItems: gate.pendingVerificationItems,
         statusLines: gate.statusLines,

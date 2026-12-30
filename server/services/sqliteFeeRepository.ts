@@ -1179,7 +1179,7 @@ export function setSqliteFeeScheduleActive(
   }
 }
 
-// Fee designation registry ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â Super Admin management operations.
+// Fee designation registry — Super Admin management operations.
 
 function mapFeeDesignation(row: SqliteRow) {
   return {
@@ -2053,7 +2053,7 @@ export function deleteSqliteFeeDesignation(
     if (references.length > 0) {
       const summary = references
         .map(reference =>
-          `${reference.itemName} (${reference.itemId}) ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â ${reference.table}: ${reference.count} reference(s)`
+          `${reference.itemName} (${reference.itemId}) — ${reference.table}: ${reference.count} reference(s)`
         )
         .join('; ');
 

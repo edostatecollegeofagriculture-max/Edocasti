@@ -135,6 +135,8 @@ export const ContentManagementModule: React.FC = () => {
     resultSlipExamOfficerTitle: '',
     resultSlipExamOfficerSignatureUrl: '',
     resultSlipSchoolStampUrl: '',
+    studentIdCardHeader: '',
+    studentIdCardBackHeader: '',
     studentIdCardTemplate: '',
     studentIdCardFooter: '',
     studentIdCardRegistrarName: '',
@@ -206,6 +208,8 @@ export const ContentManagementModule: React.FC = () => {
         resultSlipExamOfficerTitle: settings.resultSlipExamOfficerTitle || '',
         resultSlipExamOfficerSignatureUrl: settings.resultSlipExamOfficerSignatureUrl || '',
         resultSlipSchoolStampUrl: settings.resultSlipSchoolStampUrl || '',
+        studentIdCardHeader: settings.studentIdCardHeader || '',
+        studentIdCardBackHeader: settings.studentIdCardBackHeader || '',
         studentIdCardTemplate: settings.studentIdCardTemplate || '',
         studentIdCardFooter: settings.studentIdCardFooter || '',
         studentIdCardRegistrarName: settings.studentIdCardRegistrarName || '',
@@ -719,7 +723,7 @@ export const ContentManagementModule: React.FC = () => {
             {statusMessage.text}
           </span>
           <button onClick={() => setStatusMessage(null)} className="font-bold cursor-pointer">
-            âœ•
+            ✓
           </button>
         </div>
       )}
@@ -1077,7 +1081,7 @@ export const ContentManagementModule: React.FC = () => {
                       {slide.subtitle}
                     </div>
                     <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
-                      CTA: <strong>{slide.ctaText}</strong> â†’ /{slide.ctaTab} ({slide.ctaSubSection})
+                      CTA: <strong>{slide.ctaText}</strong> → /{slide.ctaTab} ({slide.ctaSubSection})
                     </div>
                   </div>
                 </div>
@@ -1298,7 +1302,7 @@ export const ContentManagementModule: React.FC = () => {
                 </select>
               </div>
               <div>
-                <label className="block font-bold mb-1">Basic Form Fee (â‚¦)</label>
+                <label className="block font-bold mb-1">Basic Form Fee (₦)</label>
                 <input
                   type="number"
                   min={0}
@@ -1308,7 +1312,7 @@ export const ContentManagementModule: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block font-bold mb-1">ND Form Fee (â‚¦)</label>
+                <label className="block font-bold mb-1">ND Form Fee (₦)</label>
                 <input
                   type="number"
                   min={0}
@@ -1318,7 +1322,7 @@ export const ContentManagementModule: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block font-bold mb-1">HND Form Fee (â‚¦)</label>
+                <label className="block font-bold mb-1">HND Form Fee (₦)</label>
                 <input
                   type="number"
                   min={0}
@@ -1328,7 +1332,7 @@ export const ContentManagementModule: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block font-bold mb-1">Acceptance Fee (â‚¦)</label>
+                <label className="block font-bold mb-1">Acceptance Fee (₦)</label>
                 <input
                   type="number"
                   min={0}
@@ -1338,7 +1342,7 @@ export const ContentManagementModule: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block font-bold mb-1">Late Registration Fee (â‚¦)</label>
+                <label className="block font-bold mb-1">Late Registration Fee (₦)</label>
                 <input
                   type="number"
                   min={0}
@@ -1653,6 +1657,40 @@ export const ContentManagementModule: React.FC = () => {
                     <div key={doc.templateKey} className="rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-4">
                       <h4 className="font-black text-sm">{doc.title}</h4>
 
+                      {doc.title === 'Student ID Card' && (
+                        <div>
+                          <label className="block font-bold mb-1">Student ID Card Header</label>
+                          <textarea
+                            rows={2}
+                            maxLength={500}
+                            value={cmsSettingsForm.studentIdCardHeader}
+                            onChange={(e) => setCmsSettingsForm(prev => ({ ...prev, studentIdCardHeader: e.target.value }))}
+                            placeholder={'EDO STATE COLLEGE OF AGRICULTURE, SCIENCE AND TECHNOLOGY, IGUORIAKHI\nEDOCASTI'}
+                            className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-center"
+                          />
+                          <p className="text-[11px] text-slate-500 mt-1">
+                            This single field controls the centered heading beside the College logo on the front of the student ID card.
+                          </p>
+                        </div>
+                      )}
+
+                      {doc.title === 'Student ID Card' && (
+                        <div>
+                          <label className="block font-bold mb-1">Student ID Card Back Header</label>
+                          <textarea
+                            rows={2}
+                            maxLength={500}
+                            value={cmsSettingsForm.studentIdCardBackHeader}
+                            onChange={(e) => setCmsSettingsForm(prev => ({ ...prev, studentIdCardBackHeader: e.target.value }))}
+                            placeholder="EDOCASTI"
+                            className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-center"
+                          />
+                          <p className="text-[11px] text-slate-500 mt-1">
+                            This field controls only the heading on the back of the student ID card. Leave blank to use the institution short name.
+                          </p>
+                        </div>
+                      )}
+
                       <div>
                         <label className="block font-bold mb-1">Document Body Template</label>
                         <textarea
@@ -1801,7 +1839,7 @@ export const ContentManagementModule: React.FC = () => {
                   type="text"
                   value={cmsTextsForm.contactOfficeHours}
                   onChange={(e) => setCmsTextsForm({ ...cmsTextsForm, contactOfficeHours: e.target.value })}
-                  placeholder="e.g. Monâ€“Fri, 8:00 AM â€“ 4:00 PM"
+                  placeholder="e.g. Mon–Fri, 8:00 AM – 4:00 PM"
                   className="w-full p-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
                 />
               </div>
@@ -2499,3 +2537,4 @@ export const ContentManagementModule: React.FC = () => {
     </div>
   );
 };
+

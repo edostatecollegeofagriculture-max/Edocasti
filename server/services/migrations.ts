@@ -58,7 +58,7 @@ const ALLOWED_MIGRATIONS: readonly string[] = [
 /**
  * Backfill map: for each migration, a list of tables/columns whose existence
  * proves the migration already ran. Used only on first run when the ledger
- * is empty â€” never used to skip a migration on subsequent runs.
+ * is empty — never used to skip a migration on subsequent runs.
  *
  * Format: migrationName -> list of { table, columns? }
  * If ALL of the listed checks pass, the migration is backfilled as applied.

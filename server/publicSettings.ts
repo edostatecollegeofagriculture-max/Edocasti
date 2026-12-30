@@ -1,4 +1,4 @@
-const PUBLIC_SETTING_FIELDS = [
+﻿const PUBLIC_SETTING_FIELDS = [
   'institutionName',
   'shortName',
   'motto',
@@ -17,7 +17,10 @@ const PUBLIC_SETTING_FIELDS = [
   'applicationOpenDate',
   'applicationCloseDate',
   'registrationDeadline',
-  'logoUrl',
+  'studentIdCardHeader',
+  'studentIdCardBackHeader',
+  'studentIdCardTemplate',
+  'studentIdCardFooter',  'logoUrl',
   'basicApplicationFee',
   'ndApplicationFee',
   'hndApplicationFee',

@@ -29,6 +29,8 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
   const [resultSlipSnapshotLoading, setResultSlipSnapshotLoading] = React.useState(false);
   const pendingResultSlipAction = useRef<'print' | 'download' | null>(null);
   const handleDownloadRef = useRef<(() => void) | null>(null);
+  const studentIdPrintWindow = useRef<Window | null>(null);
+  const printStudentIdCardRef = useRef<(() => void) | null>(null);
 
   React.useEffect(() => {
     if (!isOpen) {
@@ -47,7 +49,11 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
 
     const timer = window.setTimeout(() => {
       if (action === 'print') {
-        window.print();
+        if (type === 'STUDENT_ID') {
+          printStudentIdCardRef.current?.();
+        } else {
+          window.print();
+        }
       } else {
         handleDownloadRef.current?.();
       }
@@ -58,6 +64,48 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
   }, [isOpen, type, resultSlipSnapshot]);
 
 
+  // Prepare the Student ID branding snapshot as soon as its document window opens.
+  React.useEffect(() => {
+    if (!isOpen || !data || type !== 'STUDENT_ID') return;
+    if (resultSlipSnapshot?.docType === 'STUDENT_ID') return;
+
+    let cancelled = false;
+    setResultSlipSnapshotLoading(true);
+
+    void api.getMyIdCard(true)
+      .then((response) => {
+        if (
+          !response?.success ||
+          response?.student?.idCardEligible !== true ||
+          response?.student?.brandingSnapshot?.docType !== 'STUDENT_ID'
+        ) {
+          throw new Error('The Student ID Card branding snapshot could not be prepared.');
+        }
+
+        if (!cancelled) {
+          setResultSlipSnapshot(response.student.brandingSnapshot);
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          window.alert(
+            error instanceof Error
+              ? error.message
+              : 'Unable to load the Student ID Card details.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setResultSlipSnapshotLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, type, data, resultSlipSnapshot]);
+
   if (!isOpen || !data) return null;
 
   const institutionName =
@@ -67,10 +115,11 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
 
   const hasStudentIdCardSnapshot = resultSlipSnapshot?.docType === 'STUDENT_ID';
   const studentIdCardSettings = {
-    studentIdCardTemplate: hasStudentIdCardSnapshot
-      ? resultSlipSnapshot.template || ''
-      : settings?.studentIdCardTemplate,
     ...settings,
+    institutionName,
+    shortName,
+    studentIdCardTemplate: settings?.studentIdCardTemplate ?? '',
+
     studentIdCardRegistrarSignatureUrl: hasStudentIdCardSnapshot
       ? resultSlipSnapshot.registrarSignatureUrl || ''
       : settings?.studentIdCardRegistrarSignatureUrl,
@@ -86,9 +135,7 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
     studentIdCardRectorTitle: hasStudentIdCardSnapshot
       ? resultSlipSnapshot.rectorTitle || 'Rector / Provost'
       : settings?.studentIdCardRectorTitle,
-    studentIdCardFooter: hasStudentIdCardSnapshot
-      ? resultSlipSnapshot.footer || ''
-      : settings?.studentIdCardFooter,
+    studentIdCardFooter: settings?.studentIdCardFooter ?? '',
   };
 
   const studentIdCardRegistrarName = hasStudentIdCardSnapshot
@@ -216,9 +263,177 @@ const renderSnapshotStamp = (
 
   return snapshot ? null : renderOfficialStamp();
 };
-const handlePrint = () => {
+const printStudentIdCard = () => {
+    const printWindow = studentIdPrintWindow.current;
+    const sourceLayout = docRef.current?.querySelector('.student-id-print-layout');
+
+    if (!printWindow || printWindow.closed) {
+      window.alert('The Student ID print window is no longer available. Please click Print / Save PDF again.');
+      return;
+    }
+
+    if (!sourceLayout) {
+      window.alert('The Student ID card faces could not be prepared for printing.');
+      printWindow.close();
+      studentIdPrintWindow.current = null;
+      return;
+    }
+
+    const styles = Array.from(
+      document.querySelectorAll('link[rel="stylesheet"], style')
+    ).map((node) => node.outerHTML).join('\n');
+
+    const layout = sourceLayout.cloneNode(true) as HTMLElement;
+    layout.className = 'student-id-print-layout';
+
+    const printHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Student Identification Card</title>
+  ${styles}
+  <style>
+    @page {
+      size: A4 landscape;
+      margin: 8mm;
+    }
+
+    html, body {
+      margin: 0 !important;
+      padding: 0 !important;
+      width: 100% !important;
+      background: #ffffff !important;
+    }
+
+    #printable-slip.student-id-print-only {
+      display: block !important;
+      position: static !important;
+      width: 100% !important;
+      height: auto !important;
+      max-height: none !important;
+      overflow: visible !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      background: #ffffff !important;
+    }
+
+    #printable-slip, #printable-slip * {
+      visibility: visible !important;
+    }
+
+    .student-id-print-layout {
+      display: grid !important;
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      align-items: center !important;
+      gap: 8mm !important;
+      width: 100% !important;
+      margin: 0 !important;
+    }
+
+    .student-id-print-layout > div {
+      display: block !important;
+      width: 100% !important;
+      max-width: none !important;
+      margin: 0 !important;
+      break-inside: avoid !important;
+    }
+
+    .student-id-print-layout > div > div {
+      width: 100% !important;
+      height: auto !important;
+      aspect-ratio: 1.586 / 1 !important;
+      perspective: none !important;
+      transform: none !important;
+      transform-style: flat !important;
+      transition: none !important;
+    }
+
+    .student-id-print-layout > div > div > div {
+      backface-visibility: visible !important;
+      -webkit-backface-visibility: visible !important;
+      transform: none !important;
+      print-color-adjust: exact !important;
+      -webkit-print-color-adjust: exact !important;
+    }
+
+    .student-id-print-layout .overflow-y-auto {
+      overflow: visible !important;
+    }
+
+    img {
+      print-color-adjust: exact !important;
+      -webkit-print-color-adjust: exact !important;
+    }
+
+    @media print {
+      html, body {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="printable-slip" class="student-id-print-only">
+    ${layout.outerHTML}
+  </div>
+</body>
+</html>`;
+
+    printWindow.document.open();
+    printWindow.document.write(printHtml);
+    printWindow.document.close();
+
+    const images = Array.from(printWindow.document.images);
+
+    const imagesReady = Promise.all(
+      images.map((img) => {
+        if (img.complete) return Promise.resolve();
+
+        return new Promise<void>((resolve) => {
+          img.addEventListener('load', () => resolve(), { once: true });
+          img.addEventListener('error', () => resolve(), { once: true });
+        });
+      })
+    );
+
+    printWindow.onafterprint = () => {
+      if (studentIdPrintWindow.current === printWindow) {
+        studentIdPrintWindow.current = null;
+      }
+      if (!printWindow.closed) printWindow.close();
+    };
+
+    void imagesReady.then(() => {
+      window.setTimeout(() => {
+        if (printWindow.closed) return;
+        printWindow.focus();
+        printWindow.print();
+      }, 500);
+    });
+  };
+
+  printStudentIdCardRef.current = printStudentIdCard;
+
+  const handlePrint = () => {
     if (type === 'STUDENT_ID') {
       if (resultSlipSnapshotLoading) return;
+
+      // Open synchronously from the button click so the browser allows the popup.
+      const printWindow = window.open('', '_blank', 'width=1100,height=800');
+
+      if (!printWindow) {
+        window.alert('Your browser blocked the print window. Please allow pop-ups for this portal and try again.');
+        return;
+      }
+
+      studentIdPrintWindow.current = printWindow;
+      printWindow.document.open();
+      printWindow.document.write(
+        '<!DOCTYPE html><html><head><title>Preparing Student ID Card</title></head><body style="font-family:Arial,sans-serif;padding:32px"><p>Preparing your Student ID Card for printing...</p></body></html>'
+      );
+      printWindow.document.close();
 
       setResultSlipSnapshotLoading(true);
       pendingResultSlipAction.current = 'print';
@@ -231,6 +446,10 @@ const handlePrint = () => {
       }).catch((error) => {
         pendingResultSlipAction.current = null;
         setResultSlipSnapshotLoading(false);
+        if (studentIdPrintWindow.current && !studentIdPrintWindow.current.closed) {
+          studentIdPrintWindow.current.close();
+        }
+        studentIdPrintWindow.current = null;
         window.alert(error instanceof Error ? error.message : 'Unable to prepare the Student ID Card for printing.');
       });
 
@@ -432,6 +651,37 @@ const handlePrint = () => {
             visibility: hidden !important;
           }
 
+          .fixed.inset-0 {
+            position: static !important;
+            display: block !important;
+            width: 100% !important;
+            height: auto !important;
+            min-height: 0 !important;
+            max-height: none !important;
+            overflow: visible !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            background: white !important;
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+          }
+
+          .fixed.inset-0 > div {
+            position: static !important;
+            display: block !important;
+            width: 100% !important;
+            max-width: none !important;
+            height: auto !important;
+            max-height: none !important;
+            overflow: visible !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            border: 0 !important;
+            border-radius: 0 !important;
+            box-shadow: none !important;
+            background: white !important;
+          }
+
           #printable-slip,
           #printable-slip * {
             visibility: visible !important;
@@ -441,7 +691,10 @@ const handlePrint = () => {
             position: absolute !important;
             left: 0 !important;
             top: 0 !important;
+            display: block !important;
             width: 100% !important;
+            height: auto !important;
+            min-height: 0 !important;
             max-height: none !important;
             overflow: visible !important;
             padding: 0 !important;
@@ -454,19 +707,42 @@ const handlePrint = () => {
             display: none !important;
           }
 
-          .student-id-print-layout {
+          #printable-slip.student-id-print-only,
+          #printable-slip.student-id-print-only * {
+            visibility: visible !important;
+          }
+
+          #printable-slip.student-id-print-only .no-print {
+            display: none !important;
+          }
+
+          #printable-slip.student-id-print-only .student-id-print-layout {
             display: grid !important;
+            visibility: visible !important;
             grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
             gap: 8mm !important;
             width: 100% !important;
             align-items: center !important;
           }
 
-          .student-id-print-layout > div {
+          #printable-slip.student-id-print-only .student-id-print-layout > div {
+            display: block !important;
+            visibility: visible !important;
             width: 100% !important;
             max-width: none !important;
             margin: 0 !important;
             break-inside: avoid !important;
+          }
+
+          #printable-slip.student-id-print-only .student-id-print-layout img {
+            visibility: visible !important;
+            print-color-adjust: exact !important;
+            -webkit-print-color-adjust: exact !important;
+          }
+
+          #printable-slip.student-id-print-only .student-id-print-layout > div > div {
+            print-color-adjust: exact !important;
+            -webkit-print-color-adjust: exact !important;
           }
 
           #printable-slip.student-id-print-only {
@@ -476,6 +752,40 @@ const handlePrint = () => {
             overflow: visible !important;
           }
 
+
+          /* Student ID: flatten the card faces for reliable print rendering. */
+          #printable-slip.student-id-print-only .student-id-print-layout > div {
+            perspective: none !important;
+            transform: none !important;
+            transform-style: flat !important;
+            aspect-ratio: auto !important;
+            height: auto !important;
+          }
+
+          #printable-slip.student-id-print-only .student-id-print-layout > div > div {
+            position: relative !important;
+            transform: none !important;
+            transform-style: flat !important;
+            transition: none !important;
+            height: auto !important;
+            aspect-ratio: 1.586 / 1 !important;
+          }
+
+          #printable-slip.student-id-print-only .student-id-print-layout > div > div > div {
+            backface-visibility: visible !important;
+            -webkit-backface-visibility: visible !important;
+            transform: none !important;
+            print-color-adjust: exact !important;
+            -webkit-print-color-adjust: exact !important;
+          }
+
+          #printable-slip.student-id-print-only .student-id-print-layout > div > div > div[style*="display: none"] {
+            display: none !important;
+          }
+
+          #printable-slip.student-id-print-only .student-id-print-layout .overflow-y-auto {
+            overflow: visible !important;
+          }
 
           tr, img {
             break-inside: avoid;
@@ -1260,6 +1570,12 @@ const handlePrint = () => {
     </div>
   );
 };
+
+
+
+
+
+
 
 
 

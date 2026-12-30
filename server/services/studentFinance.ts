@@ -571,8 +571,8 @@ export function reconcileStudentInvoicesAndPayments(
       inv.reconciledAt = utcNowIso();
       inv.reconciledBy = 'Authoritative Payment Reconciliation';
       inv.reconciledNotes = bundleIncludesAcceptance
-        ? `Reconciled â‚¦${schoolFeeVerifiedPaid.toLocaleString('en-NG')} verified school fee payment(s) + â‚¦${separateAcceptanceCredit.toLocaleString('en-NG')} verified acceptance fee${invWaivers > 0 ? ` + â‚¦${invWaivers.toLocaleString('en-NG')} waiver` : ''}.`
-        : `Reconciled â‚¦${schoolFeeVerifiedPaid.toLocaleString('en-NG')} verified payment(s)${invWaivers > 0 ? ` + â‚¦${invWaivers.toLocaleString('en-NG')} waiver` : ''}.`;
+        ? `Reconciled ₦${schoolFeeVerifiedPaid.toLocaleString('en-NG')} verified school fee payment(s) + ₦${separateAcceptanceCredit.toLocaleString('en-NG')} verified acceptance fee${invWaivers > 0 ? ` + ₦${invWaivers.toLocaleString('en-NG')} waiver` : ''}.`
+        : `Reconciled ₦${schoolFeeVerifiedPaid.toLocaleString('en-NG')} verified payment(s)${invWaivers > 0 ? ` + ₦${invWaivers.toLocaleString('en-NG')} waiver` : ''}.`;
       changed = true;
       notes.push(`Consolidated invoice ${inv.invoiceNumber || inv.id}: ${inv.reconciledNotes}`);
     } else if (totalSettledTowardInv > 0 && totalSettledTowardInv < invAmount && inv.status === 'UNPAID') {
@@ -1192,11 +1192,11 @@ export function evaluateDocumentPaymentGate(
   const docLabel = docType === 'TRANSCRIPT' ? 'Transcript processing fee' : 'Final certificate fee';
   if (existingDocInvoice && documentFeeAmount !== null) {
     statusLines.push(
-      `${docLabel}: â‚¦${documentFeeAmount.toLocaleString('en-NG')} â€“ ${documentFeeStatus}`
+      `${docLabel}: ₦${documentFeeAmount.toLocaleString('en-NG')} – ${documentFeeStatus}`
     );
   } else if (resolution.ok) {
     statusLines.push(
-      `${docLabel} (${resolution.feeName} [${resolution.feeCode}]): â‚¦${resolution.amount.toLocaleString('en-NG')} (invoice issued upon generation)`
+      `${docLabel} (${resolution.feeName} [${resolution.feeCode}]): ₦${resolution.amount.toLocaleString('en-NG')} (invoice issued upon generation)`
     );
   }
   if (resolution.ok === false) {
@@ -1210,11 +1210,11 @@ export function evaluateDocumentPaymentGate(
   }
   for (const p of pendingVerificationItems) {
     statusLines.push(
-      `Payment verification pending: ${p.title} (â‚¦${p.amount.toLocaleString('en-NG')} Â· Ref ${p.reference})`
+      `Payment verification pending: ${p.title} (₦${p.amount.toLocaleString('en-NG')} · Ref ${p.reference})`
     );
   }
   if (blockingItems.length === 0 && resolution.ok) {
-    statusLines.push('No outstanding applicable general fees â€“ Ready for issuance.');
+    statusLines.push('No outstanding applicable general fees – Ready for issuance.');
   }
 
   return {

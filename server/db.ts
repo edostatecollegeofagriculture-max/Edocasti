@@ -61,18 +61,18 @@ export function computeGradeAndPoints(total: number): { grade: string; gradePoin
 }
 
 const MOJIBAKE_REPLACEMENTS: Array<[string, string]> = [
-  ['Ã°Å¸â€˜Â¨Ã¢â‚¬ Ã°Å¸ Â«', 'ðŸ‘¨â€ðŸ«'],
-  ['Ã¢â€šÂ¦', 'â‚¦'],
-  ['Ã‚Â·', 'Â·'],
-  ['Ã¢â‚¬â€', 'â€”'],
-  ['Ã¢â‚¬â€œ', 'â€“'],
-  ['Ã¢Å“â€¢', 'âœ•'],
-  ['Ã¢Å“â€œ', 'âœ“'],
-  ['Ã¢â‚¬Â¢', 'â€¢'],
-  ['Ã¢â‚¬â„¢', 'â€™'],
-  ['Ã¢â‚¬Ëœ', 'â€˜'],
-  ['Ã¢â‚¬Å“', 'â€œ'],
-  ['Ã¢â‚¬\u009d', 'â€'],
+  ['ÃƒÂ°Ã…Â¸Ã¢â‚¬ËœÃ‚Â¨ÃƒÂ¢Ã¢â€šÂ¬ ÃƒÂ°Ã…Â¸ Ã‚Â«', 'Ã°Å¸â€˜Â¨Ã¢â‚¬ÂÃ°Å¸ÂÂ«'],
+  ['ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¦', 'Ã¢â€šÂ¦'],
+  ['Ãƒâ€šÃ‚Â·', 'Ã‚Â·'],
+  ['ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â', 'Ã¢â‚¬â€'],
+  ['ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“', 'Ã¢â‚¬â€œ'],
+  ['ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¢', 'Ã¢Å“â€¢'],
+  ['ÃƒÂ¢Ã…â€œÃ¢â‚¬Å“', 'Ã¢Å“â€œ'],
+  ['ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢', 'Ã¢â‚¬Â¢'],
+  ['ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢', 'Ã¢â‚¬â„¢'],
+  ['ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“', 'Ã¢â‚¬Ëœ'],
+  ['ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ', 'Ã¢â‚¬Å“'],
+  ['ÃƒÂ¢Ã¢â€šÂ¬\u009d', 'Ã¢â‚¬Â'],
 ];
 
 function repairMojibakeText(input: string): { value: string; changed: boolean } {
@@ -2207,7 +2207,7 @@ await client.query(
       {
         id: 'slide-01',
         title: 'Excellence in Agricultural Mechanization & Food Security',
-        subtitle: 'Empowering Nigeriaâ€™s next generation of agronomists, bio-environmental engineers, and agro-technologists with world-class practical skills at Iguoriakhi Main Campus.',
+        subtitle: 'Empowering Nigeria’s next generation of agronomists, bio-environmental engineers, and agro-technologists with world-class practical skills at Iguoriakhi Main Campus.',
         badge: '2025/2026 Admissions Open',
         bgGradient: 'from-emerald-950 via-emerald-900 to-slate-950',
         accentColor: 'amber-400',
@@ -2259,9 +2259,9 @@ await client.query(
       rectorKicker: 'Leadership & Institutional Mission',
       rectorHeadline: 'Fostering Practical Innovation in Agronomy, Food Security & Technology',
       rectorParagraph1: 'At EDOCASTI, we are committed to producing graduates equipped with real-world technical competence. Our curricula blend rigorous classroom theory with mandatory field operations on our modernized 1,500-acre research farms, advanced science laboratories, and high-performance computing centers.',
-      rectorParagraph2: 'Through this portal, all institutional operationsâ€”from transparent online admissions, fee settlements, continuous assessment entries, and transcript issuanceâ€”are fully integrated, transparent, and auditable.',
+      rectorParagraph2: 'Through this portal, all institutional operations—from transparent online admissions, fee settlements, continuous assessment entries, and transcript issuance—are fully integrated, transparent, and auditable.',
       rectorCtaText: 'Apply for 2025/2026 Session',
-      rectorAvatarEmoji: 'ðŸ‘¨â€ðŸ«',
+      rectorAvatarEmoji: '👨‍🏫',
       programmesSectionKicker: 'Academic Offerings',
       programmesSectionHeading: 'Departments & Academic Programmes',
       programmesSectionSubheading: 'Explore our departments and accredited National Diploma (ND) and Higher National Diploma (HND) programmes.',
@@ -2323,7 +2323,7 @@ await client.query(
       applicationSuccessMessage:
         'Your application has been successfully submitted to Edo State College of Agriculture, Science and Technology, Iguoriakhi. Please print your Application Slip and monitor your portal for admission screening updates.',
       contactPageTitle: 'Admissions & Campus Registry Helpdesk',
-      contactOfficeHours: 'Monday â€“ Friday, 8:00 AM â€“ 4:00 PM WAT',
+      contactOfficeHours: 'Monday – Friday, 8:00 AM – 4:00 PM WAT',
       footerBrandTitle: 'EDOCASTI PORTAL',
       footerBrandSubtitle: 'Edo State College of Agriculture, Science & Technology, Iguoriakhi',
       footerDescription: 'Official integrated educational management information system for Iguoriakhi Main Campus, Edo State, Nigeria. Accredited by NBTE.',
