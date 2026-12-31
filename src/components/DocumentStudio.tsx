@@ -138,8 +138,8 @@ const DOCUMENT_SETTING_KEYS = Array.from(new Set(
   ].filter((key): key is string => Boolean(key)))
 ));
 
-const substituteSampleFields = (value: string) =>
-  value.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (match, key: string) => SAMPLE_FIELDS[key] ?? match);
+const substituteFields = (value: string, fields: Record<string, string>) =>
+  value.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (match, key: string) => fields[key] ?? match);
 
 export const DocumentStudio: React.FC = () => {
   const { settings, refreshSettings } = useAuth();
@@ -148,11 +148,35 @@ export const DocumentStudio: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [selectedSection, setSelectedSection] = useState('body');
+  const [students, setStudents] = useState<any[]>([]);
+  const [studentsLoading, setStudentsLoading] = useState(true);
+  const [studentSearch, setStudentSearch] = useState('');
+  const [selectedStudentId, setSelectedStudentId] = useState('');
+  const [studentLoadError, setStudentLoadError] = useState('');
 
   const selectedDocument = useMemo(
     () => DOCUMENTS.find((doc) => doc.id === selectedId) || DOCUMENTS[0],
     [selectedId]
   );
+  const selectedStudent = useMemo(() => students.find((student) => String(student.id) === selectedStudentId) || null, [students, selectedStudentId]);
+  const visibleStudents = useMemo(() => {
+    const query = studentSearch.trim().toLowerCase();
+    return (query ? students.filter((student) => [student.fullName, student.matricNumber, student.email].some((value) => String(value || '').toLowerCase().includes(query))) : students).slice(0, 100);
+  }, [students, studentSearch]);
+
+  useEffect(() => {
+    let active = true;
+    setStudentsLoading(true);
+    api.getStudents().then((response) => {
+      if (!active) return;
+      if (!response.success) throw new Error('The server did not return student records.');
+      setStudents(Array.isArray(response.students) ? response.students : []);
+      setStudentLoadError('');
+    }).catch((error) => {
+      if (active) setStudentLoadError(error instanceof Error ? error.message : 'Could not load student records.');
+    }).finally(() => { if (active) setStudentsLoading(false); });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     if (!settings) return;
@@ -197,11 +221,21 @@ export const DocumentStudio: React.FC = () => {
     </div>
   );
 
-  const bodyPreview = substituteSampleFields(readValue(selectedDocument.bodyKey));
+  const liveFields: Record<string, string> = {
+    ...SAMPLE_FIELDS,
+    ...(selectedStudent ? {
+      fullName: String(selectedStudent.fullName || ''), studentName: String(selectedStudent.fullName || ''),
+      matricNumber: String(selectedStudent.matricNumber || ''), studentId: String(selectedStudent.matricNumber || selectedStudent.id || ''),
+      programmeName: String(selectedStudent.programmeName || ''), departmentName: String(selectedStudent.departmentName || ''),
+      session: String(selectedStudent.academicSession || selectedStudent.session || ''), academicSession: String(selectedStudent.academicSession || selectedStudent.session || ''),
+      level: String(selectedStudent.level || ''), date: new Date().toLocaleDateString(), payerName: String(selectedStudent.fullName || ''),
+    } : {}),
+  };
+  const bodyPreview = substituteFields(readValue(selectedDocument.bodyKey), liveFields);
   const institutionName = String(settings?.institutionName || 'Edo State College of Agriculture, Science and Technology, Iguoriakhi');
   const institutionAddress = String(settings?.address || 'Iguoriakhi, Edo State, Nigeria');
   const isIdCard = selectedDocument.id === 'student-id-card';
-  const previewHeading = readValue(selectedDocument.headingKey) || selectedDocument.label;
+  const previewHeading = substituteFields(readValue(selectedDocument.headingKey) || selectedDocument.label, liveFields);
   const logoUrl = String(settings?.logoUrl || '');
 
   const handleImageUpload = async (key: string, file?: File) => {
@@ -309,6 +343,17 @@ export const DocumentStudio: React.FC = () => {
             </select>
             <p className="mt-2 text-xs text-slate-500">{selectedDocument.description}</p>
           </div>
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 dark:border-emerald-900 dark:bg-emerald-950/20">
+            <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">Preview data source</label>
+            <input value={studentSearch} onChange={(event) => setStudentSearch(event.target.value)} placeholder="Search student name or matric number" className="mb-2 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-700 dark:bg-slate-900" />
+            <select value={selectedStudentId} onChange={(event) => setSelectedStudentId(event.target.value)} disabled={studentsLoading} className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-700 dark:bg-slate-900">
+              <option value="">Institutional template preview (no student selected)</option>
+              {visibleStudents.map((student) => <option key={student.id} value={String(student.id)}>{student.fullName || 'Unnamed student'} · {student.matricNumber || student.id}</option>)}
+            </select>
+            <p className="mt-1 text-[11px] text-slate-500">{studentsLoading ? 'Loading student records from the application database…' : `${students.length} student records available. Select a student to populate supported placeholders.`}</p>
+            {studentLoadError && <p className="mt-1 text-xs text-red-600">{studentLoadError}</p>}
+            {selectedStudent && <p className="mt-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">Using live record: {selectedStudent.fullName} ({selectedStudent.matricNumber || selectedStudent.id})</p>}
+          </div>
 
           {selectedDocument.headingKey && (
             <label id="document-editor-heading" className={`block rounded-lg p-2 text-xs font-bold text-slate-700 dark:text-slate-200 ${selectedSection === 'heading' ? 'ring-2 ring-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20' : ''}`}>
@@ -340,7 +385,7 @@ export const DocumentStudio: React.FC = () => {
             <div className="flex flex-wrap gap-1.5">
               {Object.keys(SAMPLE_FIELDS).map((field) => <span key={field} className="rounded-md border border-slate-200 bg-white px-2 py-1 font-mono text-[10px] text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">{'{{' + field + '}}'}</span>)}
             </div>
-            <p className="mt-2 text-[11px] text-slate-500">These are preview examples only. Actual documents continue to use their own verified student, academic or payment records.</p>
+            <p className="mt-2 text-[11px] text-slate-500">Student fields populate from the selected database record. Payment-only fields remain examples until a real payment record is selected; this preview never changes student or payment data.</p>
           </div>
 
           <label id="document-editor-footer" className={`block rounded-lg p-2 text-xs font-bold text-slate-700 dark:text-slate-200 ${selectedSection === 'footer' ? 'ring-2 ring-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20' : ''}`}>
@@ -365,7 +410,7 @@ export const DocumentStudio: React.FC = () => {
         <section className="min-w-0 rounded-2xl border border-slate-200 bg-slate-100 p-4 dark:border-slate-800 dark:bg-slate-950">
           <div className="mb-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-black text-slate-800 dark:text-slate-100"><Eye className="h-4 w-4" /> Live preview</div>
-            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-bold text-amber-900">SAMPLE DATA</span>
+            <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${selectedStudent ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'}`}>{selectedStudent ? 'LIVE STUDENT DATA' : 'TEMPLATE MODE'}</span>
           </div>
           <div className="max-h-[78vh] overflow-auto rounded-xl bg-slate-300 p-3 dark:bg-slate-800 sm:p-5">
             {isIdCard ? (
@@ -388,7 +433,7 @@ export const DocumentStudio: React.FC = () => {
                         <div>{SAMPLE_FIELDS.session}</div>
                       </div>
                     </div>
-                    {previewSection('footer', <div className="border-t border-slate-200 pt-1 text-center text-[7px] text-slate-500">{substituteSampleFields(readValue(selectedDocument.footerKey)) || 'Property of the institution.'}</div>)}
+                    {previewSection('footer', <div className="border-t border-slate-200 pt-1 text-center text-[7px] text-slate-500">{substituteFields(readValue(selectedDocument.footerKey), liveFields) || 'Property of the institution.'}</div>)}
                   </div>
                 </article>
                 <article className="aspect-[1.586/1] overflow-hidden rounded-xl border border-slate-300 bg-white p-4 text-slate-900 shadow-xl">
@@ -424,7 +469,7 @@ export const DocumentStudio: React.FC = () => {
                     </div>))}
                 </div>
                 {previewSection('footer', <div className="mt-5 flex items-end justify-between gap-4 border-t border-slate-200 pt-3">
-                  <div className="max-w-[75%] whitespace-pre-wrap text-[9px] leading-4 text-slate-500">{substituteSampleFields(readValue(selectedDocument.footerKey))}</div>
+                  <div className="max-w-[75%] whitespace-pre-wrap text-[9px] leading-4 text-slate-500">{substituteFields(readValue(selectedDocument.footerKey), liveFields)}</div>
                   {selectedDocument.stampKey && readValue(selectedDocument.stampKey) && previewSection('stamp', <img src={readValue(selectedDocument.stampKey)} alt="Official stamp" className="h-16 w-16 shrink-0 object-contain" />)}
                 </div>)}
                 <div className="pointer-events-none absolute bottom-1/2 left-0 right-0 -rotate-12 text-center text-4xl font-black tracking-[0.2em] text-slate-200/70">PREVIEW</div>
