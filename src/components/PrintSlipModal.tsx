@@ -1333,7 +1333,7 @@ const printStudentIdCard = () => {
               </div>
 
               {paymentReceiptFooter.trim() && (
-                <div className="border-t border-slate-200 pt-4 text-center text-[11px] text-slate-600 leading-6 whitespace-pre-wrap">
+                <div className="border-t border-slate-200 pt-4 text-center text-[11px] text-slate-600 leading-6 whitespace-pre-wrap" data-studio-section="footer">
                   {paymentReceiptFooter.split(/(\*\*[^*]+\*\*)/g).map((part: string, index: number) =>
                     part.startsWith('**') && part.endsWith('**')
                       ? <strong key={index} className="font-bold text-slate-800">{part.slice(2, -2)}</strong>
