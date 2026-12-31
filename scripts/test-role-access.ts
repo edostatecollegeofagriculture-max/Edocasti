@@ -22,6 +22,10 @@ assert.equal(canAccessAdminTab('DEAN', 'dean_curriculum'), true);
 assert.equal(canAccessAdminTab('EXAM_OFFICER', 'exam_approvals'), true);
 assert.equal(canAccessAdminTab('REGISTRAR', 'registrar_docs'), true);
 assert.equal(canAccessAdminTab('BURSAR', 'finance'), true);
+assert.equal(canAccessAdminTab('SUPER_ADMIN', 'document_studio'), true);
+for (const role of ['INSTITUTION_ADMIN', 'RECTOR', 'REGISTRAR', 'BURSAR', 'DEAN', 'HOD', 'EXAM_OFFICER', 'ADMISSIONS_OFFICER', 'LECTURER', 'STUDENT', 'APPLICANT']) {
+  assert.equal(canAccessAdminTab(role, 'document_studio'), false, `${role} must not access document_studio`);
+}
 
 for (const role of ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR']) {
   for (const tab of ['analytics', 'dean_curriculum', 'hod_allocation', 'exam_approvals', 'registrar_docs', 'finance', 'global_crud', 'users', 'settings', 'cms', 'audit']) {
