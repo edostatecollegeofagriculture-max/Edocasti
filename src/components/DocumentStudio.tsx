@@ -145,6 +145,7 @@ export const DocumentStudio: React.FC = () => {
     () => DOCUMENTS.find((doc) => doc.id === selectedId) || DOCUMENTS[0],
     [selectedId]
   );
+  useEffect(() => {
     if (!settings) return;
     const next: Record<string, string> = {};
     DOCUMENT_SETTING_KEYS.forEach((key) => {
