@@ -420,17 +420,17 @@ export const DocumentStudio: React.FC = () => {
                     {previewSection('frontHeader', <div className="flex items-center gap-2 border-b border-emerald-800 pb-2">
                       {logoUrl && <img src={logoUrl} alt="Institution logo" className="h-10 w-10 object-contain" />}
                       <div className="min-w-0 text-center">
-                        <div className="whitespace-pre-wrap text-[9px] font-black leading-tight">{readValue(selectedDocument.frontHeaderKey) || institutionName}</div>
+                        <div className="whitespace-pre-wrap text-[9px] font-black leading-tight">{substituteFields(readValue(selectedDocument.frontHeaderKey) || institutionName, liveFields)}</div>
                         <div className="mt-0.5 text-[7px] text-slate-500">OFFICIAL STUDENT IDENTITY CARD</div>
                       </div>
                     </div>)}
                     <div className="flex flex-1 items-center gap-3 py-3">
-                      <div className="flex h-20 w-16 shrink-0 items-center justify-center rounded border border-dashed border-slate-400 text-[8px] text-slate-400">PHOTO</div>
+                      {selectedStudent?.photoUrl ? <img src={selectedStudent.photoUrl} alt="Selected student" className="h-20 w-16 shrink-0 rounded border border-slate-300 object-cover" /> : <div className="flex h-20 w-16 shrink-0 items-center justify-center rounded border border-dashed border-slate-400 text-[8px] text-slate-400">PHOTO</div>}
                       <div className="min-w-0 space-y-1 text-[9px]">
-                        <div className="font-black">{SAMPLE_FIELDS.fullName}</div>
-                        <div>{SAMPLE_FIELDS.matricNumber}</div>
-                        <div>{SAMPLE_FIELDS.programmeName}</div>
-                        <div>{SAMPLE_FIELDS.session}</div>
+                        <div className="font-black">{liveFields.fullName}</div>
+                        <div>{liveFields.matricNumber}</div>
+                        <div>{liveFields.programmeName}</div>
+                        <div>{liveFields.session}</div>
                       </div>
                     </div>
                     {previewSection('footer', <div className="border-t border-slate-200 pt-1 text-center text-[7px] text-slate-500">{substituteFields(readValue(selectedDocument.footerKey), liveFields) || 'Property of the institution.'}</div>)}
@@ -438,7 +438,7 @@ export const DocumentStudio: React.FC = () => {
                 </article>
                 <article className="aspect-[1.586/1] overflow-hidden rounded-xl border border-slate-300 bg-white p-4 text-slate-900 shadow-xl">
                   <div className="flex h-full flex-col">
-                    {previewSection('backHeader', <div className="border-b border-emerald-800 pb-2 text-center text-[9px] font-black">{readValue(selectedDocument.backHeaderKey) || institutionName}</div>)}
+                    {previewSection('backHeader', <div className="border-b border-emerald-800 pb-2 text-center text-[9px] font-black">{substituteFields(readValue(selectedDocument.backHeaderKey) || institutionName, liveFields)}</div>)}
                     {previewSection('body', <div className="min-h-16 flex-1 whitespace-pre-wrap py-3 text-[9px] leading-relaxed">{bodyPreview || 'Student card terms and verification information appear here.'}</div>)}
                     <div className="flex items-end justify-between gap-2">
                       <div className="text-[7px] text-slate-500">{institutionAddress}</div>
@@ -476,7 +476,7 @@ export const DocumentStudio: React.FC = () => {
               </article>
             )}
           </div>
-          <p className="mt-3 flex items-start gap-2 text-[11px] text-slate-500"><RotateCcw className="mt-0.5 h-3.5 w-3.5 shrink-0" /> The preview uses illustrative sample data and a shared visual approximation. The final generated document still uses its existing document-specific renderer and verified records.</p>
+          <p className="mt-3 flex items-start gap-2 text-[11px] text-slate-500"><RotateCcw className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Student identity fields and photo use the selected live database record. The layout remains a preview approximation; payment fields and the final document-specific renderer are not yet connected to a selected transaction.</p>
         </section>
       </div>
     </div>
