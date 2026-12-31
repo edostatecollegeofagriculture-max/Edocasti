@@ -25,6 +25,7 @@ export type AdminWorkspaceTab =
   | 'users'
   | 'settings'
   | 'cms'
+  | 'document_studio'
   | 'audit'
   | 'progression';
 
@@ -44,6 +45,7 @@ const ADMIN_TAB_ROLES: Record<AdminWorkspaceTab, readonly string[]> = {
   users: [...FULL_ACCESS_ROLES],
   settings: [...FULL_ACCESS_ROLES],
   cms: [...FULL_ACCESS_ROLES],
+  document_studio: ['SUPER_ADMIN'],
   audit: [...FULL_ACCESS_ROLES],
 };
 
