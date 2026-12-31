@@ -147,6 +147,7 @@ export const DocumentStudio: React.FC = () => {
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [selectedSection, setSelectedSection] = useState('body');
 
   const selectedDocument = useMemo(
     () => DOCUMENTS.find((doc) => doc.id === selectedId) || DOCUMENTS[0],
@@ -167,6 +168,33 @@ export const DocumentStudio: React.FC = () => {
     setDraft((current) => ({ ...current, [key]: value }));
     setNotice(null);
   };
+
+  useEffect(() => {
+    const editor = document.getElementById(`document-editor-${selectedSection}`);
+    if (!editor) return;
+    editor.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const control = editor.querySelector('input:not([type=file]), textarea, select') as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
+    control?.focus({ preventScroll: true });
+  }, [selectedSection]);
+
+  const previewSection = (section: string, content: React.ReactNode, className = '') => (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-pressed={selectedSection === section}
+      aria-label={`Edit ${section.replace(/-/g, ' ')}`}
+      onClick={() => setSelectedSection(section)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          setSelectedSection(section);
+        }
+      }}
+      className={`relative cursor-pointer rounded-md transition-shadow ${selectedSection === section ? 'z-10 outline outline-2 outline-emerald-500 outline-offset-2' : 'hover:outline hover:outline-2 hover:outline-emerald-300 hover:outline-offset-2'} ${className}`}
+    >
+      {content}
+    </div>
+  );
 
   const bodyPreview = substituteSampleFields(readValue(selectedDocument.bodyKey));
   const institutionName = String(settings?.institutionName || 'Edo State College of Agriculture, Science and Technology, Iguoriakhi');
@@ -225,7 +253,7 @@ export const DocumentStudio: React.FC = () => {
   const renderSigner = (signer: SignerDefinition) => {
     const signature = readValue(signer.imageKey);
     return (
-      <div key={signer.imageKey} className="rounded-xl border border-slate-200 dark:border-slate-700 p-3 space-y-2">
+      <div id={`document-editor-signer-${signer.imageKey}`} key={signer.imageKey} className={`rounded-xl border border-slate-200 dark:border-slate-700 p-3 space-y-2 ${selectedSection === `signer-${signer.imageKey}` ? 'ring-2 ring-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20' : ''}`}>
         <h4 className="text-xs font-bold text-slate-800 dark:text-slate-100">{signer.label}</h4>
         {signer.nameKey && (
           <label className="block text-xs text-slate-600 dark:text-slate-300">
@@ -282,26 +310,26 @@ export const DocumentStudio: React.FC = () => {
           </div>
 
           {selectedDocument.headingKey && (
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
+            <label id="document-editor-heading" className={`block rounded-lg p-2 text-xs font-bold text-slate-700 dark:text-slate-200 ${selectedSection === 'heading' ? 'ring-2 ring-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20' : ''}`}>
               Document heading
               <input value={readValue(selectedDocument.headingKey)} onChange={(event) => setValue(selectedDocument.headingKey!, event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-800" maxLength={200} />
             </label>
           )}
 
           {selectedDocument.frontHeaderKey && (
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
+            <label id="document-editor-frontHeader" className={`block rounded-lg p-2 text-xs font-bold text-slate-700 dark:text-slate-200 ${selectedSection === 'frontHeader' ? 'ring-2 ring-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20' : ''}`}>
               ID card front header
               <textarea rows={2} value={readValue(selectedDocument.frontHeaderKey)} onChange={(event) => setValue(selectedDocument.frontHeaderKey!, event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-800" maxLength={500} />
             </label>
           )}
           {selectedDocument.backHeaderKey && (
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
+            <label id="document-editor-backHeader" className={`block rounded-lg p-2 text-xs font-bold text-slate-700 dark:text-slate-200 ${selectedSection === 'backHeader' ? 'ring-2 ring-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20' : ''}`}>
               ID card reverse header
               <textarea rows={2} value={readValue(selectedDocument.backHeaderKey)} onChange={(event) => setValue(selectedDocument.backHeaderKey!, event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-800" maxLength={500} />
             </label>
           )}
 
-          <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
+          <label id="document-editor-body" className={`block rounded-lg p-2 text-xs font-bold text-slate-700 dark:text-slate-200 ${selectedSection === 'body' ? 'ring-2 ring-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20' : ''}`}>
             Document body template
             <textarea rows={12} value={readValue(selectedDocument.bodyKey)} onChange={(event) => setValue(selectedDocument.bodyKey, event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 font-mono text-xs leading-6 dark:border-slate-700 dark:bg-slate-800" maxLength={50000} placeholder="Write the document wording here. Use placeholders such as {{fullName}}, {{matricNumber}}, {{programmeName}}, {{departmentName}} and {{session}}." />
           </label>
@@ -314,7 +342,7 @@ export const DocumentStudio: React.FC = () => {
             <p className="mt-2 text-[11px] text-slate-500">These are preview examples only. Actual documents continue to use their own verified student, academic or payment records.</p>
           </div>
 
-          <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
+          <label id="document-editor-footer" className={`block rounded-lg p-2 text-xs font-bold text-slate-700 dark:text-slate-200 ${selectedSection === 'footer' ? 'ring-2 ring-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20' : ''}`}>
             Document footer
             <textarea rows={4} value={readValue(selectedDocument.footerKey)} onChange={(event) => setValue(selectedDocument.footerKey, event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-xs leading-5 dark:border-slate-700 dark:bg-slate-800" maxLength={50000} />
           </label>
@@ -323,7 +351,7 @@ export const DocumentStudio: React.FC = () => {
             <h3 className="text-xs font-black uppercase tracking-wide text-slate-500">Signatures and official branding</h3>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">{selectedDocument.signers.map(renderSigner)}</div>
             {selectedDocument.stampKey && (
-              <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+              <div id="document-editor-stamp" className={`rounded-xl border border-slate-200 p-3 dark:border-slate-700 ${selectedSection === 'stamp' ? 'ring-2 ring-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20' : ''}`}>
                 <div className="mb-2 flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200"><ImagePlus className="h-4 w-4" /> Official stamp</div>
                 {readValue(selectedDocument.stampKey) && <img src={readValue(selectedDocument.stampKey)} alt="Official document stamp" className="mb-2 h-20 max-w-full object-contain" />}
                 <input aria-label="Official stamp image" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { void handleImageUpload(selectedDocument.stampKey!, event.target.files?.[0]); event.currentTarget.value = ''; }} className="block w-full text-xs" />
@@ -343,13 +371,13 @@ export const DocumentStudio: React.FC = () => {
               <div className="mx-auto grid max-w-[760px] grid-cols-1 gap-4 lg:grid-cols-2">
                 <article className="aspect-[1.586/1] overflow-hidden rounded-xl border border-slate-300 bg-white p-4 text-slate-900 shadow-xl">
                   <div className="flex h-full flex-col">
-                    <div className="flex items-center gap-2 border-b border-emerald-800 pb-2">
+                    {previewSection('frontHeader', <div className="flex items-center gap-2 border-b border-emerald-800 pb-2">
                       {logoUrl && <img src={logoUrl} alt="Institution logo" className="h-10 w-10 object-contain" />}
                       <div className="min-w-0 text-center">
                         <div className="whitespace-pre-wrap text-[9px] font-black leading-tight">{readValue(selectedDocument.frontHeaderKey) || institutionName}</div>
                         <div className="mt-0.5 text-[7px] text-slate-500">OFFICIAL STUDENT IDENTITY CARD</div>
                       </div>
-                    </div>
+                    </div>)}
                     <div className="flex flex-1 items-center gap-3 py-3">
                       <div className="flex h-20 w-16 shrink-0 items-center justify-center rounded border border-dashed border-slate-400 text-[8px] text-slate-400">PHOTO</div>
                       <div className="min-w-0 space-y-1 text-[9px]">
@@ -359,13 +387,13 @@ export const DocumentStudio: React.FC = () => {
                         <div>{SAMPLE_FIELDS.session}</div>
                       </div>
                     </div>
-                    <div className="border-t border-slate-200 pt-1 text-center text-[7px] text-slate-500">{substituteSampleFields(readValue(selectedDocument.footerKey)) || 'Property of the institution.'}</div>
+                    {previewSection('footer', <div className="border-t border-slate-200 pt-1 text-center text-[7px] text-slate-500">{substituteSampleFields(readValue(selectedDocument.footerKey)) || 'Property of the institution.'}</div>)}
                   </div>
                 </article>
                 <article className="aspect-[1.586/1] overflow-hidden rounded-xl border border-slate-300 bg-white p-4 text-slate-900 shadow-xl">
                   <div className="flex h-full flex-col">
-                    <div className="border-b border-emerald-800 pb-2 text-center text-[9px] font-black">{readValue(selectedDocument.backHeaderKey) || institutionName}</div>
-                    <div className="flex-1 whitespace-pre-wrap py-3 text-[9px] leading-relaxed">{bodyPreview || 'Student card terms and verification information appear here.'}</div>
+                    {previewSection('backHeader', <div className="border-b border-emerald-800 pb-2 text-center text-[9px] font-black">{readValue(selectedDocument.backHeaderKey) || institutionName}</div>)}
+                    {previewSection('body', <div className="min-h-16 flex-1 whitespace-pre-wrap py-3 text-[9px] leading-relaxed">{bodyPreview || 'Student card terms and verification information appear here.'}</div>)}
                     <div className="flex items-end justify-between gap-2">
                       <div className="text-[7px] text-slate-500">{institutionAddress}</div>
                       {selectedDocument.stampKey && readValue(selectedDocument.stampKey) && <img src={readValue(selectedDocument.stampKey)} alt="Official stamp" className="h-12 w-12 object-contain" />}
@@ -375,7 +403,7 @@ export const DocumentStudio: React.FC = () => {
               </div>
             ) : (
               <article className="relative mx-auto flex min-h-[760px] w-full max-w-[720px] flex-col overflow-hidden bg-white px-8 py-10 text-slate-900 shadow-xl sm:px-12 sm:py-14">
-                <header className="border-b-2 border-emerald-900 pb-4 text-center">
+                {previewSection('heading', <header className="border-b-2 border-emerald-900 pb-4 text-center">
                   <div className="flex items-center justify-center gap-3">
                     {logoUrl && <img src={logoUrl} alt="Institution logo" className="h-14 w-14 object-contain" />}
                     <div>
@@ -384,22 +412,20 @@ export const DocumentStudio: React.FC = () => {
                       <div className="mt-1 text-[9px] font-semibold tracking-wide text-emerald-800">OFFICIAL INSTITUTIONAL DOCUMENT</div>
                     </div>
                   </div>
-                </header>
-                <h3 className="mt-8 text-center text-base font-black uppercase tracking-wide sm:text-lg">{previewHeading}</h3>
-                <div className="mt-8 flex-1 whitespace-pre-wrap text-[11px] leading-7 sm:text-xs">{bodyPreview || 'Your document body will appear here as you type in the editor.'}</div>
+                </header>)}
+                {previewSection('heading', <h3 className="mt-8 text-center text-base font-black uppercase tracking-wide sm:text-lg">{previewHeading}</h3>)}
+                {previewSection('body', <div className="mt-8 min-h-24 flex-1 whitespace-pre-wrap text-[11px] leading-7 sm:text-xs">{bodyPreview || 'Your document body will appear here as you type in the editor.'}</div>)}
                 <div className="mt-8 grid grid-cols-2 gap-6">
-                  {selectedDocument.signers.map((signer) => (
-                    <div key={signer.imageKey} className="min-w-0 text-center">
+                  {selectedDocument.signers.map((signer) => previewSection(`signer-${signer.imageKey}`, <div className="min-w-0 text-center">
                       {readValue(signer.imageKey) && <img src={readValue(signer.imageKey)} alt={signer.label + ' signature'} className="mx-auto mb-1 h-12 max-w-full object-contain" />}
                       <div className="border-t border-slate-500 pt-1 text-[10px] font-bold">{readValue(signer.nameKey) || signer.label}</div>
                       <div className="text-[9px] text-slate-500">{readValue(signer.titleKey) || signer.label}</div>
-                    </div>
-                  ))}
+                    </div>))}
                 </div>
-                <div className="mt-5 flex items-end justify-between gap-4 border-t border-slate-200 pt-3">
+                {previewSection('footer', <div className="mt-5 flex items-end justify-between gap-4 border-t border-slate-200 pt-3">
                   <div className="max-w-[75%] whitespace-pre-wrap text-[9px] leading-4 text-slate-500">{substituteSampleFields(readValue(selectedDocument.footerKey))}</div>
                   {selectedDocument.stampKey && readValue(selectedDocument.stampKey) && <img src={readValue(selectedDocument.stampKey)} alt="Official stamp" className="h-16 w-16 shrink-0 object-contain" />}
-                </div>
+                </div>)}
                 <div className="pointer-events-none absolute bottom-1/2 left-0 right-0 -rotate-12 text-center text-4xl font-black tracking-[0.2em] text-slate-200/70">PREVIEW</div>
               </article>
             )}
