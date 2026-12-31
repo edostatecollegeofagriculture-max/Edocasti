@@ -115,6 +115,7 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
     settings?.institutionName || 'Edo State College of Agriculture, Science and Technology, Iguoriakhi';
   const shortName = settings?.shortName || 'EDOCASTI';
   const currentSession = settings?.currentSession || '2025/2026';
+  const isCurrentCmsPreview = data?.__currentCmsPreview === true;
 
   const hasStudentIdCardSnapshot = resultSlipSnapshot?.docType === 'STUDENT_ID';
   const studentIdCardSettings = {
@@ -247,7 +248,6 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
     person.decisionAt ||
     person.createdAt;
 
-  const isCurrentCmsPreview = data?.__currentCmsPreview === true;
 
   const transcriptBranding = type === 'TRANSCRIPT' ? data?.brandingSnapshot || null : null;
   const statementOfResultBranding = type === 'STATEMENT_OF_RESULT' ? data?.brandingSnapshot || null : null;
