@@ -192,7 +192,7 @@ export const StudentIdCard: React.FC<Props> = ({
               >
                 {settings?.studentIdCardHeader?.trim() ? (
                   <div
-                    className="text-[10px] sm:text-[12px] font-black uppercase tracking-wide text-white leading-snug whitespace-pre-line"
+                    className="text-[10px] sm:text-[12px] font-black uppercase tracking-wide text-white leading-snug whitespace-pre-line" data-studio-section="frontHeader"
                     style={{ textAlign: 'center', whiteSpace: 'pre-line' }}
                   >
                     {settings.studentIdCardHeader.trim()}
@@ -284,7 +284,7 @@ export const StudentIdCard: React.FC<Props> = ({
 
             <div className="relative z-10 flex items-center justify-between gap-2 bg-emerald-950 text-white px-4 py-3 border-b border-amber-400/40">
               {(settings?.studentIdCardBackHeader?.trim() || settings?.shortName?.trim()) ? (
-                <div className="text-[9px] sm:text-[11px] font-black tracking-widest uppercase text-emerald-100">
+                <div className="text-[9px] sm:text-[11px] font-black tracking-widest uppercase text-emerald-100" data-studio-section="backHeader">
                   {settings?.studentIdCardBackHeader?.trim() || settings?.shortName?.trim()}
                 </div>
               ) : (
@@ -315,7 +315,7 @@ export const StudentIdCard: React.FC<Props> = ({
                 )}
 
                 {footer && (
-                  <div className="clear-both mt-3 pt-2 border-t border-emerald-200 text-slate-600">
+                  <div className="clear-both mt-3 pt-2 border-t border-emerald-200 text-slate-600" data-studio-section="footer">
                     {renderCmsContent(
                       resolveTemplate(footer),
                       'text-[7px] sm:text-[9px] leading-relaxed'
