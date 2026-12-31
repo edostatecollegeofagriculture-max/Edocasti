@@ -22,9 +22,11 @@ interface Props {
   type: PrintDocumentType;
   data: any;
   settings: InstitutionSettings | null;
+  studioPreview?: boolean;
+  onStudioSectionSelect?: (section: string) => void;
 }
 
-export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, settings }) => {
+export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, settings, studioPreview = false, onStudioSectionSelect }) => {
   const docRef = useRef<HTMLDivElement | null>(null);
   const [resultSlipSnapshot, setResultSlipSnapshot] = React.useState<any>(null);
   const [resultSlipSnapshotLoading, setResultSlipSnapshotLoading] = React.useState(false);
@@ -67,7 +69,7 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
 
   // Prepare the Student ID branding snapshot as soon as its document window opens.
   React.useEffect(() => {
-    if (!isOpen || !data || type !== 'STUDENT_ID') return;
+    if (!isOpen || !data || type !== 'STUDENT_ID' || studioPreview) return;
     if (resultSlipSnapshot?.docType === 'STUDENT_ID') return;
 
     let cancelled = false;
@@ -105,7 +107,7 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
     return () => {
       cancelled = true;
     };
-  }, [isOpen, type, data, resultSlipSnapshot]);
+  }, [isOpen, type, data, resultSlipSnapshot, studioPreview]);
 
   if (!isOpen || !data) return null;
 
@@ -207,7 +209,7 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
     typeof data.admissionLetterTemplateSnapshot === 'string' &&
     data.admissionLetterTemplateSnapshot.trim()
       ? data.admissionLetterTemplateSnapshot
-      : null;
+      : (isCurrentCmsPreview ? String(settings?.admissionLetterTemplate || '') : null);
   const admissionLevel = String(
     data.certificationLevel || person.certificationLevel || data.level || person.level || ''
   );
@@ -825,9 +827,9 @@ const printStudentIdCard = () => {
           }
         }
       `}</style>
-      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col border border-slate-200 dark:border-slate-800">
+      <div className={`${studioPreview ? 'bg-white w-full max-w-none' : 'bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col border border-slate-200 dark:border-slate-800'}`}>
         {/* Modal Controls (Not printed) */}
-        <div className="no-print p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-slate-900 rounded-t-2xl">
+        {!studioPreview && <div className="no-print p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-slate-900 rounded-t-2xl">
           <div className="flex items-center gap-2">
             <Shield className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
             <span className="font-semibold text-slate-800 dark:text-slate-100 text-sm">
@@ -857,11 +859,11 @@ const printStudentIdCard = () => {
               <X className="w-5 h-5" />
             </button>
           </div>
-        </div>
+        </div>}
 
         {/* Printable Document Area */}
         <div ref={docRef} className={`p-6 sm:p-8 overflow-y-auto print:p-0 print:m-0 bg-white text-slate-900 ${type === 'STUDENT_ID' ? 'student-id-print-only' : ''}`} id="printable-slip">
-          {isCurrentCmsPreview && (
+          {(isCurrentCmsPreview || studioPreview) && (
             <div className="mb-5 border-2 border-amber-600 bg-amber-50 p-3 text-center text-sm font-black tracking-wide text-amber-900">
               CURRENT CMS PREVIEW - NOT AN ISSUED DOCUMENT
             </div>
@@ -1347,9 +1349,9 @@ const printStudentIdCard = () => {
                 <h2 className="text-base font-bold text-slate-900 uppercase underline">
                   Official Statement of Academic Results
                 </h2>
-                {(resultSlipSnapshot?.template || '').trim() && (
+                {(isCurrentCmsPreview ? settings?.resultSlipTemplate : resultSlipSnapshot?.template || '').trim() && (
                   <div className="my-3 text-sm text-slate-700 whitespace-pre-line">
-                    {(resultSlipSnapshot?.template || '')
+                    {(isCurrentCmsPreview ? settings?.resultSlipTemplate : resultSlipSnapshot?.template || '')
                       .replace(/\{\{fullName\}\}/g, data?.student?.fullName || data?.fullName || '')
                       .replace(/\{\{matricNumber\}\}/g, data?.student?.matricNumber || data?.matricNumber || '')
                       .replace(/\{\{programmeName\}\}/g, data?.student?.programmeName || data?.programmeName || '')
