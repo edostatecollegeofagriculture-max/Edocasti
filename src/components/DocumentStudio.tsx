@@ -3,7 +3,7 @@ import { Eye, FileText, ImagePlus, Save, CheckCircle2, AlertCircle, RotateCcw } 
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { readImageFileAsDataUrl } from '../utils/imageUpload';
-import { PrintSlipModal, PrintDocumentType } from './PrintSlipModal';
+import { PrintSlipModal, type PrintDocumentType } from './PrintSlipModal';
 type SignerDefinition = {
   label: string;
   nameKey?: string;
