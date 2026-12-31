@@ -960,6 +960,12 @@ apiRouter.put(
       'resultSlipRegistrarTitle',
       'resultSlipExamOfficerName',
       'resultSlipExamOfficerTitle',
+      'statementOfResultTemplate',
+      'statementOfResultFooter',
+      'statementOfResultRegistrarName',
+      'statementOfResultRegistrarTitle',
+      'statementOfResultExamOfficerName',
+      'statementOfResultExamOfficerTitle',
       'studentIdCardHeader',
       'studentIdCardBackHeader',
       'studentIdCardTemplate',
@@ -990,6 +996,9 @@ apiRouter.put(
       'resultSlipRegistrarSignatureUrl',
       'resultSlipExamOfficerSignatureUrl',
       'resultSlipSchoolStampUrl',
+      'statementOfResultRegistrarSignatureUrl',
+      'statementOfResultExamOfficerSignatureUrl',
+      'statementOfResultSchoolStampUrl',
       'studentIdCardRegistrarSignatureUrl',
       'studentIdCardRectorSignatureUrl',
       'studentIdCardSchoolStampUrl',
@@ -999,7 +1008,14 @@ apiRouter.put(
       'finalCertificateRegistrarSignatureUrl',
       'finalCertificateRectorSignatureUrl',
       'finalCertificateSchoolStampUrl',
-    ]);
+          'paymentReceiptHeading',
+      'paymentReceiptTemplate',
+      'paymentReceiptFooter',
+      'paymentReceiptBursarName',
+      'paymentReceiptBursarTitle',
+      'paymentReceiptBursarSignatureUrl',
+      'paymentReceiptSchoolStampUrl',
+]);
 
     const booleanFields = new Set([
       'admissionsOpen',
@@ -1042,6 +1058,9 @@ apiRouter.put(
       'resultSlipRegistrarSignatureUrl',
       'resultSlipExamOfficerSignatureUrl',
       'resultSlipSchoolStampUrl',
+      'statementOfResultRegistrarSignatureUrl',
+      'statementOfResultExamOfficerSignatureUrl',
+      'statementOfResultSchoolStampUrl',
       'studentIdCardRegistrarSignatureUrl',
       'studentIdCardRectorSignatureUrl',
       'studentIdCardSchoolStampUrl',
@@ -1052,7 +1071,9 @@ apiRouter.put(
       'finalCertificateRectorSignatureUrl',
       'finalCertificateSchoolStampUrl',
           'nigeriaLocationDataJson',
-        ]);
+              'paymentReceiptBursarSignatureUrl',
+      'paymentReceiptSchoolStampUrl',
+]);
 
         const maxLength = largeFields.has(key) ? 5000000 : 50000;
 
@@ -9110,7 +9131,15 @@ apiRouter.post(
       return res.status(403).json({ success: false, message: 'Invalid application-fee verification credential.' });
     }
     if (String(payment.status || '').toUpperCase() === 'PAID' && payment.verificationSource === 'PAYSTACK_SERVER_API' && payment.verifiedAt) {
-      return res.json({ success: true, verified: true, reference, email: payment.email, level: payment.level, amount: payment.amount });
+      return res.json({
+        success: true,
+        verified: true,
+        reference,
+        email: payment.email,
+        level: payment.level,
+        amount: payment.amount,
+        receiptCmsSnapshot: payment.receiptCmsSnapshot,
+      });
     }
     if (payment.usedAt) {
       return res.status(409).json({ success: false, message: 'This payment credential has already been used to submit an application.' });
@@ -9156,6 +9185,21 @@ apiRouter.post(
       payment.providerTransactionId = transaction.id === undefined ? undefined : String(transaction.id);
       payment.channel = transaction.channel || undefined;
       payment.gatewayResponse = transaction.gateway_response || undefined;
+
+      // Preserve the receipt CMS at successful application-fee verification.
+      if (!payment.receiptCmsSnapshot) {
+        const receiptSettings = state.settings || {};
+        payment.receiptCmsSnapshot = {
+          paymentReceiptHeading: String(receiptSettings.paymentReceiptHeading || ''),
+          paymentReceiptTemplate: String(receiptSettings.paymentReceiptTemplate || ''),
+          paymentReceiptFooter: String(receiptSettings.paymentReceiptFooter || ''),
+          paymentReceiptBursarName: String(receiptSettings.paymentReceiptBursarName || ''),
+          paymentReceiptBursarTitle: String(receiptSettings.paymentReceiptBursarTitle || ''),
+          paymentReceiptBursarSignatureUrl: String(receiptSettings.paymentReceiptBursarSignatureUrl || ''),
+          paymentReceiptSchoolStampUrl: String(receiptSettings.paymentReceiptSchoolStampUrl || ''),
+        };
+      }
+
       try {
         db.saveState();
         db.logAudit({
@@ -9176,7 +9220,19 @@ apiRouter.post(
         });
       }
 
-      return res.json({ success: true, verified: true, reference, email: payment.email, level: payment.level, amount: payment.amount });
+      return res.json({
+        success: true,
+        verified: true,
+        reference,
+        email: payment.email,
+        level: payment.level,
+        amount: payment.amount,
+        paidAt: payment.verifiedAt || '',
+        channel: payment.channel || 'Paystack',
+        providerReference: payment.providerTransactionId || reference,
+        verifiedBy: payment.verificationSource || 'PAYSTACK_SERVER_API',
+        receiptCmsSnapshot: payment.receiptCmsSnapshot || null
+      });
     } catch (error: any) {
       return res.status(502).json({ success: false, verified: false, message: error?.message || 'Paystack verification is temporarily unavailable.' });
     }    finally {

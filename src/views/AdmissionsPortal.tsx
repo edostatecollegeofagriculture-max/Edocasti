@@ -300,6 +300,7 @@ const [documentViewerLoading, setDocumentViewerLoading] = useState(false);
   const [applicantSignature, setApplicantSignature] = useState('');
   const [applicationFeePaymentCredential, setApplicationFeePaymentCredential] = useState('');
   const [applicationFeePaymentVerified, setApplicationFeePaymentVerified] = useState(false);
+  const [applicationFeeReceiptData, setApplicationFeeReceiptData] = useState<any>(null);
 
   const isStaff =
     !forceApplicantView &&
@@ -1363,6 +1364,34 @@ const countCredits = (s1: OLevelSitting, s2?: OLevelSitting | null) => {
         setAppFeeRef(reference);
         setApplicationFeePaymentCredential(credential);
         setApplicationFeePaymentVerified(true);
+        const applicantReceiptName = [
+          personal.firstName,
+          personal.middleName,
+          personal.lastName
+        ].filter(Boolean).join(' ').trim();
+
+        setApplicationFeeReceiptData({
+          reference: res.reference,
+          providerReference: res.providerReference || res.reference,
+          amount: res.amount,
+          channel: res.channel || 'Paystack',
+          paidAt: res.paidAt || '',
+          verifiedBy: res.verifiedBy || 'EDOCASTI Payment Verification',
+          status: 'VERIFIED',
+          feeName: `Application Fee (${res.level})`,
+          feeTitle: `Application Fee (${res.level})`,
+          feeDescription: `Application Fee (${res.level})`,
+          receiptDetails: {
+            studentName: applicantReceiptName || res.email,
+            payerName: applicantReceiptName || res.email,
+            feeDescription: `Application Fee (${res.level})`
+          },
+          student: {
+            fullName: applicantReceiptName || res.email,
+            email: res.email
+          },
+          receiptCmsSnapshot: res.receiptCmsSnapshot
+        });
         setPersonal((prev) => ({ ...prev, email: prev.email || res.email || '' }));
         setAppFeeLevel(res.level);
         setCertLevel(res.level);
@@ -3398,7 +3427,18 @@ Next
                             {applicationFeePaymentVerified ? 'Payment verified by EDOCASTI' : 'Payment verification required'}
                           </div>
                           {applicationFeePaymentVerified ? (
-                            <p className="text-xs text-slate-700">Reference: <span className="font-mono font-semibold">{appFeeRef}</span>. You may continue to preview and submit your application.</p>
+                            <div className="space-y-2">
+                              <p className="text-xs text-slate-700">Reference: <span className="font-mono font-semibold">{appFeeRef}</span>. You may continue to preview and submit your application.</p>
+                              {applicationFeeReceiptData && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenPrintModal('PAYMENT_RECEIPT', applicationFeeReceiptData)}
+                                  className="px-3 py-2 text-xs font-bold rounded-lg bg-emerald-800 text-white hover:bg-emerald-900"
+                                >
+                                  View Application Fee Receipt
+                                </button>
+                              )}
+                            </div>
                           ) : (
                             <p className="text-xs text-slate-600">Use the Pay Application Fee button to complete checkout. This step will become available after Paystack confirms successful payment.</p>
                           )}

@@ -677,6 +677,19 @@ class ApiService {
       email: string;
       level: 'Basic' | 'ND' | 'HND';
       amount: number;
+      paidAt?: string;
+      channel?: string;
+      providerReference?: string;
+      verifiedBy?: string;
+      receiptCmsSnapshot?: {
+        paymentReceiptHeading?: string;
+        paymentReceiptTemplate?: string;
+        paymentReceiptFooter?: string;
+        paymentReceiptBursarName?: string;
+        paymentReceiptBursarTitle?: string;
+        paymentReceiptBursarSignatureUrl?: string;
+        paymentReceiptSchoolStampUrl?: string;
+      };
     }>('/admissions/application-fee/paystack/verify', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -1152,11 +1165,11 @@ class ApiService {
     return this.request<{ success: boolean; documents: any[] }>('/documents-v2');
   }
 
-  getDocumentEligibility(studentId: string, type: 'TRANSCRIPT' | 'FINAL_CERTIFICATE') {
+  getDocumentEligibility(studentId: string, type: 'TRANSCRIPT' | 'FINAL_CERTIFICATE' | 'STATEMENT_OF_RESULT') {
     return this.request<{
       success: boolean;
       studentId: string;
-      docType: 'TRANSCRIPT' | 'FINAL_CERTIFICATE';
+      docType: 'TRANSCRIPT' | 'FINAL_CERTIFICATE' | 'STATEMENT_OF_RESULT';
       alreadyIssued: boolean;
       existingDocument: any | null;
       currentStage: string;
@@ -1212,7 +1225,7 @@ class ApiService {
 
   generateDocument(payload: {
     studentId: string;
-    type: 'TRANSCRIPT' | 'FINAL_CERTIFICATE';
+    type: 'TRANSCRIPT' | 'FINAL_CERTIFICATE' | 'STATEMENT_OF_RESULT';
     remarks?: string;
     classification?: string;
   }) {

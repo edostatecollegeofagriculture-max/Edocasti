@@ -73,8 +73,13 @@ documentsV2Router.get(
   async (req: AuthenticatedRequest, res: Response) => {
     const studentId = String(req.params.studentId || '').trim();
     const rawType = String(req.query.type || 'TRANSCRIPT').toUpperCase();
-    const docType: 'TRANSCRIPT' | 'FINAL_CERTIFICATE' =
-      rawType === 'FINAL_CERTIFICATE' ? 'FINAL_CERTIFICATE' : 'TRANSCRIPT';
+      if (!['TRANSCRIPT', 'FINAL_CERTIFICATE', 'STATEMENT_OF_RESULT'].includes(rawType)) {
+        res.status(400); return await sendJsonAfterPersistence(res, {
+          success: false,
+          message: 'Document type must be TRANSCRIPT, FINAL_CERTIFICATE or STATEMENT_OF_RESULT.',
+        });
+      }
+      const docType = rawType as 'TRANSCRIPT' | 'FINAL_CERTIFICATE' | 'STATEMENT_OF_RESULT';
 
     const state = db.getState();
     const student = (state.students || []).find((s: any) => s.id === studentId);
@@ -99,7 +104,7 @@ documentsV2Router.get(
         Number(item.balance) > 0
       );
       const acceptance = obligations.find((item: any) => String(item.fee_code || '') === 'ACCEPTANCE_FEE');
-      if (!acceptance || Number(acceptance.balance) > 0) {
+      if (docType === 'FINAL_CERTIFICATE' && (!acceptance || Number(acceptance.balance) > 0)) {
         blockingItems.push({
           id: acceptance?.id || 'ACCEPTANCE_FEE',
           fee_name_snapshot: acceptance?.fee_name_snapshot || 'Admission Acceptance Fee',
@@ -395,10 +400,10 @@ documentsV2Router.post(
       });
     }
 
-    if (!studentId || (docType !== 'TRANSCRIPT' && docType !== 'FINAL_CERTIFICATE')) {
+    if (!studentId || !['TRANSCRIPT', 'FINAL_CERTIFICATE', 'STATEMENT_OF_RESULT'].includes(String(docType))) {
       res.status(400); return await sendJsonAfterPersistence(res, {
         success: false,
-        message: 'Valid studentId and document type (TRANSCRIPT or FINAL_CERTIFICATE) are required.',
+        message: 'Valid studentId and document type (TRANSCRIPT, FINAL_CERTIFICATE or STATEMENT_OF_RESULT) are required.',
       });
     }
 
@@ -416,7 +421,7 @@ documentsV2Router.post(
       (d: any) => d.studentId === studentId && d.type === docType
     );
     if (existing && (db.getDatabaseAdapter() !== 'mysql' || docType === 'FINAL_CERTIFICATE')) {
-      const label = docType === 'TRANSCRIPT' ? 'Transcript' : 'Final Certificate';
+      const label = docType === 'TRANSCRIPT' ? 'Transcript' : docType === 'STATEMENT_OF_RESULT' ? 'Statement of Result' : 'Final Certificate';
       res.status(409); return await sendJsonAfterPersistence(res, {
         success: false,
         message: `${label} has already been generated for this student.`,
@@ -499,7 +504,7 @@ documentsV2Router.post(
         Number(item.balance) > 0
       );
       const acceptance = obligations.find((item: any) => String(item.fee_code || '') === 'ACCEPTANCE_FEE');
-      if (!acceptance || Number(acceptance.balance) > 0) {
+      if (docType === 'FINAL_CERTIFICATE' && (!acceptance || Number(acceptance.balance) > 0)) {
         blocking.push({
           id: acceptance?.id || 'ACCEPTANCE_FEE',
           fee_name_snapshot: acceptance?.fee_name_snapshot || 'Admission Acceptance Fee',
@@ -511,7 +516,7 @@ documentsV2Router.post(
         res.status(409); return await sendJsonAfterPersistence(res, {
           success: false,
           code: 'COMPULSORY_FEES_OUTSTANDING',
-          message: 'Document requests require all compulsory student fee obligations, including the acceptance fee, to be fully settled.',
+          message: 'Document requests require all outstanding compulsory student fee obligations to be fully settled.',
           blockingItems: blocking.map((item: any) => ({
             id: item.id,
             title: item.fee_name_snapshot,
@@ -554,7 +559,7 @@ documentsV2Router.post(
         res.status(409); return await sendJsonAfterPersistence(res, {
           success: false,
           code: 'DOCUMENT_REQUEST_ALREADY_EXISTS',
-          message: 'A transcript request is already awaiting payment or release. Complete that request before starting another.',
+          message: 'A ' + (docType === 'TRANSCRIPT' ? 'Transcript' : 'Statement of Result') + ' request is already awaiting payment or release. Complete that request before starting another.',
           documentId: request.documentId,
           feeObligationId: request.obligationId,
           balance: request.balance,
@@ -563,7 +568,23 @@ documentsV2Router.post(
 
       const currentSession = String(student.graduationSession || student.progressionSession || state.settings?.currentSession || '2026/2027');
       const brandingSettings = state.settings || {};
-      const brandingSnapshot = docType === 'TRANSCRIPT'
+      const brandingSnapshot = docType === 'STATEMENT_OF_RESULT'
+        ? {
+            template: brandingSettings.statementOfResultTemplate || '',
+            footer: brandingSettings.statementOfResultFooter || '',
+            registrar: {
+              name: (state.users || []).find((user: any) => user.role === 'REGISTRAR' && user.isActive !== false)?.fullName || '',
+              title: brandingSettings.statementOfResultRegistrarTitle || '',
+              signatureUrl: brandingSettings.statementOfResultRegistrarSignatureUrl || '',
+            },
+            examOfficer: {
+              name: (state.users || []).find((user: any) => user.role === 'EXAM_OFFICER' && user.isActive !== false)?.fullName || '',
+              title: brandingSettings.statementOfResultExamOfficerTitle || '',
+              signatureUrl: brandingSettings.statementOfResultExamOfficerSignatureUrl || '',
+            },
+            schoolStampUrl: brandingSettings.statementOfResultSchoolStampUrl || '',
+          }
+        : docType === 'TRANSCRIPT'
         ? {
             template: brandingSettings.transcriptTemplate || '',
             footer: brandingSettings.transcriptFooter || '',
@@ -595,7 +616,7 @@ documentsV2Router.post(
             schoolStampUrl: brandingSettings.finalCertificateSchoolStampUrl || '',
           };
       const issuedList: any[] = Array.isArray(state.issuedDocuments) ? state.issuedDocuments : (state.issuedDocuments = []);
-      const prefix = docType === 'TRANSCRIPT' ? 'TRN' : 'CERT';
+      const prefix = docType === 'TRANSCRIPT' ? 'TRN' : docType === 'STATEMENT_OF_RESULT' ? 'SOR' : 'CERT';
       const year = new Date().getUTCFullYear();
       const docNumber = `${prefix}/EDOCASTI/${year}/${String(issuedList.length + 1).padStart(4, '0')}`;
       const cgpaVal = Number(student.cgpa || 0);
@@ -615,7 +636,7 @@ documentsV2Router.post(
         type: docType,
         brandingSnapshot,
         documentNumber: docNumber,
-        title: docType === 'TRANSCRIPT' ? 'Official Academic Transcript' : 'Final Diploma / Graduation Certificate',
+        title: docType === 'TRANSCRIPT' ? 'Official Academic Transcript' : docType === 'STATEMENT_OF_RESULT' ? 'Official Statement of Result' : 'Final Diploma / Graduation Certificate',
         session: docType === 'FINAL_CERTIFICATE' ? (student.graduationSession || currentSession) : currentSession,
         graduationDate: student.graduationDate || undefined,
         cgpa: cgpaVal,
@@ -730,7 +751,23 @@ documentsV2Router.post(
     }
 
     const settings = state.settings || {};
-    const brandingSnapshot = docType === 'TRANSCRIPT'
+    const brandingSnapshot = docType === 'STATEMENT_OF_RESULT'
+      ? {
+          template: settings.statementOfResultTemplate || '',
+          footer: settings.statementOfResultFooter || '',
+          registrar: {
+            name: (state.users || []).find((user: any) => user.role === 'REGISTRAR' && user.isActive !== false)?.fullName || '',
+            title: settings.statementOfResultRegistrarTitle || '',
+            signatureUrl: settings.statementOfResultRegistrarSignatureUrl || '',
+          },
+          examOfficer: {
+            name: (state.users || []).find((user: any) => user.role === 'EXAM_OFFICER' && user.isActive !== false)?.fullName || '',
+            title: settings.statementOfResultExamOfficerTitle || '',
+            signatureUrl: settings.statementOfResultExamOfficerSignatureUrl || '',
+          },
+          schoolStampUrl: settings.statementOfResultSchoolStampUrl || '',
+        }
+      : docType === 'TRANSCRIPT'
       ? {
           template: settings.transcriptTemplate || '',
           footer: settings.transcriptFooter || '',
@@ -776,8 +813,7 @@ documentsV2Router.post(
         title:
           catalogResolution.feeName ||
           (docType === 'TRANSCRIPT'
-            ? 'Official Academic Transcript Processing Fee'
-            : 'Final Graduation Certificate Issuance Fee'),
+            ? 'Official Academic Transcript Processing Fee' : docType === 'STATEMENT_OF_RESULT' ? 'Official Statement of Result Fee' : 'Final Graduation Certificate Issuance Fee'),
         amount: catalogResolution.amount,
         amountPaid: 0,
         status: 'UNPAID',
@@ -792,7 +828,7 @@ documentsV2Router.post(
 
     if (!Array.isArray(state.issuedDocuments)) state.issuedDocuments = [];
     const issuedList: any[] = state.issuedDocuments;
-    const prefix = docType === 'TRANSCRIPT' ? 'TRN' : 'CERT';
+    const prefix = docType === 'TRANSCRIPT' ? 'TRN' : docType === 'STATEMENT_OF_RESULT' ? 'SOR' : 'CERT';
     const year = new Date().getUTCFullYear();
     const docNumber = `${prefix}/EDOCASTI/${year}/${String(issuedList.length + 1).padStart(4, '0')}`;
     const cgpaVal = Number(student.cgpa || 0);
@@ -817,10 +853,7 @@ documentsV2Router.post(
       type: docType,
       brandingSnapshot,
       documentNumber: docNumber,
-      title:
-        docType === 'TRANSCRIPT'
-          ? 'Official Academic Transcript'
-          : 'Final Diploma / Graduation Certificate',
+      title: docType === 'TRANSCRIPT' ? 'Official Academic Transcript' : docType === 'STATEMENT_OF_RESULT' ? 'Official Statement of Result' : 'Final Diploma / Graduation Certificate',
       session: docType === 'FINAL_CERTIFICATE' ? (student.graduationSession || currentSession) : currentSession,
       graduationDate: student.graduationDate || undefined,
       cgpa: cgpaVal,

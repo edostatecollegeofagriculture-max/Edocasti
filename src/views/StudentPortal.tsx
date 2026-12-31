@@ -1701,10 +1701,10 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-5">
           <div>
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              Official Admission Letter, Transcripts &amp; Final Certificates
+              Official Admission Letter, Transcripts, Statements of Result &amp; Final Certificates
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Your admission letter is available without a fee after admission is accepted. Transcripts require processing fee settlement, and Final Certificates require both Admission Acceptance Fee clearance and certificate processing payment.
+              Your admission letter is available without a fee after admission is accepted. Transcripts and Statements of Result require their respective processing fee settlement. Final Certificates require both Admission Acceptance Fee clearance and certificate processing payment.
             </p>
           </div>
 
@@ -1865,7 +1865,7 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
               <FileText className="w-8 h-8 text-slate-400 mx-auto" />
               <div className="font-bold text-slate-700 dark:text-slate-200">No Official Documents Available Yet</div>
               <p>
-                Your admission letter will appear here after your admission is accepted. Transcripts and final certificates will appear when issued by the{' '}
+                Your admission letter will appear here after your admission is accepted. Transcripts, Statements of Result and final certificates will appear when issued by the{' '}
                 <strong>Office of the Registrar</strong>.
               </p>
             </div>
@@ -1980,7 +1980,9 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
                               ? 'Admission Letter'
                               : doc.type === 'TRANSCRIPT'
                                 ? 'Transcript'
-                                : 'Certificate'
+                                : doc.type === 'STATEMENT_OF_RESULT'
+                                  ? 'Statement of Result'
+                                  : 'Certificate'
                           }
                         </button>
                       ) : needsAcceptanceForDoc ? (

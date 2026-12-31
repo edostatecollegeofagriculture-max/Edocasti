@@ -13,7 +13,8 @@ export type PrintDocumentType =
   | 'RESULT_SLIP'
   | 'STUDENT_ID'
   | 'TRANSCRIPT'
-  | 'FINAL_CERTIFICATE';
+  | 'FINAL_CERTIFICATE'
+  | 'STATEMENT_OF_RESULT';
 
 interface Props {
   isOpen: boolean;
@@ -244,9 +245,41 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
     person.decisionAt ||
     person.createdAt;
 
-  const transcriptBranding = data?.brandingSnapshot || null;
-const certificateBranding = data?.brandingSnapshot || null;
+  const isCurrentCmsPreview = data?.__currentCmsPreview === true;
 
+  const transcriptBranding = type === 'TRANSCRIPT' ? data?.brandingSnapshot || null : null;
+  const statementOfResultBranding = type === 'STATEMENT_OF_RESULT' ? data?.brandingSnapshot || null : null;
+  const certificateBranding = type === 'FINAL_CERTIFICATE' ? data?.brandingSnapshot || null : null;
+
+  const resolveCurrentCmsTemplate = (template: unknown) =>
+    String(template || '').replace(
+      /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g,
+      (_match: string, key: string) => admissionLetterTemplateValues[key] ?? ''
+    );
+
+  const statementOfResultTemplate = resolveCurrentCmsTemplate(
+    isCurrentCmsPreview
+      ? settings?.statementOfResultTemplate
+      : statementOfResultBranding?.template
+  );
+
+
+  // Issued receipts use their saved CMS snapshot. Current-CMS previews use live settings.
+  const paymentReceiptCms = isCurrentCmsPreview
+    ? settings
+    : (data?.receiptCmsSnapshot || null);
+
+  const paymentReceiptHeading =
+    paymentReceiptCms?.paymentReceiptHeading ||
+    'Official Bursary Electronic Payment Receipt';
+
+  const paymentReceiptTemplate = resolveCurrentCmsTemplate(
+    paymentReceiptCms?.paymentReceiptTemplate
+  );
+
+  const paymentReceiptFooter = resolveCurrentCmsTemplate(
+    paymentReceiptCms?.paymentReceiptFooter
+  );
 const renderSnapshotStamp = (
   snapshot: any,
   fallbackUrl: string | undefined
@@ -828,6 +861,11 @@ const printStudentIdCard = () => {
 
         {/* Printable Document Area */}
         <div ref={docRef} className={`p-6 sm:p-8 overflow-y-auto print:p-0 print:m-0 bg-white text-slate-900 ${type === 'STUDENT_ID' ? 'student-id-print-only' : ''}`} id="printable-slip">
+          {isCurrentCmsPreview && (
+            <div className="mb-5 border-2 border-amber-600 bg-amber-50 p-3 text-center text-sm font-black tracking-wide text-amber-900">
+              CURRENT CMS PREVIEW - NOT AN ISSUED DOCUMENT
+            </div>
+          )}
           {type !== 'STUDENT_ID' && (
           <>
           {/* Institution Official Letterhead */}
@@ -1091,65 +1129,108 @@ const printStudentIdCard = () => {
           )}
 
           {type === 'PAYMENT_RECEIPT' && (
-            <div className="mt-6 space-y-4 text-slate-800 text-sm">
-              <div className="text-center py-1">
-                <h2 className="text-base font-bold text-emerald-900 uppercase underline">
-                  Official Bursary Electronic Payment Receipt
+            <div className="mt-6 space-y-5 text-slate-800 text-sm">
+              <div className="text-center border-b-2 border-emerald-900 pb-4">
+                <div className="text-[11px] font-bold tracking-[0.2em] text-emerald-800 uppercase">
+                  Edo State College of Agriculture, Science &amp; Technology
+                </div>
+                <div className="text-xs font-semibold tracking-widest text-slate-600 mt-1">
+                  IGUORIAKHI, EDO STATE, NIGERIA
+                </div>
+                <div className="text-[10px] tracking-wider text-slate-500 mt-1">
+                  KNOWLEDGE • INNOVATION • FOOD SECURITY
+                </div>
+                <h2 className="text-xl font-black text-emerald-950 uppercase tracking-wide mt-5">
+                  {paymentReceiptHeading || 'Official Payment Receipt'}
                 </h2>
-                <p className="text-xs text-slate-600 font-mono">Reference: {data.reference}</p>
-              </div>
-
-              <div className="bg-emerald-50 border border-emerald-200 p-4 rounded-xl flex items-center justify-between">
-                <div>
-                  <div className="text-xs text-emerald-800 font-semibold uppercase">Amount Paid</div>
-                  <div className="text-2xl font-black text-emerald-900 tabular-nums">
-                    ₦{Number(data.amount).toLocaleString('en-NG')}
+                {isCurrentCmsPreview && (
+                  <div className="mt-2 inline-block rounded-full bg-amber-100 text-amber-900 px-3 py-1 text-[10px] font-bold tracking-wider">
+                    CURRENT CMS PREVIEW — NOT AN ISSUED DOCUMENT
                   </div>
-                  <div className="text-[11px] text-emerald-700 mt-0.5">Status: VERIFIED &amp; CLEARED</div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-5 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <div className="text-[10px] uppercase tracking-widest font-bold text-emerald-800">
+                    Amount Received
+                  </div>
+                  <div className="text-3xl font-black text-emerald-950 tabular-nums mt-1">
+                    {'₦'}{Number(data.amount || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </div>
+                  <div className="text-xs font-bold text-emerald-800 mt-2">
+                    VERIFIED &amp; CLEARED
+                  </div>
                 </div>
-                <div className="p-3 bg-white rounded-lg border border-emerald-200 text-center">
-                  <CheckCircle className="w-8 h-8 text-emerald-600 mx-auto" />
-                  <span className="text-[10px] font-bold text-slate-600 mt-1 block">ELECTRONIC CONFIRMATION</span>
+                <div className="flex items-center gap-2 rounded-lg bg-white border border-emerald-200 px-3 py-2">
+                  <CheckCircle className="w-6 h-6 text-emerald-700" />
+                  <span className="text-[10px] font-bold text-emerald-900 uppercase">
+                    Payment Confirmed
+                  </span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 text-xs bg-slate-50 p-4 rounded-lg border border-slate-200">
-                <div>
-                  <span className="text-slate-500 block">Student Name:</span>
-                  <span className="font-bold text-slate-900">{data.receiptDetails?.studentName || studentName}</span>
+              {paymentReceiptTemplate.trim() && (
+                <div className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-700 leading-7 whitespace-pre-wrap">
+                  {paymentReceiptTemplate.split(/(\*\*[^*]+\*\*)/g).map((part: string, index: number) =>
+                    part.startsWith('**') && part.endsWith('**')
+                      ? <strong key={index} className="font-bold text-slate-900">{part.slice(2, -2)}</strong>
+                      : part
+                  )}
                 </div>
-                <div>
-                  <span className="text-slate-500 block">Matriculation Number:</span>
-                  <span className="font-mono font-bold text-slate-900">{data.receiptDetails?.matricNumber || matricNumber || '—'}</span>
-                </div>
-                <div className="col-span-2">
-                  <span className="text-slate-500 block">Payer Name:</span>
-                  <span className="font-semibold text-slate-900">{data.receiptDetails?.payerName || '—'}</span>
+              )}
+
+              <div className="space-y-2">
+                <h3 className="text-xs font-black tracking-widest text-emerald-900 uppercase border-b border-slate-200 pb-2">
+                  Student &amp; Payer Information
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-lg border border-slate-200 bg-white p-4 text-xs">
+                  <div>
+                    <span className="block text-slate-500 mb-1">Student Name</span>
+                    <span className="font-bold text-slate-900">
+                      {data.receiptDetails?.studentName || studentName || 'Not provided'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-slate-500 mb-1">Matriculation Number</span>
+                    <span className="font-mono font-bold text-slate-900">
+                      {data.receiptDetails?.matricNumber || matricNumber || 'Not applicable'}
+                    </span>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <span className="block text-slate-500 mb-1">Payer Name</span>
+                    <span className="font-semibold text-slate-900">
+                      {data.receiptDetails?.payerName || 'Not provided'}
+                    </span>
+                  </div>
                 </div>
               </div>
 
-              {/* Fee Item / Payment Description (required for official receipt clarity) */}
-              <div data-fee-item-section className="text-xs">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-900 mb-1">
-                  Fee Item / Payment Description
-                </div>
+              <div className="space-y-2">
+                <h3 className="text-xs font-black tracking-widest text-emerald-900 uppercase border-b border-slate-200 pb-2">
+                  Payment Breakdown
+                </h3>
                 {!data.receiptDetails?.feeDescription && Array.isArray(data.feeItems) && data.feeItems.length > 0 ? (
                   <div className="border border-slate-200 rounded-lg overflow-hidden">
-                    <table className="w-full text-left">
-                      <thead className="bg-emerald-900 text-white uppercase text-[10px]">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-emerald-950 text-white">
                         <tr>
-                          <th className="p-2">Fee Item</th>
-                          <th className="p-2">Description</th>
-                          <th className="p-2 text-right">Amount (₦)</th>
+                          <th className="p-3">Fee Item</th>
+                          <th className="p-3">Description</th>
+                          <th className="p-3 text-right">Amount</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-200 tabular-nums">
+                      <tbody className="divide-y divide-slate-200">
                         {data.feeItems.map((item: any, idx: number) => (
                           <tr key={item.feeCode || item.id || idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
-                            <td className="p-2 font-semibold text-slate-900">{item.feeName || 'Unallocated payment - see Bursary'}</td>
-                            <td className="p-2 text-slate-600">{item.description || '-'}</td>
-                            <td className="p-2 text-right font-bold text-slate-900">
-                              ₦{Number(item.amount || 0).toLocaleString('en-NG')}
+                            <td className="p-3 font-semibold text-slate-900">
+                              {item.feeName || 'Payment'}
+                            </td>
+                            <td className="p-3 text-slate-600">
+                              {item.description || '—'}
+                            </td>
+                            <td className="p-3 text-right font-bold tabular-nums">
+                              {'₦'}{Number(item.amount || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </td>
                           </tr>
                         ))}
@@ -1157,11 +1238,9 @@ const printStudentIdCard = () => {
                       {data.feeItems.length > 1 && (
                         <tfoot>
                           <tr className="bg-emerald-50 border-t-2 border-emerald-800">
-                            <td className="p-2 font-bold text-emerald-900" colSpan={2}>Total</td>
-                            <td className="p-2 text-right font-black text-emerald-900 tabular-nums">
-                              ₦{Number(
-                                data.feeItems.reduce((sum: number, it: any) => sum + Number(it.amount || 0), 0)
-                              ).toLocaleString('en-NG')}
+                            <td className="p-3 font-bold text-emerald-950" colSpan={2}>Total Received</td>
+                            <td className="p-3 text-right font-black text-emerald-950 tabular-nums">
+                              {'₦'}{Number(data.feeItems.reduce((sum: number, item: any) => sum + Number(item.amount || 0), 0)).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </td>
                           </tr>
                         </tfoot>
@@ -1169,55 +1248,99 @@ const printStudentIdCard = () => {
                     </table>
                   </div>
                 ) : (
-                  <div className="border border-slate-200 rounded-lg bg-slate-50 px-3 py-2 flex items-center justify-between gap-3">
+                  <div className="rounded-lg border border-slate-200 bg-white p-4 flex justify-between items-center gap-4 text-xs">
                     <div>
-                      <div className="font-semibold text-slate-900">
-                        {data.receiptDetails?.feeDescription || data.feeName || data.feeItem || data.description || 'Unallocated payment - see Bursary'}
+                      <div className="font-bold text-slate-900">
+                        {data.receiptDetails?.feeDescription || data.feeName || data.feeItem || data.description || 'Payment description not recorded'}
                       </div>
                       {data.feeCode && (
-                        <div className="text-[10px] font-mono text-slate-500 mt-0.5">Code: {data.feeCode}</div>
+                        <div className="text-[10px] text-slate-500 font-mono mt-1">
+                          Fee Code: {data.feeCode}
+                        </div>
                       )}
                     </div>
-                    <div className="text-right">
-                      <div className="text-[10px] uppercase text-slate-500">Amount</div>
-                      <div className="font-black text-slate-900 tabular-nums">
-                        ₦{Number(data.amount || 0).toLocaleString('en-NG')}
+                    <div className="text-right shrink-0">
+                      <div className="text-[10px] text-slate-500 uppercase">Amount</div>
+                      <div className="font-black text-slate-950 tabular-nums">
+                        {'₦'}{Number(data.amount || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </div>
                     </div>
                   </div>
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-3 text-xs bg-slate-50 p-4 rounded-lg border border-slate-200">
-                <div>
-                  <span className="text-slate-500 block">Payment Channel:</span>
-                  <span className="font-semibold text-slate-900">{data.channel || 'Remita'}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block">Provider Ref:</span>
-                  <span className="font-mono font-semibold text-slate-900">{data.providerReference || 'RRR-9201-9281'}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block">Date of Payment:</span>
-                  <span className="font-semibold text-slate-900">{new Date(data.paidAt || Date.now()).toLocaleString('en-GB')}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block">Reconciled By:</span>
-                  <span className="font-semibold text-slate-900">{data.verifiedBy || 'Bursary Revenue Reconciler'}</span>
+
+              <div className="space-y-2">
+                <h3 className="text-xs font-black tracking-widest text-emerald-900 uppercase border-b border-slate-200 pb-2">
+                  Transaction Verification
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs">
+                  <div>
+                    <span className="block text-slate-500 mb-1">Receipt Reference</span>
+                    <span className="font-mono font-bold text-slate-900 break-all">{data.reference || 'Not recorded'}</span>
+                  </div>
+                  <div>
+                    <span className="block text-slate-500 mb-1">Provider Reference</span>
+                    <span className="font-mono font-semibold text-slate-900 break-all">{data.providerReference || 'Not provided'}</span>
+                  </div>
+                  <div>
+                    <span className="block text-slate-500 mb-1">Payment Channel</span>
+                    <span className="font-semibold text-slate-900">{data.channel || 'Not recorded'}</span>
+                  </div>
+                  <div>
+                    <span className="block text-slate-500 mb-1">Date of Payment</span>
+                    <span className="font-semibold text-slate-900">
+                      {data.paidAt && !Number.isNaN(new Date(data.paidAt).getTime())
+                        ? new Date(data.paidAt).toLocaleString('en-GB')
+                        : 'Not recorded'}
+                    </span>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <span className="block text-slate-500 mb-1">Verification Source</span>
+                    <span className="font-semibold text-slate-900">{data.verifiedBy || 'Not recorded'}</span>
+                  </div>
                 </div>
               </div>
 
-              <div className="pt-4 flex justify-between items-end border-t border-slate-200 text-xs">
-                {renderOfficialSignature(
-                  settings?.bursarSignatureUrl,
-                  'Festus Ojo (FCA)',
-                  'Mr. Festus Ojo (FCA)',
-                  'Bursar / Chief Finance Officer'
-                )}
-                {renderOfficialStamp()}
+              <div className="border-t-2 border-slate-200 pt-5">
+                <div className="flex flex-wrap justify-between items-end gap-6">
+                  <div className="min-w-[180px]">
+                    {renderOfficialSignature(
+                      paymentReceiptCms
+                        ? (paymentReceiptCms.paymentReceiptBursarSignatureUrl || undefined)
+                        : settings?.bursarSignatureUrl,
+                      paymentReceiptCms?.paymentReceiptBursarName || 'Festus Ojo (FCA)',
+                      paymentReceiptCms?.paymentReceiptBursarName || 'Festus Ojo (FCA)',
+                      paymentReceiptCms?.paymentReceiptBursarTitle || 'Bursar / Chief Finance Officer'
+                    )}
+                    <div className="text-[10px] text-slate-500 mt-2 uppercase tracking-wider">
+                      Authorised Signatory
+                    </div>
+                  </div>
+                  <div className="min-w-[120px] text-center">
+                    {paymentReceiptCms
+                      ? renderSnapshotStamp(
+                          { schoolStampUrl: paymentReceiptCms.paymentReceiptSchoolStampUrl || '' },
+                          undefined
+                        )
+                      : renderOfficialStamp()}
+                    <div className="text-[10px] text-slate-500 mt-2 uppercase tracking-wider">
+                      Official College Stamp
+                    </div>
+                  </div>
+                </div>
               </div>
+
+              {paymentReceiptFooter.trim() && (
+                <div className="border-t border-slate-200 pt-4 text-center text-[11px] text-slate-600 leading-6 whitespace-pre-wrap">
+                  {paymentReceiptFooter.split(/(\*\*[^*]+\*\*)/g).map((part: string, index: number) =>
+                    part.startsWith('**') && part.endsWith('**')
+                      ? <strong key={index} className="font-bold text-slate-800">{part.slice(2, -2)}</strong>
+                      : part
+                  )}
+                </div>
+              )}
             </div>
           )}
-
           {type === 'RESULT_SLIP' && (
             <div className="mt-6 space-y-4 text-slate-800 text-sm">
               <div className="text-center py-1">
@@ -1327,6 +1450,117 @@ const printStudentIdCard = () => {
             </div>
           )}
 
+          {type === 'STATEMENT_OF_RESULT' && (
+            <div className="mt-6 space-y-5 text-slate-800 text-sm">
+              <div className="border-b border-slate-200 pb-4">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  Office of the College Registrar
+                </p>
+                <h2 className="text-xl font-black text-slate-900 uppercase mt-1">
+                  Official Statement of Result
+                </h2>
+                <p className="text-xs font-mono text-slate-600 mt-1">
+                  Reference: <strong>{isCurrentCmsPreview ? 'PREVIEW ONLY' : (data.documentNumber || '-')}</strong>
+                  {!isCurrentCmsPreview && <> {' '} Issued: {data.generatedAt ? new Date(data.generatedAt).toLocaleDateString('en-GB') : '-'}</>}
+                </p>
+              </div>
+
+              {statementOfResultTemplate.trim() && (
+                <div className="whitespace-pre-line text-sm leading-relaxed text-slate-800">
+                  {statementOfResultTemplate}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
+                <div>
+                  <span className="text-slate-500 block">Full Name:</span>
+                  <span className="font-bold text-slate-900 uppercase">{data.studentName || studentName || '-'}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Matriculation No:</span>
+                  <span className="font-mono font-bold text-slate-900">{data.matricNumber || matricNumber || '-'}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Programme:</span>
+                  <span className="font-bold text-slate-900">{data.programmeName || person.programmeName || '-'}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Department:</span>
+                  <span className="font-bold text-slate-900">{data.departmentName || person.departmentName || '-'}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Cumulative GPA (CGPA):</span>
+                  <span className="font-bold text-slate-900">{data.cgpa != null ? Number(data.cgpa).toFixed(2) : '-'}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Classification:</span>
+                  <span className="font-bold text-slate-900">{data.classification || '-'}</span>
+                </div>
+              </div>
+
+              <div className="border border-slate-300 rounded-lg overflow-hidden">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-800 text-white uppercase text-[11px]">
+                    <tr>
+                      <th className="p-2.5">Session / Semester</th>
+                      <th className="p-2.5">Code</th>
+                      <th className="p-2.5">Course Title</th>
+                      <th className="p-2.5 text-center">Units</th>
+                      <th className="p-2.5 text-center">Score</th>
+                      <th className="p-2.5 text-center">Grade</th>
+                      <th className="p-2.5 text-center">GP</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 tabular-nums">
+                    {data.resultsSnapshot && data.resultsSnapshot.length > 0 ? (
+                      data.resultsSnapshot.map((r: any, idx: number) => (
+                        <tr key={r.id || idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
+                          <td className="p-2.5">{r.session} ({r.semester})</td>
+                          <td className="p-2.5 font-mono font-bold">{r.courseCode}</td>
+                          <td className="p-2.5">{r.courseTitle}</td>
+                          <td className="p-2.5 text-center">{r.creditUnits ?? '-'}</td>
+                          <td className="p-2.5 text-center">{r.totalScore ?? '-'}</td>
+                          <td className="p-2.5 text-center font-bold">{r.grade || '-'}</td>
+                          <td className="p-2.5 text-center">{r.gradePoint != null ? Number(r.gradePoint).toFixed(2) : '-'}</td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={7} className="p-4 text-center text-slate-500">
+                          No published course results are included in this document.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {data.remarks && (
+                <div className="text-xs bg-slate-50 border border-slate-200 p-3 rounded-lg">
+                  <strong>Remarks:</strong> {data.remarks}
+                </div>
+              )}
+
+              <div className="pt-4 flex flex-wrap justify-between items-end gap-4 border-t border-slate-200">
+                {renderOfficialSignature(
+                  isCurrentCmsPreview ? settings?.statementOfResultRegistrarSignatureUrl : statementOfResultBranding?.registrar?.signatureUrl || undefined,
+                  '',
+                  isCurrentCmsPreview ? (data.__currentCmsRegistrarName || settings?.statementOfResultRegistrarName || '') : (statementOfResultBranding?.registrar?.name || ''),
+                  isCurrentCmsPreview ? (settings?.statementOfResultRegistrarTitle || '') : (statementOfResultBranding?.registrar?.title || '')
+                )}
+                {renderSnapshotStamp(
+                  isCurrentCmsPreview ? { schoolStampUrl: settings?.statementOfResultSchoolStampUrl } : statementOfResultBranding,
+                  undefined
+                )}
+                {renderOfficialSignature(
+                  isCurrentCmsPreview ? settings?.statementOfResultExamOfficerSignatureUrl : statementOfResultBranding?.examOfficer?.signatureUrl || undefined,
+                  '',
+                  isCurrentCmsPreview ? (data.__currentCmsExamOfficerName || settings?.statementOfResultExamOfficerName || '') : (statementOfResultBranding?.examOfficer?.name || ''),
+                  isCurrentCmsPreview ? (settings?.statementOfResultExamOfficerTitle || '') : (statementOfResultBranding?.examOfficer?.title || '')
+                )}
+              </div>
+            </div>
+          )}
           {type === 'TRANSCRIPT' && (
             <div className="mt-6 space-y-5 text-slate-800 text-sm">
               <div className="flex flex-wrap justify-between items-center gap-4 border-b border-slate-200 pb-4">
@@ -1338,11 +1572,18 @@ const printStudentIdCard = () => {
                     Official Academic Transcript
                   </h2>
                   <p className="text-xs font-mono text-slate-600">
-                    Transcript Ref: <strong>{data.documentNumber}</strong> • Issued: {new Date(data.generatedAt || Date.now()).toLocaleDateString('en-GB')}
+                    Transcript Ref: <strong>{isCurrentCmsPreview ? 'PREVIEW ONLY' : data.documentNumber}</strong>
+                    {!isCurrentCmsPreview && <> Issued: {new Date(data.generatedAt || Date.now()).toLocaleDateString('en-GB')}</>}
                   </p>
                 </div>
                 {renderPassportBox('Student Photo')}
               </div>
+
+              {isCurrentCmsPreview && resolveCurrentCmsTemplate(settings?.transcriptTemplate).trim() && (
+                <div className="whitespace-pre-line text-sm leading-relaxed text-slate-800">
+                  {resolveCurrentCmsTemplate(settings?.transcriptTemplate)}
+                </div>
+              )}
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
                 <div>
@@ -1416,17 +1657,20 @@ const printStudentIdCard = () => {
 
               <div className="pt-4 flex flex-wrap justify-between items-end gap-4 border-t border-slate-200">
                 {renderOfficialSignature(
-                  transcriptBranding ? transcriptBranding.registrar?.signatureUrl : (settings?.transcriptRegistrarSignatureUrl || settings?.registrarSignatureUrl),
+                  isCurrentCmsPreview ? settings?.transcriptRegistrarSignatureUrl : (transcriptBranding ? transcriptBranding.registrar?.signatureUrl : (settings?.transcriptRegistrarSignatureUrl || settings?.registrarSignatureUrl)),
                   'Barr. I. Edokpayi',
-                  transcriptBranding?.registrar?.name || settings?.transcriptRegistrarName || 'Barr. Itohan Edokpayi',
-                  transcriptBranding?.registrar?.title || settings?.transcriptRegistrarTitle || 'College Registrar'
+                  isCurrentCmsPreview ? (settings?.transcriptRegistrarName || '') : (transcriptBranding?.registrar?.name || settings?.transcriptRegistrarName || 'Barr. Itohan Edokpayi'),
+                  isCurrentCmsPreview ? (settings?.transcriptRegistrarTitle || '') : (transcriptBranding?.registrar?.title || settings?.transcriptRegistrarTitle || 'College Registrar')
                 )}
-                {renderSnapshotStamp(transcriptBranding, settings?.transcriptSchoolStampUrl || settings?.schoolStampUrl)}
+                {renderSnapshotStamp(
+                  isCurrentCmsPreview ? { schoolStampUrl: settings?.transcriptSchoolStampUrl } : transcriptBranding,
+                  isCurrentCmsPreview ? undefined : (settings?.transcriptSchoolStampUrl || settings?.schoolStampUrl)
+                )}
                 {renderOfficialSignature(
-                  transcriptBranding ? transcriptBranding.rector?.signatureUrl : (settings?.transcriptRectorSignatureUrl || settings?.rectorSignatureUrl),
+                  isCurrentCmsPreview ? settings?.transcriptRectorSignatureUrl : (transcriptBranding ? transcriptBranding.rector?.signatureUrl : (settings?.transcriptRectorSignatureUrl || settings?.rectorSignatureUrl)),
                   'Prof. P. O. Aghimien',
-                  transcriptBranding?.rector?.name || settings?.transcriptRectorName || 'Prof. Patrick O. Aghimien',
-                  transcriptBranding?.rector?.title || settings?.transcriptRectorTitle || 'Rector / Provost'
+                  isCurrentCmsPreview ? (settings?.transcriptRectorName || '') : (transcriptBranding?.rector?.name || settings?.transcriptRectorName || 'Prof. Patrick O. Aghimien'),
+                  isCurrentCmsPreview ? (settings?.transcriptRectorTitle || '') : (transcriptBranding?.rector?.title || settings?.transcriptRectorTitle || 'Rector / Provost')
                 )}
               </div>
             </div>
@@ -1436,7 +1680,7 @@ const printStudentIdCard = () => {
             <div className="mt-6 border-4 border-double border-emerald-900 p-6 sm:p-8 rounded-2xl bg-linear-to-b from-amber-50/40 via-white to-emerald-50/30 space-y-6 text-center">
               <div className="flex items-center justify-between gap-4">
                 <div className="text-left text-[10px] font-mono text-slate-600">
-                  <div>CERT NO: <strong>{data.documentNumber}</strong></div>
+                  <div>CERT NO: <strong>{isCurrentCmsPreview ? 'PREVIEW ONLY' : data.documentNumber}</strong></div>
                   <div>MATRIC: <strong>{data.matricNumber || matricNumber}</strong></div>
                 </div>
                 <Award className="w-10 h-10 text-amber-600" />
@@ -1456,10 +1700,16 @@ const printStudentIdCard = () => {
                 </div>
               </div>
 
-              <p className="text-sm text-slate-700 leading-relaxed max-w-2xl mx-auto">
-                having completed the prescribed course of study, practical field requirements, and passed all
-                approved examinations in <strong>{institutionName}</strong>, is hereby awarded the qualification in
-              </p>
+              {isCurrentCmsPreview ? (
+                <div className="whitespace-pre-line text-sm text-slate-700 leading-relaxed max-w-2xl mx-auto">
+                  {resolveCurrentCmsTemplate(settings?.finalCertificateTemplate)}
+                </div>
+              ) : (
+                <p className="text-sm text-slate-700 leading-relaxed max-w-2xl mx-auto">
+                  having completed the prescribed course of study, practical field requirements, and passed all
+                  approved examinations in <strong>{institutionName}</strong>, is hereby awarded the qualification in
+                </p>
+              )}
 
               <div className="space-y-1">
                 <div className="text-xl font-black text-slate-900 uppercase">
@@ -1469,24 +1719,27 @@ const printStudentIdCard = () => {
                   Classification: {data.classification || 'Upper Credit'} • CGPA: {Number(data.cgpa || person.cgpa || 0).toFixed(2)} / 5.00
                 </div>
                 <div className="text-xs text-slate-500">
-                  Graduating Session: {data.session || person.graduationSession || currentSession} • Awarded on{' '}
-                  {new Date(data.graduationDate || person.graduationDate || data.generatedAt || Date.now()).toLocaleDateString('en-GB')}
+                  Graduating Session: {data.session || person.graduationSession || currentSession}
+                  {isCurrentCmsPreview ? ' - PREVIEW ONLY' : <> - Awarded on {new Date(data.graduationDate || person.graduationDate || data.generatedAt || Date.now()).toLocaleDateString('en-GB')}</>}
                 </div>
               </div>
 
               <div className="pt-6 flex flex-wrap justify-between items-end gap-4 border-t border-slate-300">
                 {renderOfficialSignature(
-                  certificateBranding ? certificateBranding.rector?.signatureUrl : (settings?.finalCertificateRectorSignatureUrl || settings?.rectorSignatureUrl),
+                  isCurrentCmsPreview ? settings?.finalCertificateRectorSignatureUrl : (certificateBranding ? certificateBranding.rector?.signatureUrl : (settings?.finalCertificateRectorSignatureUrl || settings?.rectorSignatureUrl)),
                   'Prof. P. O. Aghimien',
-                  certificateBranding?.rector?.name || settings?.finalCertificateRectorName || 'Prof. Patrick O. Aghimien',
-                  certificateBranding?.rector?.title || settings?.finalCertificateRectorTitle || 'Rector / Provost'
+                  isCurrentCmsPreview ? (settings?.finalCertificateRectorName || '') : (certificateBranding?.rector?.name || settings?.finalCertificateRectorName || 'Prof. Patrick O. Aghimien'),
+                  isCurrentCmsPreview ? (settings?.finalCertificateRectorTitle || '') : (certificateBranding?.rector?.title || settings?.finalCertificateRectorTitle || 'Rector / Provost')
                 )}
-                {renderSnapshotStamp(certificateBranding, settings?.finalCertificateSchoolStampUrl || settings?.schoolStampUrl)}
+                {renderSnapshotStamp(
+                  isCurrentCmsPreview ? { schoolStampUrl: settings?.finalCertificateSchoolStampUrl } : certificateBranding,
+                  isCurrentCmsPreview ? undefined : (settings?.finalCertificateSchoolStampUrl || settings?.schoolStampUrl)
+                )}
                 {renderOfficialSignature(
-                  certificateBranding ? certificateBranding.registrar?.signatureUrl : (settings?.finalCertificateRegistrarSignatureUrl || settings?.registrarSignatureUrl),
+                  isCurrentCmsPreview ? settings?.finalCertificateRegistrarSignatureUrl : (certificateBranding ? certificateBranding.registrar?.signatureUrl : (settings?.finalCertificateRegistrarSignatureUrl || settings?.registrarSignatureUrl)),
                   'Barr. I. Edokpayi',
-                  certificateBranding?.registrar?.name || settings?.finalCertificateRegistrarName || 'Barr. Itohan Edokpayi',
-                  certificateBranding?.registrar?.title || settings?.finalCertificateRegistrarTitle || 'College Registrar'
+                  isCurrentCmsPreview ? (settings?.finalCertificateRegistrarName || '') : (certificateBranding?.registrar?.name || settings?.finalCertificateRegistrarName || 'Barr. Itohan Edokpayi'),
+                  isCurrentCmsPreview ? (settings?.finalCertificateRegistrarTitle || '') : (certificateBranding?.registrar?.title || settings?.finalCertificateRegistrarTitle || 'College Registrar')
                 )}
               </div>
             </div>
@@ -1554,14 +1807,22 @@ const printStudentIdCard = () => {
             {type === 'ADMISSION_LETTER'
               ? admissionFooterText
               : type === 'TRANSCRIPT'
-                ? (transcriptBranding
-                    ? transcriptBranding.footer
-                    : (settings?.transcriptFooter || `Official System Record generated from the ${shortName} Integrated College Management Portal. Verify via portal.edocasti.edu.ng.`))
-                : type === 'FINAL_CERTIFICATE'
-                  ? (certificateBranding
-                      ? certificateBranding.footer
-                      : (settings?.finalCertificateFooter || `Official System Record generated from the ${shortName} Integrated College Management Portal. Verify via portal.edocasti.edu.ng.`))
-                  : `Official System Record generated from the ${shortName} Integrated College Management Portal. Verify via portal.edocasti.edu.ng.`}
+                ? (isCurrentCmsPreview
+                    ? (settings?.transcriptFooter || '')
+                    : (transcriptBranding
+                        ? transcriptBranding.footer
+                        : (settings?.transcriptFooter || `Official System Record generated from the ${shortName} Integrated College Management Portal. Verify via portal.edocasti.edu.ng.`)))
+                : type === 'STATEMENT_OF_RESULT'
+                  ? (isCurrentCmsPreview
+                      ? (settings?.statementOfResultFooter || '')
+                      : (statementOfResultBranding?.footer || 'Official Statement of Result generated from the EDOCASTI Integrated College Management Portal. Verify via portal.edocasti.edu.ng.'))
+                  : type === 'FINAL_CERTIFICATE'
+                    ? (isCurrentCmsPreview
+                        ? (settings?.finalCertificateFooter || '')
+                        : (certificateBranding
+                            ? certificateBranding.footer
+                            : (settings?.finalCertificateFooter || `Official System Record generated from the ${shortName} Integrated College Management Portal. Verify via portal.edocasti.edu.ng.`)))
+                    : `Official System Record generated from the ${shortName} Integrated College Management Portal. Verify via portal.edocasti.edu.ng.`}
           </div>
           </>
           )}

@@ -103,6 +103,7 @@ export const ContentManagementModule: React.FC = () => {
 
   // CMS Fees, Deadlines, Thresholds & Portal Texts state
   const [portalSaving, setPortalSaving] = useState(false);
+  const [receiptCmsSaving, setReceiptCmsSaving] = useState(false);
   const [cmsSettingsForm, setCmsSettingsForm] = useState({
     currentSession: '2026/2027',
     currentSemester: 'First Semester',
@@ -135,6 +136,15 @@ export const ContentManagementModule: React.FC = () => {
     resultSlipExamOfficerTitle: '',
     resultSlipExamOfficerSignatureUrl: '',
     resultSlipSchoolStampUrl: '',
+    statementOfResultTemplate: '',
+    statementOfResultFooter: '',
+    statementOfResultRegistrarName: '',
+    statementOfResultRegistrarTitle: '',
+    statementOfResultRegistrarSignatureUrl: '',
+    statementOfResultExamOfficerName: '',
+    statementOfResultExamOfficerTitle: '',
+    statementOfResultExamOfficerSignatureUrl: '',
+    statementOfResultSchoolStampUrl: '',
     studentIdCardHeader: '',
     studentIdCardBackHeader: '',
     studentIdCardTemplate: '',
@@ -164,6 +174,13 @@ export const ContentManagementModule: React.FC = () => {
     finalCertificateRectorTitle: '',
     finalCertificateRectorSignatureUrl: '',
     finalCertificateSchoolStampUrl: '',
+    paymentReceiptHeading: 'Official Bursary Electronic Payment Receipt',
+    paymentReceiptTemplate: '',
+    paymentReceiptFooter: '',
+    paymentReceiptBursarName: 'Festus Ojo (FCA)',
+    paymentReceiptBursarTitle: 'Bursar / Chief Finance Officer',
+    paymentReceiptBursarSignatureUrl: '',
+    paymentReceiptSchoolStampUrl: '',
   });
   const [cmsTextsForm, setCmsTextsForm] = useState({
     howToApplyTitle: 'How to Apply for Admission (2026/2027)',
@@ -208,6 +225,15 @@ export const ContentManagementModule: React.FC = () => {
         resultSlipExamOfficerTitle: settings.resultSlipExamOfficerTitle || '',
         resultSlipExamOfficerSignatureUrl: settings.resultSlipExamOfficerSignatureUrl || '',
         resultSlipSchoolStampUrl: settings.resultSlipSchoolStampUrl || '',
+        statementOfResultTemplate: settings.statementOfResultTemplate || '',
+        statementOfResultFooter: settings.statementOfResultFooter || '',
+        statementOfResultRegistrarName: settings.statementOfResultRegistrarName || '',
+        statementOfResultRegistrarTitle: settings.statementOfResultRegistrarTitle || '',
+        statementOfResultRegistrarSignatureUrl: settings.statementOfResultRegistrarSignatureUrl || '',
+        statementOfResultExamOfficerName: settings.statementOfResultExamOfficerName || '',
+        statementOfResultExamOfficerTitle: settings.statementOfResultExamOfficerTitle || '',
+        statementOfResultExamOfficerSignatureUrl: settings.statementOfResultExamOfficerSignatureUrl || '',
+        statementOfResultSchoolStampUrl: settings.statementOfResultSchoolStampUrl || '',
         studentIdCardHeader: settings.studentIdCardHeader || '',
         studentIdCardBackHeader: settings.studentIdCardBackHeader || '',
         studentIdCardTemplate: settings.studentIdCardTemplate || '',
@@ -237,6 +263,13 @@ export const ContentManagementModule: React.FC = () => {
         finalCertificateRectorTitle: settings.finalCertificateRectorTitle || '',
         finalCertificateRectorSignatureUrl: settings.finalCertificateRectorSignatureUrl || '',
         finalCertificateSchoolStampUrl: settings.finalCertificateSchoolStampUrl || '',
+        paymentReceiptHeading: settings.paymentReceiptHeading || 'Official Bursary Electronic Payment Receipt',
+        paymentReceiptTemplate: settings.paymentReceiptTemplate || '',
+        paymentReceiptFooter: settings.paymentReceiptFooter || '',
+        paymentReceiptBursarName: settings.paymentReceiptBursarName || 'Festus Ojo (FCA)',
+        paymentReceiptBursarTitle: settings.paymentReceiptBursarTitle || 'Bursar / Chief Finance Officer',
+        paymentReceiptBursarSignatureUrl: settings.paymentReceiptBursarSignatureUrl || '',
+        paymentReceiptSchoolStampUrl: settings.paymentReceiptSchoolStampUrl || '',
       });
     }
   }, [settings]);
@@ -382,6 +415,31 @@ export const ContentManagementModule: React.FC = () => {
     }
   };
 
+  const handleSavePaymentReceiptCms = async () => {
+    setReceiptCmsSaving(true);
+
+    try {
+      await api.updateSettings({
+        paymentReceiptHeading: cmsSettingsForm.paymentReceiptHeading,
+        paymentReceiptTemplate: cmsSettingsForm.paymentReceiptTemplate,
+        paymentReceiptFooter: cmsSettingsForm.paymentReceiptFooter,
+        paymentReceiptBursarName: cmsSettingsForm.paymentReceiptBursarName,
+        paymentReceiptBursarTitle: cmsSettingsForm.paymentReceiptBursarTitle,
+        paymentReceiptBursarSignatureUrl: cmsSettingsForm.paymentReceiptBursarSignatureUrl,
+        paymentReceiptSchoolStampUrl: cmsSettingsForm.paymentReceiptSchoolStampUrl,
+      });
+
+      await refreshSettings();
+      showNotification('Payment Receipt CMS saved successfully.');
+    } catch (err: any) {
+      showNotification(
+        err.message || 'Failed to save Payment Receipt CMS settings.',
+        'error'
+      );
+    } finally {
+      setReceiptCmsSaving(false);
+    }
+  };
   const handleSavePortalConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     setPortalSaving(true);
@@ -1614,13 +1672,23 @@ export const ContentManagementModule: React.FC = () => {
 
                   {([
                     {
-                      title: 'Statement of Result',
+                      title: 'Academic Result Slip',
                       templateKey: 'resultSlipTemplate',
                       footerKey: 'resultSlipFooter',
                       stampKey: 'resultSlipSchoolStampUrl',
                       signers: [
                         { label: 'Registrar', nameKey: 'resultSlipRegistrarName', titleKey: 'resultSlipRegistrarTitle', imageKey: 'resultSlipRegistrarSignatureUrl' },
                         { label: 'Examination Officer', nameKey: 'resultSlipExamOfficerName', titleKey: 'resultSlipExamOfficerTitle', imageKey: 'resultSlipExamOfficerSignatureUrl' }
+                      ]
+                    },
+                    {
+                      title: 'Paid Statement of Result',
+                      templateKey: 'statementOfResultTemplate',
+                      footerKey: 'statementOfResultFooter',
+                      stampKey: 'statementOfResultSchoolStampUrl',
+                      signers: [
+                        { label: 'Registrar', nameKey: 'statementOfResultRegistrarName', titleKey: 'statementOfResultRegistrarTitle', imageKey: 'statementOfResultRegistrarSignatureUrl' },
+                        { label: 'Examination Officer', nameKey: 'statementOfResultExamOfficerName', titleKey: 'statementOfResultExamOfficerTitle', imageKey: 'statementOfResultExamOfficerSignatureUrl' }
                       ]
                     },
                     {
@@ -1644,6 +1712,15 @@ export const ContentManagementModule: React.FC = () => {
                       ]
                     },
                     {
+                      title: 'Payment Receipt',
+                      templateKey: 'paymentReceiptTemplate',
+                      footerKey: 'paymentReceiptFooter',
+                      stampKey: 'paymentReceiptSchoolStampUrl',
+                      signers: [
+                        { label: 'Bursar', nameKey: 'paymentReceiptBursarName', titleKey: 'paymentReceiptBursarTitle', imageKey: 'paymentReceiptBursarSignatureUrl' }
+                      ]
+                    },
+                    {
                       title: 'Final Certificate',
                       templateKey: 'finalCertificateTemplate',
                       footerKey: 'finalCertificateFooter',
@@ -1656,6 +1733,19 @@ export const ContentManagementModule: React.FC = () => {
                   ] as const).map((doc) => (
                     <div key={doc.templateKey} className="rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-4">
                       <h4 className="font-black text-sm">{doc.title}</h4>
+                      {doc.title === 'Payment Receipt' && (
+                        <div>
+                          <label className="block font-bold mb-1">Receipt Heading</label>
+                          <input
+                            type="text"
+                            maxLength={200}
+                            value={cmsSettingsForm.paymentReceiptHeading}
+                            onChange={(e) => setCmsSettingsForm(prev => ({ ...prev, paymentReceiptHeading: e.target.value }))}
+                            placeholder="Official Bursary Electronic Payment Receipt"
+                            className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                          />
+                        </div>
+                      )}
 
                       {doc.title === 'Student ID Card' && (
                         <div>
@@ -1825,7 +1915,16 @@ export const ContentManagementModule: React.FC = () => {
                     </div>
                   ))}
                 </div>
-                <label className="block font-bold mb-1">How To Apply Title</label>
+                <div className="flex justify-end py-3">
+                  <button
+                    type="button"
+                    onClick={handleSavePaymentReceiptCms}
+                    disabled={receiptCmsSaving}
+                    className="px-5 py-2.5 rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white font-bold disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {receiptCmsSaving ? 'Saving Receipt CMS...' : 'Save Payment Receipt CMS'}
+                  </button>
+                </div>                <label className="block font-bold mb-1">How To Apply Title</label>
                 <input
                   type="text"
                   value={cmsTextsForm.howToApplyTitle}

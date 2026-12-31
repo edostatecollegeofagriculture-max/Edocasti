@@ -246,6 +246,20 @@ export function applyVerifiedPaymentToLedger(
   payment.verifiedAt = input.verifiedAt;
   payment.verifiedBy = input.verifiedBy;
 
+  // Preserve the receipt CMS as it existed when this payment was verified.
+  if (!payment.receiptCmsSnapshot) {
+    const receiptSettings = state.settings || {};
+    payment.receiptCmsSnapshot = {
+      paymentReceiptHeading: String(receiptSettings.paymentReceiptHeading || ''),
+      paymentReceiptTemplate: String(receiptSettings.paymentReceiptTemplate || ''),
+      paymentReceiptFooter: String(receiptSettings.paymentReceiptFooter || ''),
+      paymentReceiptBursarName: String(receiptSettings.paymentReceiptBursarName || ''),
+      paymentReceiptBursarTitle: String(receiptSettings.paymentReceiptBursarTitle || ''),
+      paymentReceiptBursarSignatureUrl: String(receiptSettings.paymentReceiptBursarSignatureUrl || ''),
+      paymentReceiptSchoolStampUrl: String(receiptSettings.paymentReceiptSchoolStampUrl || ''),
+    };
+  }
+
   return {
     ok: true,
     amount,

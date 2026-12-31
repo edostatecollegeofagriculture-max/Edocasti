@@ -114,6 +114,16 @@ export interface InstitutionSettings {
   resultSlipExamOfficerSignatureUrl?: string;
   resultSlipSchoolStampUrl?: string;
 
+  statementOfResultTemplate?: string;
+  statementOfResultFooter?: string;
+  statementOfResultRegistrarName?: string;
+  statementOfResultRegistrarTitle?: string;
+  statementOfResultRegistrarSignatureUrl?: string;
+  statementOfResultExamOfficerName?: string;
+  statementOfResultExamOfficerTitle?: string;
+  statementOfResultExamOfficerSignatureUrl?: string;
+  statementOfResultSchoolStampUrl?: string;
+
   studentIdCardHeader?: string;
   studentIdCardBackHeader?: string;
   studentIdCardTemplate?: string;
@@ -145,6 +155,13 @@ export interface InstitutionSettings {
   finalCertificateRectorTitle?: string;
   finalCertificateRectorSignatureUrl?: string;
   finalCertificateSchoolStampUrl?: string;
+  paymentReceiptHeading?: string;
+  paymentReceiptTemplate?: string;
+  paymentReceiptFooter?: string;
+  paymentReceiptBursarName?: string;
+  paymentReceiptBursarTitle?: string;
+  paymentReceiptBursarSignatureUrl?: string;
+  paymentReceiptSchoolStampUrl?: string;
 }
 
 export interface Department {
@@ -940,7 +957,7 @@ export interface IssuedDocument {
   departmentName?: string;
   level?: string;
   photoUrl?: string;
-  type: 'TRANSCRIPT' | 'FINAL_CERTIFICATE';
+  type: 'TRANSCRIPT' | 'FINAL_CERTIFICATE' | 'STATEMENT_OF_RESULT';
   documentNumber: string;
   title: string;
   session: string;

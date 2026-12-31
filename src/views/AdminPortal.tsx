@@ -1,4 +1,4 @@
-﻿import React, { lazy, Suspense, useState, useEffect, useMemo } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { canAccessAdminTab } from '../utils/roleAccess';
 import { ProgressionDashboard } from './ProgressionDashboard';
@@ -347,7 +347,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
   const [docTypeFilter, setDocTypeFilter] = useState('');
   const [docForm, setDocForm] = useState({
     studentId: '',
-    type: 'TRANSCRIPT' as 'TRANSCRIPT' | 'FINAL_CERTIFICATE',
+    type: 'TRANSCRIPT' as 'TRANSCRIPT' | 'FINAL_CERTIFICATE' | 'STATEMENT_OF_RESULT',
     classification: '',
     remarks: '',
   });
@@ -1739,7 +1739,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
         remarks: docForm.remarks || undefined,
       });
       if (res.success) {
-        const msg = `${docForm.type === 'TRANSCRIPT' ? 'Official Transcript' : 'Final Certificate'} (${res.document.documentNumber}) generated. ${res.invoice?.status === 'PAID' ? 'Document fee already settled and unlocked for immediate download.' : `Invoice ₦${Number(res.invoice.amount).toLocaleString('en-NG')} issued for student payment.`}`;
+        const msg = `${docForm.type === 'TRANSCRIPT' ? 'Official Transcript' : docForm.type === 'STATEMENT_OF_RESULT' ? 'Official Statement of Result' : 'Final Certificate'} (${res.document.documentNumber}) generated. ${res.invoice?.status === 'PAID' ? 'Document fee already settled and unlocked for immediate download.' : `Invoice ₦${Number(res.invoice.amount).toLocaleString('en-NG')} issued for student payment.`}`;
         setDocFeedback({ type: 'success', text: msg });
         notify(msg);
         await loadData();
@@ -3721,10 +3721,10 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                     Office of the College Registrar
                   </span>
                   <h2 className="text-lg font-black text-slate-900 dark:text-white">
-                    Generate Student Transcript &amp; Final Certificate
+                    Generate Student Transcript, Statement of Result &amp; Final Certificate
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Generating a Transcript or Final Certificate automatically issues an invoice. Students unlock &amp; download the official document immediately upon fee payment.
+                    Generating a Transcript, Statement of Result or Final Certificate automatically issues its catalogue-based invoice. Students unlock and download the document after payment is verified.
                   </p>
                 </div>
 
@@ -3758,7 +3758,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                     <select
                       value={docForm.type}
                       onChange={(e) => {
-                        const t = e.target.value as 'TRANSCRIPT' | 'FINAL_CERTIFICATE';
+                        const t = e.target.value as 'TRANSCRIPT' | 'FINAL_CERTIFICATE' | 'STATEMENT_OF_RESULT';
                         setDocFeedback(null);
                         setDocForm({
                           ...docForm,
@@ -3768,6 +3768,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                       className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                     >
                       <option value="TRANSCRIPT">Official Academic Transcript</option>
+                  <option value="STATEMENT_OF_RESULT">Official Statement of Result</option>
                       <option value="FINAL_CERTIFICATE">Final Diploma Certificate</option>
                     </select>
                   </div>
@@ -3847,7 +3848,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 p-4 text-xs space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
-                        Live Academic &amp; Financial Readiness Check ({docForm.type === 'FINAL_CERTIFICATE' ? 'Final Certificate' : 'Transcript'})
+                        Live Academic &amp; Financial Readiness Check ({docForm.type === 'FINAL_CERTIFICATE' ? 'Final Certificate' : docForm.type === 'STATEMENT_OF_RESULT' ? 'Statement of Result' : 'Transcript'})
                       </span>
                       {docEligibilityLoading ? (
                         <span className="text-slate-500 font-semibold">Reconciling ledger &amp; graduation standing...</span>
@@ -3989,7 +3990,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
               {/* Issued Documents Register */}
               <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-4">
                 <h3 className="text-sm font-black text-slate-900 dark:text-white">
-                  Issued Transcripts &amp; Final Certificates ({issuedDocs.length})
+                  Issued Transcripts, Statements of Result &amp; Final Certificates ({issuedDocs.length})
                 </h3>
 
                 <WildcardFilterBar
@@ -4007,6 +4008,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                       options: [
                         { value: 'TRANSCRIPT', label: 'Transcripts' },
                         { value: 'FINAL_CERTIFICATE', label: 'Final Certificates' },
+                        { value: 'STATEMENT_OF_RESULT', label: 'Statements of Result' },
                       ],
                     },
                   ]}
@@ -4029,7 +4031,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                       {filteredIssuedDocs.length === 0 ? (
                         <tr>
                           <td colSpan={7} className="p-6 text-center text-slate-500">
-                            No transcripts or certificates generated yet. Use the form above to issue one.
+                            No transcripts, statements of result or certificates generated yet. Use the form above to issue one.
                           </td>
                         </tr>
                       ) : (
@@ -4039,7 +4041,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                               {doc.documentNumber}
                             </td>
                             <td className="p-3 font-bold">
-                              {doc.type === 'FINAL_CERTIFICATE' ? 'Final Certificate' : 'Transcript'}
+                              {doc.type === 'FINAL_CERTIFICATE' ? 'Final Certificate' : doc.type === 'STATEMENT_OF_RESULT' ? 'Statement of Result' : 'Transcript'}
                             </td>
                             <td className="p-3">
                               <div className="font-bold text-slate-900 dark:text-white">{doc.studentName}</div>
@@ -4063,6 +4065,20 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
                               </span>
                             </td>
                             <td className="p-3 text-right space-x-1 whitespace-nowrap">
+                              {user?.role === 'SUPER_ADMIN' &&
+                                ['TRANSCRIPT', 'FINAL_CERTIFICATE', 'STATEMENT_OF_RESULT'].includes(doc.type) && (
+                                  <button
+                                    onClick={() => onOpenPrintModal(doc.type, {
+                                      ...doc,
+                                      __currentCmsPreview: true,
+                                      __currentCmsRegistrarName: usersList.find(u => u.role === 'REGISTRAR' && u.isActive !== false)?.fullName || '',
+                                      __currentCmsExamOfficerName: usersList.find(u => u.role === 'EXAM_OFFICER' && u.isActive !== false)?.fullName || ''
+                                    })}
+                                    className="px-2.5 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                  >
+                                    Preview Current CMS
+                                  </button>
+                                )}
                               <button
                                 onClick={() => onOpenPrintModal(doc.type, doc)}
                                 className="px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-800 dark:text-slate-100 rounded text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
@@ -6265,6 +6281,19 @@ const assignmentResult = await api.getFeeWorkflowAssignments();
                                 {user?.role === 'SUPER_ADMIN' && (
                                   <button
                                     type="button"
+                                    onClick={() => onOpenPrintModal('PAYMENT_RECEIPT', {
+                                      ...p,
+                                      student: std,
+                                      __currentCmsPreview: true
+                                    })}
+                                    className="px-2.5 py-1 text-xs bg-amber-100 text-amber-900 dark:bg-amber-900/30 dark:text-amber-200 rounded font-semibold cursor-pointer"
+                                  >
+                                    Preview Current CMS
+                                  </button>
+                                )}
+                                {user?.role === 'SUPER_ADMIN' && (
+                                  <button
+                                    type="button"
                                     onClick={() => setEditingPaymentReceipt({
                                       payment: p,
                                       studentName: (p as any).receiptDetails?.studentName || std?.fullName || '',
@@ -7242,9 +7271,9 @@ const assignmentResult = await api.getFeeWorkflowAssignments();
                   </div>
 
                   <div className="sm:col-span-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 p-3 text-xs text-slate-600 dark:text-slate-300">
-                    <strong>Document Processing Fees:</strong> Official Transcript and Final Graduation Certificate fees are managed exclusively by the{' '}
+                    <strong>Document Processing Fees:</strong> Official Transcript, Statement of Result and Final Graduation Certificate fees are managed exclusively by the{' '}
                     <strong>Bursary Fee Catalog</strong> (<span className="font-mono">TRANSCRIPT_PROCESSING_FEE</span> and{' '}
-                    <span className="font-mono">FINAL_GRADUATION_CERTIFICATE_FEE</span>).
+                    <span className="font-mono">FINAL_GRADUATION_CERTIFICATE_FEE</span>, <span className="font-mono">STATEMENT_OF_RESULT_FEE</span>).
                   </div>
                 </div>
 

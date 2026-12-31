@@ -1,4 +1,4 @@
-﻿import {
+import {
   createSqliteFeeDesignation,
   listSqliteFeeDesignations,
   updateSqliteFeeDesignation,
@@ -153,6 +153,7 @@ export async function writeFeeAuditLog(
 export const DOCUMENT_FEE_CODES = {
   TRANSCRIPT: 'TRANSCRIPT_PROCESSING_FEE',
   FINAL_CERTIFICATE: 'FINAL_GRADUATION_CERTIFICATE_FEE',
+  STATEMENT_OF_RESULT: 'STATEMENT_OF_RESULT_FEE',
 } as const;
 
 export type DesignatedDocumentFeeCode =
@@ -173,6 +174,7 @@ export type DesignatedFeeCode =
 export const ALLOWED_DESIGNATED_FEE_CODES = new Set<string>([
   DOCUMENT_FEE_CODES.TRANSCRIPT,
   DOCUMENT_FEE_CODES.FINAL_CERTIFICATE,
+  DOCUMENT_FEE_CODES.STATEMENT_OF_RESULT,
   ACCEPTANCE_FEE_CODE,
   ...Object.values(APPLICATION_FEE_CODES),
 ]);
@@ -810,22 +812,87 @@ export async function resolveAcceptanceFeeAmountFromRegistry(): Promise<number |
   return resolveSystemWorkflowFeeAmount('ACCEPTANCE_GENERAL');
 }
 export async function resolveDesignatedDocumentFee(
-  docType: 'TRANSCRIPT' | 'FINAL_CERTIFICATE'
+  docType: 'TRANSCRIPT' | 'FINAL_CERTIFICATE' | 'STATEMENT_OF_RESULT'
 ) {
   const feeCode = DOCUMENT_FEE_CODES[docType];
-  if (db.getDatabaseAdapter() === 'sqlite') {
-    throw new DocumentFeeCatalogError(
-      'DOCUMENT_FEE_CATALOG_UNAVAILABLE',
-      503,
-      feeCode,
-      'Document fee catalogue is not supported by the SQLite adapter.'
-    );
-  }
 
   const label =
     docType === 'TRANSCRIPT'
       ? 'Transcript processing fee'
-      : 'Final graduation certificate issuance fee';
+      : docType === 'STATEMENT_OF_RESULT'
+        ? 'Statement of Result fee'
+        : 'Final graduation certificate issuance fee';
+
+  if (db.getDatabaseAdapter() === 'sqlite') {
+    const sqliteFeeCode =
+      docType === 'TRANSCRIPT' ? 'TRANSCRIPT' : docType === 'STATEMENT_OF_RESULT' ? 'STATEMENT_OF_RESULT_FEE' : 'CERTIFICATE_FEE';
+
+    try {
+      const rows = db.withSqliteDatabase((database) =>
+        database.prepare(`
+          SELECT *
+          FROM fee_catalog
+          WHERE fee_code = ?
+        `).all(sqliteFeeCode)
+      );
+
+      if (rows.length === 0) {
+        throw new DocumentFeeCatalogError(
+          'DOCUMENT_FEE_NOT_DESIGNATED',
+          409,
+          sqliteFeeCode as DesignatedDocumentFeeCode,
+          `${label} is not configured in the SQLite Bursary Fee Catalog.`
+        );
+      }
+
+      if (rows.length > 1) {
+        throw new DocumentFeeCatalogError(
+          'DOCUMENT_FEE_DUPLICATE_DESIGNATION',
+          409,
+          sqliteFeeCode as DesignatedDocumentFeeCode,
+          `${label} has duplicate entries in the SQLite Bursary Fee Catalog.`
+        );
+      }
+
+      const item = mapCatalogRow(rows[0]);
+
+      if (!item.isActive) {
+        throw new DocumentFeeCatalogError(
+          'DOCUMENT_FEE_INACTIVE',
+          409,
+          sqliteFeeCode as DesignatedDocumentFeeCode,
+          `${label} is inactive in the SQLite Bursary Fee Catalog.`
+        );
+      }
+
+      const amount = money(item.amount);
+
+      if (!Number.isFinite(amount) || amount <= 0) {
+        throw new DocumentFeeCatalogError(
+          'DOCUMENT_FEE_INVALID_AMOUNT',
+          409,
+          sqliteFeeCode as DesignatedDocumentFeeCode,
+          `${label} has an invalid amount in the SQLite Bursary Fee Catalog.`
+        );
+      }
+
+      return {
+        ...item,
+        amount,
+      };
+    } catch (error) {
+      if (error instanceof DocumentFeeCatalogError) {
+        throw error;
+      }
+
+      throw new DocumentFeeCatalogError(
+        'DOCUMENT_FEE_CATALOG_UNAVAILABLE',
+        503,
+        sqliteFeeCode as DesignatedDocumentFeeCode,
+        'Unable to read the SQLite Bursary Fee Catalog.'
+      );
+    }
+  }
   if (db.getDatabaseAdapter() === 'mysql') {
     try {
       return await resolveMysqlDesignatedDocumentFee(feeCode, label, (code, status, message) =>
@@ -905,7 +972,7 @@ export async function resolveDesignatedDocumentFee(
 }
 
 export async function resolveDocumentCatalogFeeSafe(
-  docType: 'TRANSCRIPT' | 'FINAL_CERTIFICATE'
+  docType: 'TRANSCRIPT' | 'FINAL_CERTIFICATE' | 'STATEMENT_OF_RESULT'
 ): Promise<
   | {
       ok: true;
@@ -2578,7 +2645,7 @@ export async function createRelationalDocumentFeeObligation(params:Parameters<ty
  if(db.getDatabaseAdapter()!=='mysql')throw new Error('Relational document fee requests require the MySQL adapter.');
  return createMysqlDocumentFeeObligation(params);
 }
-export async function getRelationalDocumentRequests(studentId:string,documentType?:'TRANSCRIPT'|'FINAL_CERTIFICATE'){
+export async function getRelationalDocumentRequests(studentId:string,documentType?:'TRANSCRIPT'|'FINAL_CERTIFICATE'|'STATEMENT_OF_RESULT'){
  if(db.getDatabaseAdapter()!=='mysql')throw new Error('Relational document requests require the MySQL adapter.');
  return getMysqlDocumentRequests(studentId,documentType);
 }
@@ -3104,5 +3171,3 @@ export async function deleteFeeDesignation(
     (client as any).release?.();
   }
 }
-
-

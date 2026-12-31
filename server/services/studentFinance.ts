@@ -14,7 +14,7 @@ export interface FeeLedgerItem {
   dueDate?: string;
   isCompulsory: boolean;
   isDocumentFee?: boolean;
-  documentType?: 'TRANSCRIPT' | 'FINAL_CERTIFICATE';
+  documentType?: 'TRANSCRIPT' | 'FINAL_CERTIFICATE' | 'STATEMENT_OF_RESULT';
   amountDue: number;
   amountPaid: number;
   amountWaived: number;
@@ -85,7 +85,7 @@ export type DocumentCatalogFeeResolution =
 
 export interface DocumentPaymentGateResult {
   eligible: boolean;
-  docType: 'TRANSCRIPT' | 'FINAL_CERTIFICATE';
+  docType: 'TRANSCRIPT' | 'FINAL_CERTIFICATE' | 'STATEMENT_OF_RESULT';
   blockingItems: FeeLedgerItem[];
   pendingVerificationItems: PendingPaymentRecord[];
   existingDocumentInvoice: any | null;
@@ -147,12 +147,17 @@ function isAcceptanceTitleOrCategory(value: unknown): boolean {
 
 export function inferDocumentTypeFromInvoice(
   invoice: Record<string, any> | undefined | null
-): 'TRANSCRIPT' | 'FINAL_CERTIFICATE' | undefined {
+): 'TRANSCRIPT' | 'FINAL_CERTIFICATE' | 'STATEMENT_OF_RESULT' | undefined {
   if (!invoice) return undefined;
-  if (invoice.documentType === 'TRANSCRIPT' || invoice.documentType === 'FINAL_CERTIFICATE') {
+  if (
+    invoice.documentType === 'TRANSCRIPT' ||
+    invoice.documentType === 'FINAL_CERTIFICATE' ||
+    invoice.documentType === 'STATEMENT_OF_RESULT'
+  ) {
     return invoice.documentType;
   }
   const title = String(invoice.title || '').toLowerCase();
+  if (title.includes('statement of result')) return 'STATEMENT_OF_RESULT';
   if (title.includes('transcript')) return 'TRANSCRIPT';
   if (title.includes('certificate') || title.includes('diploma')) return 'FINAL_CERTIFICATE';
   return undefined;
@@ -1108,14 +1113,16 @@ const acceptanceFeePaid = acceptanceCorrection
 export function evaluateDocumentPaymentGate(
   state: Record<string, any>,
   student: Record<string, any>,
-  docType: 'TRANSCRIPT' | 'FINAL_CERTIFICATE',
+  docType: 'TRANSCRIPT' | 'FINAL_CERTIFICATE' | 'STATEMENT_OF_RESULT',
   catalogFeeResolution?: DocumentCatalogFeeResolution
 ): DocumentPaymentGateResult {
   const summary = buildStudentFeeSummary(state, student);
   const expectedCode =
     docType === 'TRANSCRIPT'
       ? 'TRANSCRIPT_PROCESSING_FEE'
-      : 'FINAL_GRADUATION_CERTIFICATE_FEE';
+      : docType === 'STATEMENT_OF_RESULT'
+        ? 'STATEMENT_OF_RESULT_FEE'
+        : 'FINAL_GRADUATION_CERTIFICATE_FEE';
 
   const resolution: DocumentCatalogFeeResolution = catalogFeeResolution ?? {
     ok: false,
@@ -1189,7 +1196,7 @@ export function evaluateDocumentPaymentGate(
   });
 
   const statusLines: string[] = [];
-  const docLabel = docType === 'TRANSCRIPT' ? 'Transcript processing fee' : 'Final certificate fee';
+  const docLabel = docType === 'TRANSCRIPT' ? 'Transcript processing fee' : docType === 'STATEMENT_OF_RESULT' ? 'Statement of Result fee' : 'Final certificate fee';
   if (existingDocInvoice && documentFeeAmount !== null) {
     statusLines.push(
       `${docLabel}: ₦${documentFeeAmount.toLocaleString('en-NG')} – ${documentFeeStatus}`
