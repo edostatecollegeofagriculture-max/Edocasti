@@ -674,7 +674,7 @@ const printStudentIdCard = () => {
   handleDownloadRef.current = handleDownload;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-4 overflow-y-auto">
+    <div className={studioPreview ? "relative w-full" : "fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-4 overflow-y-auto"}>
       <style>{`
         @page {
           size: ${type === 'STUDENT_ID' ? 'A4 landscape' : 'A4'};
