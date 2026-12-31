@@ -622,13 +622,23 @@ const printStudentIdCard = () => {
     URL.revokeObjectURL(url);
   };
 
+  const studioSignerSectionKeys: Partial<Record<PrintDocumentType, string[]>> = {
+    ADMISSION_LETTER: ['signer-registrarSignatureUrl'],
+    RESULT_SLIP: ['signer-resultSlipRegistrarSignatureUrl', 'signer-resultSlipExamOfficerSignatureUrl'],
+    STATEMENT_OF_RESULT: ['signer-statementOfResultRegistrarSignatureUrl', 'signer-statementOfResultExamOfficerSignatureUrl'],
+    TRANSCRIPT: ['signer-transcriptRegistrarSignatureUrl', 'signer-transcriptRectorSignatureUrl'],
+    FINAL_CERTIFICATE: ['signer-finalCertificateRegistrarSignatureUrl', 'signer-finalCertificateRectorSignatureUrl'],
+    PAYMENT_RECEIPT: ['signer-paymentReceiptBursarSignatureUrl'],
+  };
+  let studioSignerIndex = 0;
+
   const renderOfficialSignature = (
     sigUrl: string | undefined,
     fallbackText: string,
     signerName: string,
     signerTitle: string
   ) => (
-    <div data-studio-section="signer" className="text-center min-w-[160px]">
+    <div data-studio-section={studioPreview ? (studioSignerSectionKeys[type]?.[studioSignerIndex++] || "signer") : undefined} className="text-center min-w-[160px]">
       <div className="h-12 flex items-end justify-center pb-1">
         {sigUrl ? (
           <img src={sigUrl} alt="Official signature" className="max-h-11 object-contain" />
