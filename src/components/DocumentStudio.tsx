@@ -157,12 +157,12 @@ export const DocumentStudio: React.FC = () => {
     if (!settings) return;
     const next: Record<string, string> = {};
     DOCUMENT_SETTING_KEYS.forEach((key) => {
-      next[key] = String((settings as Record<string, unknown>)[key] ?? '');
+      next[key] = String((settings as unknown as Record<string, unknown>)[key] ?? '');
     });
     setDraft(next);
   }, [settings]);
 
-  const readValue = (key?: string) => key ? (draft[key] ?? String((settings as Record<string, unknown> | null)?.[key] ?? '')) : '';
+  const readValue = (key?: string) => key ? (draft[key] ?? String((settings as unknown as Record<string, unknown> | null)?.[key] ?? '')) : '';
   const setValue = (key: string, value: string) => {
     setDraft((current) => ({ ...current, [key]: value }));
     setNotice(null);
@@ -211,7 +211,8 @@ export const DocumentStudio: React.FC = () => {
           payload[key] = readValue(key);
         }
       });
-      await api.updateSettings(payload);
+      const response = await api.updateSettings(payload);
+      if (!response.success) throw new Error('The server did not confirm the template update.');
       await refreshSettings();
       setNotice({ type: 'success', text: selectedDocument.label + ' template settings saved.' });
     } catch (error) {
