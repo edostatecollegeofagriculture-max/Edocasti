@@ -253,6 +253,7 @@ export const DocumentStudio: React.FC = () => {
       const payload: Record<string, string> = {};
       DOCUMENT_SETTING_KEYS.forEach((key) => {
         if ([
+          ...SHARED_LETTERHEAD_KEYS,
           selectedDocument.bodyKey,
           selectedDocument.footerKey,
           selectedDocument.headingKey,
