@@ -133,8 +133,6 @@ const DOCUMENT_SETTING_KEYS = Array.from(new Set(
     ...doc.signers.flatMap((signer) => [signer.nameKey, signer.titleKey, signer.imageKey]),
   ].filter((key): key is string => Boolean(key)))
 ));
-const substituteFields = (value: string, fields: Record<string, string>) =>
-  value.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (match, key: string) => fields[key] ?? match);
 export const DocumentStudio: React.FC = () => {
   const { settings, refreshSettings } = useAuth();
   const [selectedId, setSelectedId] = useState(DOCUMENTS[0].id);
@@ -166,34 +164,9 @@ export const DocumentStudio: React.FC = () => {
     const control = editor.querySelector('input:not([type=file]), textarea, select') as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
     control?.focus({ preventScroll: true });
   }, [selectedSection]);
-  const previewSection = (section: string, content: React.ReactNode, className = '') => (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-pressed={selectedSection === section}
-      aria-label={`Edit ${section.replace(/-/g, ' ')}`}
-      onClick={(event) => { event.stopPropagation(); setSelectedSection(section); }}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          event.stopPropagation();
-          setSelectedSection(section);
-        }
-      }}
-      className={`relative cursor-pointer rounded-md transition-shadow ${selectedSection === section ? 'z-10 outline outline-2 outline-emerald-500 outline-offset-2' : 'hover:outline hover:outline-2 hover:outline-emerald-300 hover:outline-offset-2'} ${className}`}
-    >
-      {content}
-    </div>
-  );
   // Always use illustrative values in this global template editor. Real records are
   // inserted only by the corresponding document-generation workflow.
   const previewFields: Record<string, string> = SAMPLE_FIELDS;
-  const bodyPreview = substituteFields(readValue(selectedDocument.bodyKey), previewFields);
-  const institutionName = String(settings?.institutionName || 'Edo State College of Agriculture, Science and Technology, Iguoriakhi');
-  const institutionAddress = String(settings?.address || 'Iguoriakhi, Edo State, Nigeria');
-  const isIdCard = selectedDocument.id === 'student-id-card';
-  const previewHeading = substituteFields(readValue(selectedDocument.headingKey) || selectedDocument.label, previewFields);
-  const logoUrl = String(settings?.logoUrl || '');
   const previewType = ({
     'admission-letter': 'ADMISSION_LETTER',
     'student-id-card': 'STUDENT_ID',
@@ -411,7 +384,7 @@ export const DocumentStudio: React.FC = () => {
               data={previewData}
               settings={previewSettings}
               studioPreview={true}
-              onStudioSectionSelect={setSelectedSection}
+              onStudioSectionSelect={(section) => setSelectedSection(section === 'signer' ? `signer-${selectedDocument.signers[0].imageKey}` : section)}
             />
           </div>
           <p className="mt-3 flex items-start gap-2 text-[11px] text-slate-500"><RotateCcw className="mt-0.5 h-3.5 w-3.5 shrink-0" /> This is the existing document renderer using sample-only record values and the current saved CMS template. No student or payment record is loaded.</p>
