@@ -122,8 +122,10 @@ const SAMPLE_FIELDS: Record<string, string> = {
   paymentReference: 'SAMPLE-PAYMENT-REFERENCE',
   payerName: 'Amina E. Student',
 };
-const DOCUMENT_SETTING_KEYS = Array.from(new Set(
-  DOCUMENTS.flatMap((doc) => [
+const SHARED_LETTERHEAD_KEYS = ['institutionName', 'shortName', 'motto', 'address', 'contactEmail', 'contactPhone', 'logoUrl'];
+const DOCUMENT_SETTING_KEYS = Array.from(new Set([
+  ...SHARED_LETTERHEAD_KEYS,
+  ...DOCUMENTS.flatMap((doc) => [
     doc.bodyKey,
     doc.footerKey,
     doc.headingKey,
@@ -132,7 +134,7 @@ const DOCUMENT_SETTING_KEYS = Array.from(new Set(
     doc.stampKey,
     ...doc.signers.flatMap((signer) => [signer.nameKey, signer.titleKey, signer.imageKey]),
   ].filter((key): key is string => Boolean(key)))
-));
+]));
 export const DocumentStudio: React.FC = () => {
   const { settings, refreshSettings } = useAuth();
   const [selectedId, setSelectedId] = useState(DOCUMENTS[0].id);
@@ -323,6 +325,28 @@ export const DocumentStudio: React.FC = () => {
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs text-slate-700 dark:border-emerald-900 dark:bg-emerald-950/20 dark:text-slate-300">
             <div className="font-bold uppercase tracking-wide">Global template preview</div>
             <p className="mt-1">Sample values are used only to demonstrate placeholder placement. Saved wording, signatures, stamps and layout settings apply to future generations of this document type. Existing generated documents remain unchanged.</p>
+          </div>
+
+          <div id="document-editor-letterhead" className={`rounded-xl border border-slate-200 p-3 space-y-3 dark:border-slate-700 ${selectedSection === 'letterhead' ? 'ring-2 ring-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20' : ''}`}>
+            <div className="text-xs font-black uppercase tracking-wide text-slate-600 dark:text-slate-300">Institution letterhead · shared settings</div>
+            {([
+              ['institutionName', 'Institution name'],
+              ['shortName', 'Institution short name'],
+              ['motto', 'Institution motto'],
+              ['address', 'Address'],
+              ['contactEmail', 'Contact email'],
+              ['contactPhone', 'Contact phone'],
+            ] as const).map(([key, label]) => (
+              <label key={key} className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                {label}
+                <input value={readValue(key)} onChange={(event) => setValue(key, event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-800" maxLength={500} />
+              </label>
+            ))}
+            <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">Institution logo</div>
+            {readValue('logoUrl') && <img src={readValue('logoUrl')} alt="Institution logo" className="h-16 max-w-full object-contain" />}
+            <input aria-label="Institution logo image" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { void handleImageUpload('logoUrl', event.target.files?.[0]); event.currentTarget.value = ''; }} className="block w-full text-xs" />
+            {readValue('logoUrl') && <button type="button" onClick={() => setValue('logoUrl', '')} className="text-xs font-semibold text-red-600">Remove logo</button>}
+            <p className="text-[11px] text-slate-500">These letterhead settings are shared across document types.</p>
           </div>
 
           {selectedDocument.headingKey && (
