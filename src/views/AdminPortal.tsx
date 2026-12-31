@@ -32,6 +32,7 @@ import { getCrudResultSearchValues, resolveCrudResultDisplay } from '../utils/re
 import { readImageFileAsDataUrl } from '../utils/imageUpload';
 import { WildcardFilterBar } from '../components/WildcardFilterBar';
 import { ContentManagementModule } from '../components/ContentManagementModule';
+import { DocumentStudio } from '../components/DocumentStudio';
 const AdminAnalyticsCharts = lazy(() => import('../components/AdminAnalyticsCharts'));
 import {
   Shield,
@@ -88,6 +89,7 @@ type AdminTab =
   | 'users'
   | 'settings'
   | 'cms'
+  | 'document_studio'
   | 'audit';
 
 type CrudEntity =
@@ -848,6 +850,12 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
           label: 'CMS & Portal Rules',
           icon: <Layers className="w-4 h-4" />,
           roles: ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR'],
+        },
+        {
+          id: 'document_studio',
+          label: 'Document Studio',
+          icon: <FileText className="w-4 h-4" />,
+          roles: ['SUPER_ADMIN'],
         },
         {
           id: 'audit',
@@ -7380,6 +7388,7 @@ const assignmentResult = await api.getFeeWorkflowAssignments();
 
           {/* ==================== 10. CMS ==================== */}
           {safeActiveSubTab === 'cms' && <ContentManagementModule />}
+          {safeActiveSubTab === 'document_studio' && isExactSuperAdmin && <DocumentStudio />}
 
           {/* ==================== 11. AUDIT TRAIL ==================== */}
           {safeActiveSubTab === 'audit' && (
