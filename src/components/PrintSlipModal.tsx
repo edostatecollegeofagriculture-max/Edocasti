@@ -1142,7 +1142,7 @@ const printStudentIdCard = () => {
                 <div className="text-[10px] tracking-wider text-slate-500 mt-1">
                   KNOWLEDGE • INNOVATION • FOOD SECURITY
                 </div>
-                <h2 className="text-xl font-black text-emerald-950 uppercase tracking-wide mt-5">
+                <h2 className="text-xl font-black text-emerald-950 uppercase tracking-wide mt-5" data-studio-section="heading">
                   {paymentReceiptHeading || 'Official Payment Receipt'}
                 </h2>
                 {isCurrentCmsPreview && (
