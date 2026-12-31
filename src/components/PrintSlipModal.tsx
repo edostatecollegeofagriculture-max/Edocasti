@@ -276,11 +276,11 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
     'Official Bursary Electronic Payment Receipt';
 
   const paymentReceiptTemplate = resolveCurrentCmsTemplate(
-    paymentReceiptCms?.paymentReceiptTemplate
+    paymentReceiptCms?.paymentReceiptTemplate || (isCurrentCmsPreview ? 'Payment received from {{payerName}} for {{feeDescription}}. Amount paid: {{amount}}. Receipt reference: {{receiptNumber}}. Payment reference: {{paymentReference}}.' : '')
   );
 
   const paymentReceiptFooter = resolveCurrentCmsTemplate(
-    paymentReceiptCms?.paymentReceiptFooter
+    paymentReceiptCms?.paymentReceiptFooter || (isCurrentCmsPreview ? 'This is a computer-generated payment receipt. Keep it for your records and quote the receipt reference for payment enquiries.' : '')
   );
 const renderSnapshotStamp = (
   snapshot: any,
@@ -881,7 +881,7 @@ const printStudentIdCard = () => {
           {type !== 'STUDENT_ID' && (
           <>
           {/* Institution Official Letterhead */}
-          <div className="border-b-2 border-emerald-800 pb-4 text-center relative">
+          <div className="border-b-2 border-emerald-800 pb-4 text-center relative" data-studio-section="letterhead">
             <SchoolLogo size={68} className="mx-auto mb-2 shadow-xs" />
             <h1 className="text-xl font-black uppercase text-emerald-900 tracking-wide">
               {institutionName}
