@@ -628,7 +628,7 @@ const printStudentIdCard = () => {
     signerName: string,
     signerTitle: string
   ) => (
-    <div className="text-center min-w-[160px]">
+    <div data-studio-section="signer" className="text-center min-w-[160px]">
       <div className="h-12 flex items-end justify-center pb-1">
         {sigUrl ? (
           <img src={sigUrl} alt="Official signature" className="max-h-11 object-contain" />
@@ -644,7 +644,7 @@ const printStudentIdCard = () => {
   );
 
   const renderOfficialStamp = (stampUrl: string | undefined = settings?.schoolStampUrl) => (
-    <div className="flex flex-col items-center justify-center">
+    <div data-studio-section="stamp" className="flex flex-col items-center justify-center">
       {stampUrl ? (
         <img
           src={stampUrl}
@@ -862,7 +862,7 @@ const printStudentIdCard = () => {
         </div>}
 
         {/* Printable Document Area */}
-        <div ref={docRef} className={`p-6 sm:p-8 overflow-y-auto print:p-0 print:m-0 bg-white text-slate-900 ${type === 'STUDENT_ID' ? 'student-id-print-only' : ''}`} id="printable-slip">
+        <div ref={docRef} onClick={(event) => { if (studioPreview) { const section = (event.target as HTMLElement).closest("[data-studio-section]")?.getAttribute("data-studio-section") || "body"; onStudioSectionSelect?.(section); } }} className={`p-6 sm:p-8 overflow-y-auto print:p-0 print:m-0 bg-white text-slate-900 ${type === 'STUDENT_ID' ? 'student-id-print-only' : ''}`} id="printable-slip">
           {(isCurrentCmsPreview || studioPreview) && (
             <div className="mb-5 border-2 border-amber-600 bg-amber-50 p-3 text-center text-sm font-black tracking-wide text-amber-900">
               CURRENT CMS PREVIEW - NOT AN ISSUED DOCUMENT
@@ -971,7 +971,7 @@ const printStudentIdCard = () => {
 
               <p className="leading-relaxed">
                 {admissionLetterTemplateSnapshot ? (
-                  <span className="whitespace-pre-line">{admissionLetterBody}</span>
+                  <span className="whitespace-pre-line" data-studio-section="body">{admissionLetterBody}</span>
                 ) : (
                   <>
                     I am pleased to inform you that following your satisfactory performance in the admissions screening
@@ -1173,7 +1173,7 @@ const printStudentIdCard = () => {
               </div>
 
               {paymentReceiptTemplate.trim() && (
-                <div className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-700 leading-7 whitespace-pre-wrap">
+                <div className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-700 leading-7 whitespace-pre-wrap" data-studio-section="body">
                   {paymentReceiptTemplate.split(/(\*\*[^*]+\*\*)/g).map((part: string, index: number) =>
                     part.startsWith('**') && part.endsWith('**')
                       ? <strong key={index} className="font-bold text-slate-900">{part.slice(2, -2)}</strong>
@@ -1350,7 +1350,7 @@ const printStudentIdCard = () => {
                   Official Statement of Academic Results
                 </h2>
                 {(isCurrentCmsPreview ? settings?.resultSlipTemplate : resultSlipSnapshot?.template || '').trim() && (
-                  <div className="my-3 text-sm text-slate-700 whitespace-pre-line">
+                  <div className="my-3 text-sm text-slate-700 whitespace-pre-line" data-studio-section="body">
                     {(isCurrentCmsPreview ? settings?.resultSlipTemplate : resultSlipSnapshot?.template || '')
                       .replace(/\{\{fullName\}\}/g, data?.student?.fullName || data?.fullName || '')
                       .replace(/\{\{matricNumber\}\}/g, data?.student?.matricNumber || data?.matricNumber || '')
@@ -1805,7 +1805,7 @@ const printStudentIdCard = () => {
           {type !== 'STUDENT_ID' && (
           <>
           {/* Footer note */}
-          <div className="student-id-document-footer mt-8 pt-4 border-t border-slate-200 text-[10px] text-slate-400 text-center whitespace-pre-line">
+          <div className="student-id-document-footer mt-8 pt-4 border-t border-slate-200 text-[10px] text-slate-400 text-center whitespace-pre-line" data-studio-section="footer">
             {type === 'ADMISSION_LETTER'
               ? admissionFooterText
               : type === 'TRANSCRIPT'
