@@ -210,7 +210,7 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
     typeof data.admissionLetterTemplateSnapshot === 'string' &&
     data.admissionLetterTemplateSnapshot.trim()
       ? data.admissionLetterTemplateSnapshot
-      : (isCurrentCmsPreview ? String(settings?.admissionLetterTemplate || '') : null);
+      : (isCurrentCmsPreview ? String(settings?.admissionLetterTemplate || 'Congratulations! Following your successful screening for the {{session}} academic session, you are hereby offered Provisional Admission into {{programmeName}} ({{certificationLevel}}) in the Department of {{departmentName}}, {{schoolName}} at Edo State College of Agriculture, Science and Technology, Iguoriakhi. Your Matriculation Number is {{matricNumber}}.') : null);
   const admissionLevel = String(
     data.certificationLevel || person.certificationLevel || data.level || person.level || ''
   );
@@ -261,7 +261,7 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
 
   const statementOfResultTemplate = resolveCurrentCmsTemplate(
     isCurrentCmsPreview
-      ? settings?.statementOfResultTemplate
+      ? (settings?.statementOfResultTemplate || 'This statement confirms the academic results and standing recorded for {{fullName}} ({{matricNumber}}) in the {{session}} academic session.')
       : statementOfResultBranding?.template
   );
 
@@ -1359,9 +1359,9 @@ const printStudentIdCard = () => {
                 <h2 className="text-base font-bold text-slate-900 uppercase underline">
                   Official Statement of Academic Results
                 </h2>
-                {(isCurrentCmsPreview ? settings?.resultSlipTemplate : resultSlipSnapshot?.template || '').trim() && (
+                {(isCurrentCmsPreview ? (settings?.resultSlipTemplate || 'This result slip presents the approved academic results for {{fullName}} ({{matricNumber}}) for {{semester}} semester, {{session}} session.') : resultSlipSnapshot?.template || '').trim() && (
                   <div className="my-3 text-sm text-slate-700 whitespace-pre-line" data-studio-section="body">
-                    {(isCurrentCmsPreview ? settings?.resultSlipTemplate : resultSlipSnapshot?.template || '')
+                    {(isCurrentCmsPreview ? (settings?.resultSlipTemplate || 'This result slip presents the approved academic results for {{fullName}} ({{matricNumber}}) for {{semester}} semester, {{session}} session.') : resultSlipSnapshot?.template || '')
                       .replace(/\{\{fullName\}\}/g, data?.student?.fullName || data?.fullName || '')
                       .replace(/\{\{matricNumber\}\}/g, data?.student?.matricNumber || data?.matricNumber || '')
                       .replace(/\{\{programmeName\}\}/g, data?.student?.programmeName || data?.programmeName || '')
@@ -1591,9 +1591,9 @@ const printStudentIdCard = () => {
                 {renderPassportBox('Student Photo')}
               </div>
 
-              {isCurrentCmsPreview && resolveCurrentCmsTemplate(settings?.transcriptTemplate).trim() && (
+              {isCurrentCmsPreview && resolveCurrentCmsTemplate(settings?.transcriptTemplate || 'This transcript records the academic programme and published course results completed by {{fullName}} ({{matricNumber}}) at {{schoolName}}.') && (
                 <div className="whitespace-pre-line text-sm leading-relaxed text-slate-800">
-                  {resolveCurrentCmsTemplate(settings?.transcriptTemplate)}
+                  {resolveCurrentCmsTemplate(settings?.transcriptTemplate || 'This transcript records the academic programme and published course results completed by {{fullName}} ({{matricNumber}}) at {{schoolName}}.')}
                 </div>
               )}
 
@@ -1714,7 +1714,7 @@ const printStudentIdCard = () => {
 
               {isCurrentCmsPreview ? (
                 <div className="whitespace-pre-line text-sm text-slate-700 leading-relaxed max-w-2xl mx-auto">
-                  {resolveCurrentCmsTemplate(settings?.finalCertificateTemplate)}
+                  {resolveCurrentCmsTemplate(settings?.finalCertificateTemplate || 'having completed the prescribed course of study, practical field requirements, and passed all approved examinations in {{schoolName}}, is hereby awarded the qualification in {{programmeName}}.')}
                 </div>
               ) : (
                 <p className="text-sm text-slate-700 leading-relaxed max-w-2xl mx-auto">
@@ -1820,17 +1820,17 @@ const printStudentIdCard = () => {
               ? admissionFooterText
               : type === 'TRANSCRIPT'
                 ? (isCurrentCmsPreview
-                    ? (settings?.transcriptFooter || '')
+                    ? (settings?.transcriptFooter || `Official System Record generated from the ${shortName} Integrated College Management Portal. Verify via portal.edocasti.edu.ng.`)
                     : (transcriptBranding
                         ? transcriptBranding.footer
                         : (settings?.transcriptFooter || `Official System Record generated from the ${shortName} Integrated College Management Portal. Verify via portal.edocasti.edu.ng.`)))
                 : type === 'STATEMENT_OF_RESULT'
                   ? (isCurrentCmsPreview
-                      ? (settings?.statementOfResultFooter || '')
+                      ? (settings?.statementOfResultFooter || 'Official Statement of Result generated from the EDOCASTI Integrated College Management Portal. Verify via portal.edocasti.edu.ng.')
                       : (statementOfResultBranding?.footer || 'Official Statement of Result generated from the EDOCASTI Integrated College Management Portal. Verify via portal.edocasti.edu.ng.'))
                   : type === 'FINAL_CERTIFICATE'
                     ? (isCurrentCmsPreview
-                        ? (settings?.finalCertificateFooter || '')
+                        ? (settings?.finalCertificateFooter || `Official System Record generated from the ${shortName} Integrated College Management Portal. Verify via portal.edocasti.edu.ng.`)
                         : (certificateBranding
                             ? certificateBranding.footer
                             : (settings?.finalCertificateFooter || `Official System Record generated from the ${shortName} Integrated College Management Portal. Verify via portal.edocasti.edu.ng.`)))
