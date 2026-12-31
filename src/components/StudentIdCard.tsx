@@ -233,7 +233,7 @@ export const StudentIdCard: React.FC<Props> = ({
 
               <div className="flex-1 min-w-0 max-h-full overflow-y-auto pr-1">
                 {frontContent && (
-                  <div className="text-emerald-50">
+                  <div className="text-emerald-50" data-studio-section="body">
                     {renderCmsContent(
                       resolveTemplate(frontContent),
                       'text-[8px] sm:text-[10px] leading-relaxed'
@@ -244,7 +244,7 @@ export const StudentIdCard: React.FC<Props> = ({
             </div>
 
             {(registrarSignature || registrarName || registrarTitle) && (
-              <div className="relative z-10 flex items-center justify-end gap-2 px-4 py-2 border-t border-white/20 bg-black/15">
+              <div className="relative z-10 flex items-center justify-end gap-2 px-4 py-2 border-t border-white/20 bg-black/15" data-studio-section="signer-studentIdCardRegistrarSignatureUrl">
                 {registrarSignature && (
                   <img
                     src={registrarSignature}
@@ -296,7 +296,7 @@ export const StudentIdCard: React.FC<Props> = ({
             <div className="relative z-10 flex-1 min-h-0 px-4 py-3 flex flex-col">
               <div className="flex-1 min-h-0 overflow-y-auto">
                 {schoolStamp && (
-                  <div className="float-right ml-3 mb-2 p-1 rounded-xl border border-emerald-100 bg-white/80 shadow-sm">
+                  <div className="float-right ml-3 mb-2 p-1 rounded-xl border border-emerald-100 bg-white/80 shadow-sm" data-studio-section="stamp">
                     <img
                       src={schoolStamp}
                       alt="Official school stamp"
@@ -306,7 +306,7 @@ export const StudentIdCard: React.FC<Props> = ({
                 )}
 
                 {backContent && (
-                  <div className="text-slate-700">
+                  <div className="text-slate-700" data-studio-section="body">
                     {renderCmsContent(
                       resolveTemplate(backContent),
                       'text-[8px] sm:text-[10px] leading-relaxed'
@@ -326,7 +326,7 @@ export const StudentIdCard: React.FC<Props> = ({
             </div>
 
             {(rectorSignature || rectorName || rectorTitle) && (
-              <div className="relative z-10 flex items-center justify-end gap-2 px-4 py-2 border-t border-emerald-200 bg-white/80">
+              <div className="relative z-10 flex items-center justify-end gap-2 px-4 py-2 border-t border-emerald-200 bg-white/80" data-studio-section="signer-studentIdCardRectorSignatureUrl">
                 {rectorSignature && (
                   <img
                     src={rectorSignature}
