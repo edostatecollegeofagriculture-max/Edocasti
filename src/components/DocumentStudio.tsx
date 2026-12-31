@@ -3,14 +3,12 @@ import { Eye, FileText, ImagePlus, Save, CheckCircle2, AlertCircle, RotateCcw } 
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { readImageFileAsDataUrl } from '../utils/imageUpload';
-
 type SignerDefinition = {
   label: string;
   nameKey?: string;
   titleKey?: string;
   imageKey: string;
 };
-
 type DocumentDefinition = {
   id: string;
   label: string;
@@ -23,7 +21,6 @@ type DocumentDefinition = {
   stampKey?: string;
   signers: SignerDefinition[];
 };
-
 const DOCUMENTS: DocumentDefinition[] = [
   {
     id: 'admission-letter',
@@ -107,7 +104,6 @@ const DOCUMENTS: DocumentDefinition[] = [
     signers: [{ label: 'Bursar', nameKey: 'paymentReceiptBursarName', titleKey: 'paymentReceiptBursarTitle', imageKey: 'paymentReceiptBursarSignatureUrl' }],
   },
 ];
-
 const SAMPLE_FIELDS: Record<string, string> = {
   fullName: 'Amina E. Student',
   studentName: 'Amina E. Student',
@@ -125,7 +121,6 @@ const SAMPLE_FIELDS: Record<string, string> = {
   paymentReference: 'SAMPLE-PAYMENT-REFERENCE',
   payerName: 'Amina E. Student',
 };
-
 const DOCUMENT_SETTING_KEYS = Array.from(new Set(
   DOCUMENTS.flatMap((doc) => [
     doc.bodyKey,
@@ -137,10 +132,8 @@ const DOCUMENT_SETTING_KEYS = Array.from(new Set(
     ...doc.signers.flatMap((signer) => [signer.nameKey, signer.titleKey, signer.imageKey]),
   ].filter((key): key is string => Boolean(key)))
 ));
-
 const substituteFields = (value: string, fields: Record<string, string>) =>
   value.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (match, key: string) => fields[key] ?? match);
-
 export const DocumentStudio: React.FC = () => {
   const { settings, refreshSettings } = useAuth();
   const [selectedId, setSelectedId] = useState(DOCUMENTS[0].id);
@@ -148,37 +141,10 @@ export const DocumentStudio: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [selectedSection, setSelectedSection] = useState('body');
-  const [students, setStudents] = useState<any[]>([]);
-  const [studentsLoading, setStudentsLoading] = useState(true);
-  const [studentSearch, setStudentSearch] = useState('');
-  const [selectedStudentId, setSelectedStudentId] = useState('');
-  const [studentLoadError, setStudentLoadError] = useState('');
-
   const selectedDocument = useMemo(
     () => DOCUMENTS.find((doc) => doc.id === selectedId) || DOCUMENTS[0],
     [selectedId]
   );
-  const selectedStudent = useMemo(() => students.find((student) => String(student.id) === selectedStudentId) || null, [students, selectedStudentId]);
-  const visibleStudents = useMemo(() => {
-    const query = studentSearch.trim().toLowerCase();
-    return (query ? students.filter((student) => [student.fullName, student.matricNumber, student.email].some((value) => String(value || '').toLowerCase().includes(query))) : students).slice(0, 100);
-  }, [students, studentSearch]);
-
-  useEffect(() => {
-    let active = true;
-    setStudentsLoading(true);
-    api.getStudents().then((response) => {
-      if (!active) return;
-      if (!response.success) throw new Error('The server did not return student records.');
-      setStudents(Array.isArray(response.students) ? response.students : []);
-      setStudentLoadError('');
-    }).catch((error) => {
-      if (active) setStudentLoadError(error instanceof Error ? error.message : 'Could not load student records.');
-    }).finally(() => { if (active) setStudentsLoading(false); });
-    return () => { active = false; };
-  }, []);
-
-  useEffect(() => {
     if (!settings) return;
     const next: Record<string, string> = {};
     DOCUMENT_SETTING_KEYS.forEach((key) => {
@@ -186,13 +152,11 @@ export const DocumentStudio: React.FC = () => {
     });
     setDraft(next);
   }, [settings]);
-
   const readValue = (key?: string) => key ? (draft[key] ?? String((settings as unknown as Record<string, unknown> | null)?.[key] ?? '')) : '';
   const setValue = (key: string, value: string) => {
     setDraft((current) => ({ ...current, [key]: value }));
     setNotice(null);
   };
-
   useEffect(() => {
     const editor = document.getElementById(`document-editor-${selectedSection}`);
     if (!editor) return;
@@ -200,7 +164,6 @@ export const DocumentStudio: React.FC = () => {
     const control = editor.querySelector('input:not([type=file]), textarea, select') as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
     control?.focus({ preventScroll: true });
   }, [selectedSection]);
-
   const previewSection = (section: string, content: React.ReactNode, className = '') => (
     <div
       role="button"
@@ -220,24 +183,15 @@ export const DocumentStudio: React.FC = () => {
       {content}
     </div>
   );
-
-  const liveFields: Record<string, string> = {
-    ...SAMPLE_FIELDS,
-    ...(selectedStudent ? {
-      fullName: String(selectedStudent.fullName || ''), studentName: String(selectedStudent.fullName || ''),
-      matricNumber: String(selectedStudent.matricNumber || ''), studentId: String(selectedStudent.matricNumber || selectedStudent.id || ''),
-      programmeName: String(selectedStudent.programmeName || ''), departmentName: String(selectedStudent.departmentName || ''),
-      session: String(selectedStudent.academicSession || selectedStudent.session || ''), academicSession: String(selectedStudent.academicSession || selectedStudent.session || ''),
-      level: String(selectedStudent.level || ''), date: new Date().toLocaleDateString(), payerName: String(selectedStudent.fullName || ''),
-    } : {}),
-  };
-  const bodyPreview = substituteFields(readValue(selectedDocument.bodyKey), liveFields);
+  // Always use illustrative values in this global template editor. Real records are
+  // inserted only by the corresponding document-generation workflow.
+  const previewFields: Record<string, string> = SAMPLE_FIELDS;
+  const bodyPreview = substituteFields(readValue(selectedDocument.bodyKey), previewFields);
   const institutionName = String(settings?.institutionName || 'Edo State College of Agriculture, Science and Technology, Iguoriakhi');
   const institutionAddress = String(settings?.address || 'Iguoriakhi, Edo State, Nigeria');
   const isIdCard = selectedDocument.id === 'student-id-card';
-  const previewHeading = substituteFields(readValue(selectedDocument.headingKey) || selectedDocument.label, liveFields);
+  const previewHeading = substituteFields(readValue(selectedDocument.headingKey) || selectedDocument.label, previewFields);
   const logoUrl = String(settings?.logoUrl || '');
-
   const handleImageUpload = async (key: string, file?: File) => {
     if (!file) return;
     try {
@@ -255,7 +209,6 @@ export const DocumentStudio: React.FC = () => {
       setNotice({ type: 'error', text: error instanceof Error ? error.message : 'Could not load image.' });
     }
   };
-
   const handleSave = async () => {
     setSaving(true);
     setNotice(null);
@@ -284,7 +237,6 @@ export const DocumentStudio: React.FC = () => {
       setSaving(false);
     }
   };
-
   const renderSigner = (signer: SignerDefinition) => {
     const signature = readValue(signer.imageKey);
     return (
@@ -308,7 +260,6 @@ export const DocumentStudio: React.FC = () => {
       </div>
     );
   };
-
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -326,14 +277,12 @@ export const DocumentStudio: React.FC = () => {
           <Save className="h-4 w-4" /> {saving ? 'Saving…' : 'Save template'}
         </button>
       </div>
-
       {notice && (
         <div className={`flex items-center gap-2 rounded-xl border p-3 text-sm ${notice.type === 'success' ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200' : 'border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200'}`}>
           {notice.type === 'success' ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
           {notice.text}
         </div>
       )}
-
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(320px,0.9fr)_minmax(480px,1.1fr)]">
         <section className="min-w-0 space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <div>
@@ -343,16 +292,9 @@ export const DocumentStudio: React.FC = () => {
             </select>
             <p className="mt-2 text-xs text-slate-500">{selectedDocument.description}</p>
           </div>
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 dark:border-emerald-900 dark:bg-emerald-950/20">
-            <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">Preview data source</label>
-            <input value={studentSearch} onChange={(event) => setStudentSearch(event.target.value)} placeholder="Search student name or matric number" className="mb-2 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-700 dark:bg-slate-900" />
-            <select value={selectedStudentId} onChange={(event) => setSelectedStudentId(event.target.value)} disabled={studentsLoading} className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-700 dark:bg-slate-900">
-              <option value="">Institutional template preview (no student selected)</option>
-              {visibleStudents.map((student) => <option key={student.id} value={String(student.id)}>{student.fullName || 'Unnamed student'} · {student.matricNumber || student.id}</option>)}
-            </select>
-            <p className="mt-1 text-[11px] text-slate-500">{studentsLoading ? 'Loading student records from the application database…' : `${students.length} student records available. Select a student to populate supported placeholders.`}</p>
-            {studentLoadError && <p className="mt-1 text-xs text-red-600">{studentLoadError}</p>}
-            {selectedStudent && <p className="mt-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">Using live record: {selectedStudent.fullName} ({selectedStudent.matricNumber || selectedStudent.id})</p>}
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs text-slate-700 dark:border-emerald-900 dark:bg-emerald-950/20 dark:text-slate-300">
+            <div className="font-bold uppercase tracking-wide">Global template preview</div>
+            <p className="mt-1">Sample values are used only to demonstrate placeholder placement. Saved wording, signatures, stamps and layout settings apply to future generations of this document type. Existing generated documents remain unchanged.</p>
           </div>
 
           {selectedDocument.headingKey && (
@@ -361,7 +303,6 @@ export const DocumentStudio: React.FC = () => {
               <input value={readValue(selectedDocument.headingKey)} onChange={(event) => setValue(selectedDocument.headingKey!, event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-800" maxLength={200} />
             </label>
           )}
-
           {selectedDocument.frontHeaderKey && (
             <label id="document-editor-frontHeader" className={`block rounded-lg p-2 text-xs font-bold text-slate-700 dark:text-slate-200 ${selectedSection === 'frontHeader' ? 'ring-2 ring-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20' : ''}`}>
               ID card front header
@@ -374,25 +315,21 @@ export const DocumentStudio: React.FC = () => {
               <textarea rows={2} value={readValue(selectedDocument.backHeaderKey)} onChange={(event) => setValue(selectedDocument.backHeaderKey!, event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-800" maxLength={500} />
             </label>
           )}
-
           <label id="document-editor-body" className={`block rounded-lg p-2 text-xs font-bold text-slate-700 dark:text-slate-200 ${selectedSection === 'body' ? 'ring-2 ring-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20' : ''}`}>
             Document body template
             <textarea rows={12} value={readValue(selectedDocument.bodyKey)} onChange={(event) => setValue(selectedDocument.bodyKey, event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 font-mono text-xs leading-6 dark:border-slate-700 dark:bg-slate-800" maxLength={50000} placeholder="Write the document wording here. Use placeholders such as {{fullName}}, {{matricNumber}}, {{programmeName}}, {{departmentName}} and {{session}}." />
           </label>
-
           <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/70">
             <div className="mb-2 text-xs font-bold text-slate-700 dark:text-slate-200">Available sample fields</div>
             <div className="flex flex-wrap gap-1.5">
               {Object.keys(SAMPLE_FIELDS).map((field) => <span key={field} className="rounded-md border border-slate-200 bg-white px-2 py-1 font-mono text-[10px] text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">{'{{' + field + '}}'}</span>)}
             </div>
-            <p className="mt-2 text-[11px] text-slate-500">Student fields populate from the selected database record. Payment-only fields remain examples until a real payment record is selected; this preview never changes student or payment data.</p>
+            <p className="mt-2 text-[11px] text-slate-500">These are illustrative preview values, not live student, applicant or payment records. Actual record values are inserted by the document generation workflow.</p>
           </div>
-
           <label id="document-editor-footer" className={`block rounded-lg p-2 text-xs font-bold text-slate-700 dark:text-slate-200 ${selectedSection === 'footer' ? 'ring-2 ring-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20' : ''}`}>
             Document footer
             <textarea rows={4} value={readValue(selectedDocument.footerKey)} onChange={(event) => setValue(selectedDocument.footerKey, event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-xs leading-5 dark:border-slate-700 dark:bg-slate-800" maxLength={50000} />
           </label>
-
           <div className="space-y-3">
             <h3 className="text-xs font-black uppercase tracking-wide text-slate-500">Signatures and official branding</h3>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">{selectedDocument.signers.map(renderSigner)}</div>
@@ -406,11 +343,10 @@ export const DocumentStudio: React.FC = () => {
             )}
           </div>
         </section>
-
         <section className="min-w-0 rounded-2xl border border-slate-200 bg-slate-100 p-4 dark:border-slate-800 dark:bg-slate-950">
           <div className="mb-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-black text-slate-800 dark:text-slate-100"><Eye className="h-4 w-4" /> Live preview</div>
-            <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${selectedStudent ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'}`}>{selectedStudent ? 'LIVE STUDENT DATA' : 'TEMPLATE MODE'}</span>
+            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-bold text-amber-900">SAMPLE TEMPLATE</span>
           </div>
           <div className="max-h-[78vh] overflow-auto rounded-xl bg-slate-300 p-3 dark:bg-slate-800 sm:p-5">
             {isIdCard ? (
@@ -420,25 +356,25 @@ export const DocumentStudio: React.FC = () => {
                     {previewSection('frontHeader', <div className="flex items-center gap-2 border-b border-emerald-800 pb-2">
                       {logoUrl && <img src={logoUrl} alt="Institution logo" className="h-10 w-10 object-contain" />}
                       <div className="min-w-0 text-center">
-                        <div className="whitespace-pre-wrap text-[9px] font-black leading-tight">{substituteFields(readValue(selectedDocument.frontHeaderKey) || institutionName, liveFields)}</div>
+                        <div className="whitespace-pre-wrap text-[9px] font-black leading-tight">{substituteFields(readValue(selectedDocument.frontHeaderKey) || institutionName, previewFields)}</div>
                         <div className="mt-0.5 text-[7px] text-slate-500">OFFICIAL STUDENT IDENTITY CARD</div>
                       </div>
                     </div>)}
                     <div className="flex flex-1 items-center gap-3 py-3">
-                      {selectedStudent?.photoUrl ? <img src={selectedStudent.photoUrl} alt="Selected student" className="h-20 w-16 shrink-0 rounded border border-slate-300 object-cover" /> : <div className="flex h-20 w-16 shrink-0 items-center justify-center rounded border border-dashed border-slate-400 text-[8px] text-slate-400">PHOTO</div>}
+                      <div className="flex h-20 w-16 shrink-0 items-center justify-center rounded border border-dashed border-slate-400 text-[8px] text-slate-400">SAMPLE PHOTO</div>
                       <div className="min-w-0 space-y-1 text-[9px]">
-                        <div className="font-black">{liveFields.fullName}</div>
-                        <div>{liveFields.matricNumber}</div>
-                        <div>{liveFields.programmeName}</div>
-                        <div>{liveFields.session}</div>
+                        <div className="font-black">{previewFields.fullName}</div>
+                        <div>{previewFields.matricNumber}</div>
+                        <div>{previewFields.programmeName}</div>
+                        <div>{previewFields.session}</div>
                       </div>
                     </div>
-                    {previewSection('footer', <div className="border-t border-slate-200 pt-1 text-center text-[7px] text-slate-500">{substituteFields(readValue(selectedDocument.footerKey), liveFields) || 'Property of the institution.'}</div>)}
+                    {previewSection('footer', <div className="border-t border-slate-200 pt-1 text-center text-[7px] text-slate-500">{substituteFields(readValue(selectedDocument.footerKey), previewFields) || 'Property of the institution.'}</div>)}
                   </div>
                 </article>
                 <article className="aspect-[1.586/1] overflow-hidden rounded-xl border border-slate-300 bg-white p-4 text-slate-900 shadow-xl">
                   <div className="flex h-full flex-col">
-                    {previewSection('backHeader', <div className="border-b border-emerald-800 pb-2 text-center text-[9px] font-black">{substituteFields(readValue(selectedDocument.backHeaderKey) || institutionName, liveFields)}</div>)}
+                    {previewSection('backHeader', <div className="border-b border-emerald-800 pb-2 text-center text-[9px] font-black">{substituteFields(readValue(selectedDocument.backHeaderKey) || institutionName, previewFields)}</div>)}
                     {previewSection('body', <div className="min-h-16 flex-1 whitespace-pre-wrap py-3 text-[9px] leading-relaxed">{bodyPreview || 'Student card terms and verification information appear here.'}</div>)}
                     <div className="flex items-end justify-between gap-2">
                       <div className="text-[7px] text-slate-500">{institutionAddress}</div>
@@ -469,7 +405,7 @@ export const DocumentStudio: React.FC = () => {
                     </div>))}
                 </div>
                 {previewSection('footer', <div className="mt-5 flex items-end justify-between gap-4 border-t border-slate-200 pt-3">
-                  <div className="max-w-[75%] whitespace-pre-wrap text-[9px] leading-4 text-slate-500">{substituteFields(readValue(selectedDocument.footerKey), liveFields)}</div>
+                  <div className="max-w-[75%] whitespace-pre-wrap text-[9px] leading-4 text-slate-500">{substituteFields(readValue(selectedDocument.footerKey), previewFields)}</div>
                   {selectedDocument.stampKey && readValue(selectedDocument.stampKey) && previewSection('stamp', <img src={readValue(selectedDocument.stampKey)} alt="Official stamp" className="h-16 w-16 shrink-0 object-contain" />)}
                 </div>)}
                 <div className="pointer-events-none absolute bottom-1/2 left-0 right-0 -rotate-12 text-center text-4xl font-black tracking-[0.2em] text-slate-200/70">PREVIEW</div>
@@ -482,5 +418,4 @@ export const DocumentStudio: React.FC = () => {
     </div>
   );
 };
-
 export default DocumentStudio;
