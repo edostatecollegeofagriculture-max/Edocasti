@@ -3,6 +3,7 @@ import { Eye, FileText, ImagePlus, Save, CheckCircle2, AlertCircle, RotateCcw } 
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { readImageFileAsDataUrl } from '../utils/imageUpload';
+import { PrintSlipModal, PrintDocumentType } from './PrintSlipModal';
 type SignerDefinition = {
   label: string;
   nameKey?: string;
@@ -193,6 +194,59 @@ export const DocumentStudio: React.FC = () => {
   const isIdCard = selectedDocument.id === 'student-id-card';
   const previewHeading = substituteFields(readValue(selectedDocument.headingKey) || selectedDocument.label, previewFields);
   const logoUrl = String(settings?.logoUrl || '');
+  const previewType = ({
+    'admission-letter': 'ADMISSION_LETTER',
+    'student-id-card': 'STUDENT_ID',
+    'result-slip': 'RESULT_SLIP',
+    'statement-of-result': 'STATEMENT_OF_RESULT',
+    transcript: 'TRANSCRIPT',
+    'final-certificate': 'FINAL_CERTIFICATE',
+    'payment-receipt': 'PAYMENT_RECEIPT',
+  } as Record<string, PrintDocumentType>)[selectedDocument.id];
+  const previewSettings = { ...(settings || {}), ...draft } as any;
+  const previewData: Record<string, any> = {
+    __currentCmsPreview: true,
+    fullName: previewFields.fullName,
+    studentName: previewFields.fullName,
+    matricNumber: previewFields.matricNumber,
+    programmeName: previewFields.programmeName,
+    departmentName: previewFields.departmentName,
+    session: previewFields.session,
+    semester: 'First Semester',
+    level: previewFields.level,
+    cgpa: '4.25',
+    semesterGpa: 4.5,
+    classification: 'Upper Credit',
+    amount: 50000,
+    receiptNumber: previewFields.receiptNumber,
+    documentNumber: 'PREVIEW ONLY',
+    generatedAt: new Date().toISOString(),
+    graduationDate: new Date().toISOString(),
+    student: {
+      fullName: previewFields.fullName,
+      firstName: 'Amina',
+      lastName: 'E. Student',
+      matricNumber: previewFields.matricNumber,
+      programmeName: previewFields.programmeName,
+      departmentName: previewFields.departmentName,
+      level: previewFields.level,
+      photoUrl: '',
+      idCardEligible: true,
+      acceptanceFeePaid: true,
+      totalOutstandingCompulsory: 0,
+    },
+    resultsSnapshot: [
+      { id: 'sample-1', session: previewFields.session, semester: 'First Semester', courseCode: 'GAS 101', courseTitle: 'Introduction to General Agriculture', creditUnits: 3, totalScore: 78, grade: 'A', gradePoint: 5 },
+      { id: 'sample-2', session: previewFields.session, semester: 'First Semester', courseCode: 'GST 101', courseTitle: 'Communication in English', creditUnits: 2, totalScore: 68, grade: 'B', gradePoint: 4 },
+    ],
+    receiptDetails: {
+      studentName: previewFields.fullName,
+      matricNumber: previewFields.matricNumber,
+      payerName: previewFields.payerName,
+      feeDescription: 'Sample school fee payment',
+      paymentReference: previewFields.paymentReference,
+    },
+  };
   const handleImageUpload = async (key: string, file?: File) => {
     if (!file) return;
     try {
@@ -350,70 +404,17 @@ export const DocumentStudio: React.FC = () => {
             <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-bold text-amber-900">SAMPLE TEMPLATE</span>
           </div>
           <div className="max-h-[78vh] overflow-auto rounded-xl bg-slate-300 p-3 dark:bg-slate-800 sm:p-5">
-            {isIdCard ? (
-              <div className="mx-auto grid max-w-[760px] grid-cols-1 gap-4 lg:grid-cols-2">
-                <article className="aspect-[1.586/1] overflow-hidden rounded-xl border border-slate-300 bg-white p-4 text-slate-900 shadow-xl">
-                  <div className="flex h-full flex-col">
-                    {previewSection('frontHeader', <div className="flex items-center gap-2 border-b border-emerald-800 pb-2">
-                      {logoUrl && <img src={logoUrl} alt="Institution logo" className="h-10 w-10 object-contain" />}
-                      <div className="min-w-0 text-center">
-                        <div className="whitespace-pre-wrap text-[9px] font-black leading-tight">{substituteFields(readValue(selectedDocument.frontHeaderKey) || institutionName, previewFields)}</div>
-                        <div className="mt-0.5 text-[7px] text-slate-500">OFFICIAL STUDENT IDENTITY CARD</div>
-                      </div>
-                    </div>)}
-                    <div className="flex flex-1 items-center gap-3 py-3">
-                      <div className="flex h-20 w-16 shrink-0 items-center justify-center rounded border border-dashed border-slate-400 text-[8px] text-slate-400">SAMPLE PHOTO</div>
-                      <div className="min-w-0 space-y-1 text-[9px]">
-                        <div className="font-black">{previewFields.fullName}</div>
-                        <div>{previewFields.matricNumber}</div>
-                        <div>{previewFields.programmeName}</div>
-                        <div>{previewFields.session}</div>
-                      </div>
-                    </div>
-                    {previewSection('footer', <div className="border-t border-slate-200 pt-1 text-center text-[7px] text-slate-500">{substituteFields(readValue(selectedDocument.footerKey), previewFields) || 'Property of the institution.'}</div>)}
-                  </div>
-                </article>
-                <article className="aspect-[1.586/1] overflow-hidden rounded-xl border border-slate-300 bg-white p-4 text-slate-900 shadow-xl">
-                  <div className="flex h-full flex-col">
-                    {previewSection('backHeader', <div className="border-b border-emerald-800 pb-2 text-center text-[9px] font-black">{substituteFields(readValue(selectedDocument.backHeaderKey) || institutionName, previewFields)}</div>)}
-                    {previewSection('body', <div className="min-h-16 flex-1 whitespace-pre-wrap py-3 text-[9px] leading-relaxed">{bodyPreview || 'Student card terms and verification information appear here.'}</div>)}
-                    <div className="flex items-end justify-between gap-2">
-                      <div className="text-[7px] text-slate-500">{institutionAddress}</div>
-                      {selectedDocument.stampKey && readValue(selectedDocument.stampKey) && previewSection('stamp', <img src={readValue(selectedDocument.stampKey)} alt="Official stamp" className="h-12 w-12 object-contain" />)}
-                    </div>
-                  </div>
-                </article>
-              </div>
-            ) : (
-              <article className="relative mx-auto flex min-h-[760px] w-full max-w-[720px] flex-col overflow-hidden bg-white px-8 py-10 text-slate-900 shadow-xl sm:px-12 sm:py-14">
-                {previewSection('heading', <header className="border-b-2 border-emerald-900 pb-4 text-center">
-                  <div className="flex items-center justify-center gap-3">
-                    {logoUrl && <img src={logoUrl} alt="Institution logo" className="h-14 w-14 object-contain" />}
-                    <div>
-                      <div className="text-sm font-black uppercase leading-tight sm:text-base">{institutionName}</div>
-                      <div className="mt-1 text-[10px] text-slate-500">{institutionAddress}</div>
-                      <div className="mt-1 text-[9px] font-semibold tracking-wide text-emerald-800">OFFICIAL INSTITUTIONAL DOCUMENT</div>
-                    </div>
-                  </div>
-                </header>)}
-                {previewSection(selectedDocument.headingKey ? 'heading' : 'body', <h3 className="mt-8 text-center text-base font-black uppercase tracking-wide sm:text-lg">{previewHeading}</h3>)}
-                {previewSection('body', <div className="mt-8 min-h-24 flex-1 whitespace-pre-wrap text-[11px] leading-7 sm:text-xs">{bodyPreview || 'Your document body will appear here as you type in the editor.'}</div>)}
-                <div className="mt-8 grid grid-cols-2 gap-6">
-                  {selectedDocument.signers.map((signer) => previewSection(`signer-${signer.imageKey}`, <div className="min-w-0 text-center">
-                      {readValue(signer.imageKey) && <img src={readValue(signer.imageKey)} alt={signer.label + ' signature'} className="mx-auto mb-1 h-12 max-w-full object-contain" />}
-                      <div className="border-t border-slate-500 pt-1 text-[10px] font-bold">{readValue(signer.nameKey) || signer.label}</div>
-                      <div className="text-[9px] text-slate-500">{readValue(signer.titleKey) || signer.label}</div>
-                    </div>))}
-                </div>
-                {previewSection('footer', <div className="mt-5 flex items-end justify-between gap-4 border-t border-slate-200 pt-3">
-                  <div className="max-w-[75%] whitespace-pre-wrap text-[9px] leading-4 text-slate-500">{substituteFields(readValue(selectedDocument.footerKey), previewFields)}</div>
-                  {selectedDocument.stampKey && readValue(selectedDocument.stampKey) && previewSection('stamp', <img src={readValue(selectedDocument.stampKey)} alt="Official stamp" className="h-16 w-16 shrink-0 object-contain" />)}
-                </div>)}
-                <div className="pointer-events-none absolute bottom-1/2 left-0 right-0 -rotate-12 text-center text-4xl font-black tracking-[0.2em] text-slate-200/70">PREVIEW</div>
-              </article>
-            )}
+            <PrintSlipModal
+              isOpen={true}
+              onClose={() => undefined}
+              type={previewType}
+              data={previewData}
+              settings={previewSettings}
+              studioPreview={true}
+              onStudioSectionSelect={setSelectedSection}
+            />
           </div>
-          <p className="mt-3 flex items-start gap-2 text-[11px] text-slate-500"><RotateCcw className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Student identity fields and photo use the selected live database record. The layout remains a preview approximation; payment fields and the final document-specific renderer are not yet connected to a selected transaction.</p>
+          <p className="mt-3 flex items-start gap-2 text-[11px] text-slate-500"><RotateCcw className="mt-0.5 h-3.5 w-3.5 shrink-0" /> This is the existing document renderer using sample-only record values and the current saved CMS template. No student or payment record is loaded.</p>
         </section>
       </div>
     </div>
