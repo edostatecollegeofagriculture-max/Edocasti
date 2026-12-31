@@ -227,6 +227,15 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
     session: admissionSession,
     matricNumber: person.matricNumber || data.matricNumber || data.admittedMatricNumber || person.admittedMatricNumber || '',
     certificationLevel,
+    studentName,
+    payerName: data.receiptDetails?.payerName || data.payerName || studentName,
+    feeDescription: data.receiptDetails?.feeDescription || data.feeDescription || 'School fee payment',
+    amount: Number(data.amount || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    receiptNumber: data.receiptNumber || data.documentNumber || 'PREVIEW ONLY',
+    paymentReference: data.receiptDetails?.paymentReference || data.paymentReference || 'PREVIEW ONLY',
+    semester: data.semester || 'First Semester',
+    level: data.level || person.level || 'ND I',
+    cgpa: String(data.cgpa ?? person.cgpa ?? '4.25'),
   };
   const admissionLetterBody = admissionLetterTemplateSnapshot
     ? admissionLetterTemplateSnapshot.replace(
@@ -1824,7 +1833,9 @@ const printStudentIdCard = () => {
                     : (transcriptBranding
                         ? transcriptBranding.footer
                         : (settings?.transcriptFooter || `Official System Record generated from the ${shortName} Integrated College Management Portal. Verify via portal.edocasti.edu.ng.`)))
-                : type === 'STATEMENT_OF_RESULT'
+                : type === 'RESULT_SLIP'
+                  ? (settings?.resultSlipFooter || `Official Academic Result Slip generated from the ${shortName} Integrated College Management Portal.`)
+                  : type === 'STATEMENT_OF_RESULT'
                   ? (isCurrentCmsPreview
                       ? (settings?.statementOfResultFooter || 'Official Statement of Result generated from the EDOCASTI Integrated College Management Portal. Verify via portal.edocasti.edu.ng.')
                       : (statementOfResultBranding?.footer || 'Official Statement of Result generated from the EDOCASTI Integrated College Management Portal. Verify via portal.edocasti.edu.ng.'))
