@@ -179,6 +179,9 @@ export const DocumentStudio: React.FC = () => {
     'payment-receipt': 'PAYMENT_RECEIPT',
   } as Record<string, PrintDocumentType>)[selectedDocument.id];
   const previewSettings = { ...(settings || {}), ...draft } as any;
+  if (selectedDocument.id === 'student-id-card' && !String(previewSettings.studentIdCardTemplate || '').trim()) {
+    previewSettings.studentIdCardTemplate = 'Name: {{fullName}}\\nMatriculation Number: {{matricNumber}}\\nProgramme: {{programmeName}}\\nDepartment: {{departmentName}}\\n\\nThis card is the official property of {{schoolName}}. If found, please return it to the College Registrar.';
+  }
   const previewData: Record<string, any> = {
     __currentCmsPreview: true,
     fullName: previewFields.fullName,
@@ -213,6 +216,10 @@ export const DocumentStudio: React.FC = () => {
     resultsSnapshot: [
       { id: 'sample-1', session: previewFields.session, semester: 'First Semester', courseCode: 'GAS 101', courseTitle: 'Introduction to General Agriculture', creditUnits: 3, totalScore: 78, grade: 'A', gradePoint: 5 },
       { id: 'sample-2', session: previewFields.session, semester: 'First Semester', courseCode: 'GST 101', courseTitle: 'Communication in English', creditUnits: 2, totalScore: 68, grade: 'B', gradePoint: 4 },
+    ],
+    resultsList: [
+      { id: 'sample-1', courseCode: 'GAS 101', courseTitle: 'Introduction to General Agriculture', creditUnits: 3, totalScore: 78, grade: 'A', gradePoint: 5, remark: 'Pass' },
+      { id: 'sample-2', courseCode: 'GST 101', courseTitle: 'Communication in English', creditUnits: 2, totalScore: 68, grade: 'B', gradePoint: 4, remark: 'Pass' },
     ],
     receiptDetails: {
       studentName: previewFields.fullName,
