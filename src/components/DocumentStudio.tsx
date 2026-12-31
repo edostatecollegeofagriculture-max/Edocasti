@@ -123,6 +123,11 @@ const SAMPLE_FIELDS: Record<string, string> = {
   payerName: 'Amina E. Student',
 };
 const SHARED_LETTERHEAD_KEYS = ['institutionName', 'shortName', 'motto', 'address', 'contactEmail', 'contactPhone', 'logoUrl'];
+// Keep editor values aligned with the same renderer fallbacks used in issued-document previews.
+const SHARED_LETTERHEAD_DEFAULTS: Record<string, string> = {
+  institutionName: 'Edo State College of Agriculture, Science and Technology, Iguoriakhi',
+  shortName: 'EDOCASTI',
+};
 const DOCUMENT_SETTING_KEYS = Array.from(new Set([
   ...SHARED_LETTERHEAD_KEYS,
   ...DOCUMENTS.flatMap((doc) => [
@@ -150,7 +155,7 @@ export const DocumentStudio: React.FC = () => {
     if (!settings) return;
     const next: Record<string, string> = {};
     DOCUMENT_SETTING_KEYS.forEach((key) => {
-      next[key] = String((settings as unknown as Record<string, unknown>)[key] ?? '');
+      next[key] = String((settings as unknown as Record<string, unknown>)[key] || SHARED_LETTERHEAD_DEFAULTS[key] || '');
     });
     setDraft(next);
   }, [settings]);
