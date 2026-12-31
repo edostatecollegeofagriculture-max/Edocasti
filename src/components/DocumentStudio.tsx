@@ -183,10 +183,11 @@ export const DocumentStudio: React.FC = () => {
       tabIndex={0}
       aria-pressed={selectedSection === section}
       aria-label={`Edit ${section.replace(/-/g, ' ')}`}
-      onClick={() => setSelectedSection(section)}
+      onClick={(event) => { event.stopPropagation(); setSelectedSection(section); }}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
+          event.stopPropagation();
           setSelectedSection(section);
         }
       }}
@@ -396,7 +397,7 @@ export const DocumentStudio: React.FC = () => {
                     {previewSection('body', <div className="min-h-16 flex-1 whitespace-pre-wrap py-3 text-[9px] leading-relaxed">{bodyPreview || 'Student card terms and verification information appear here.'}</div>)}
                     <div className="flex items-end justify-between gap-2">
                       <div className="text-[7px] text-slate-500">{institutionAddress}</div>
-                      {selectedDocument.stampKey && readValue(selectedDocument.stampKey) && <img src={readValue(selectedDocument.stampKey)} alt="Official stamp" className="h-12 w-12 object-contain" />}
+                      {selectedDocument.stampKey && readValue(selectedDocument.stampKey) && previewSection('stamp', <img src={readValue(selectedDocument.stampKey)} alt="Official stamp" className="h-12 w-12 object-contain" />)}
                     </div>
                   </div>
                 </article>
@@ -413,7 +414,7 @@ export const DocumentStudio: React.FC = () => {
                     </div>
                   </div>
                 </header>)}
-                {previewSection('heading', <h3 className="mt-8 text-center text-base font-black uppercase tracking-wide sm:text-lg">{previewHeading}</h3>)}
+                {previewSection(selectedDocument.headingKey ? 'heading' : 'body', <h3 className="mt-8 text-center text-base font-black uppercase tracking-wide sm:text-lg">{previewHeading}</h3>)}
                 {previewSection('body', <div className="mt-8 min-h-24 flex-1 whitespace-pre-wrap text-[11px] leading-7 sm:text-xs">{bodyPreview || 'Your document body will appear here as you type in the editor.'}</div>)}
                 <div className="mt-8 grid grid-cols-2 gap-6">
                   {selectedDocument.signers.map((signer) => previewSection(`signer-${signer.imageKey}`, <div className="min-w-0 text-center">
@@ -424,7 +425,7 @@ export const DocumentStudio: React.FC = () => {
                 </div>
                 {previewSection('footer', <div className="mt-5 flex items-end justify-between gap-4 border-t border-slate-200 pt-3">
                   <div className="max-w-[75%] whitespace-pre-wrap text-[9px] leading-4 text-slate-500">{substituteSampleFields(readValue(selectedDocument.footerKey))}</div>
-                  {selectedDocument.stampKey && readValue(selectedDocument.stampKey) && <img src={readValue(selectedDocument.stampKey)} alt="Official stamp" className="h-16 w-16 shrink-0 object-contain" />}
+                  {selectedDocument.stampKey && readValue(selectedDocument.stampKey) && previewSection('stamp', <img src={readValue(selectedDocument.stampKey)} alt="Official stamp" className="h-16 w-16 shrink-0 object-contain" />)}
                 </div>)}
                 <div className="pointer-events-none absolute bottom-1/2 left-0 right-0 -rotate-12 text-center text-4xl font-black tracking-[0.2em] text-slate-200/70">PREVIEW</div>
               </article>
