@@ -1,60 +1,87 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import express from 'express';
 import type { Request } from 'express';
 import jwt from 'jsonwebtoken';
 import type { AddressInfo } from 'node:net';
-import {
-  createAuthenticateToken,
+import { SqliteStateStore } from '../server/persistence/sqliteStateStore';
+
+// Exercise the real authentication middleware against an isolated synthetic
+// SQLite database. Never open or mutate the developer's application database.
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'edocasti-progression-http-auth-'));
+const databasePath = path.join(tempDir, 'application.sqlite');
+
+process.env.NODE_ENV = 'test';
+process.env.EDOCASTI_DATABASE_ADAPTER = 'sqlite';
+process.env.EDOCASTI_DATA_FILE = databasePath;
+process.env.EDOCASTI_READ_ONLY_DATA = 'false';
+process.env.EDOCASTI_USE_POSTGRES_STATE = 'false';
+process.env.DATABASE_URL = '';
+
+const user = (id: string, role: string, scope: Record<string, string> = {}, flags: Record<string, boolean> = {}) => ({
+  id,
+  email: `${id}@integration.invalid`,
+  fullName: `Synthetic ${role}`,
+  role,
+  isActive: flags.isActive ?? true,
+  isLocked: flags.isLocked ?? false,
+  ...scope,
+});
+
+const users = [
+  user('student-a-user', 'STUDENT'),
+  user('student-b-user', 'STUDENT'),
+  user('registrar-a', 'REGISTRAR'),
+  user('dean-a', 'DEAN', { schoolId: 'school-a' }),
+  user('dean-b', 'DEAN', { schoolId: 'school-b' }),
+  user('hod-a', 'HOD', { departmentId: 'dept-a' }),
+  user('hod-b', 'HOD', { departmentId: 'dept-b' }),
+  user('exam-b', 'EXAM_OFFICER', { departmentId: 'dept-b' }),
+  user('rector-a', 'RECTOR'),
+  user('super-admin-a', 'SUPER_ADMIN'),
+  user('inactive-a', 'REGISTRAR', {}, { isActive: false }),
+  user('locked-a', 'REGISTRAR', {}, { isLocked: true }),
+];
+
+const fixture = new SqliteStateStore(databasePath);
+fixture.initialize({
+  settings: {},
+  users,
+  schools: [{ id: 'school-a', name: 'Test School A' }, { id: 'school-b', name: 'Test School B' }],
+  departments: [
+    { id: 'dept-a', name: 'Test Department A', schoolId: 'school-a' },
+    { id: 'dept-b', name: 'Test Department B', schoolId: 'school-b' },
+  ],
+  programmes: [],
+  courses: [],
+  students: [],
+  invoices: [],
+  registrations: [],
+  auditLogs: [],
+});
+fixture.close();
+
+const { db } = await import('../server/db');
+const {
+  JWT_SECRET,
+  authenticateToken,
   requireRoles,
-} from '../server/authenticationMiddleware';
-import type { AuthPrincipal } from '../server/authenticationMiddleware';
-import {
   canApproveExtensionYearThreeManagementPass,
   canReadStudentAcademicRecord,
-} from '../server/academicProgressionAuthorization';
+} = await import('../server/auth');
 
-const TEST_SECRET = 'http-integration-test-secret-at-least-32-characters';
-const users = new Map<string, AuthPrincipal>();
+await db.initializePersistentStore();
+
 const studentScopes = new Map([
   ['student-a', { userId: 'student-a-user', departmentId: 'dept-a', schoolId: 'school-a' }],
   ['student-b', { userId: 'student-b-user', departmentId: 'dept-b', schoolId: 'school-b' }],
 ]);
 
-const addUser = (
-  id: string,
-  role: string,
-  scope: { departmentId?: string; schoolId?: string } = {},
-  flags: { isActive?: boolean; isLocked?: boolean } = {},
-): AuthPrincipal => {
-  const user: AuthPrincipal = {
-    id,
-    email: `${id}@integration.invalid`,
-    fullName: `Synthetic ${role}`,
-    role,
-    isActive: flags.isActive ?? true,
-    isLocked: flags.isLocked ?? false,
-    ...scope,
-  };
-  users.set(id, user);
-  return user;
-};
-
-addUser('student-a-user', 'STUDENT');
-addUser('student-b-user', 'STUDENT');
-addUser('registrar-a', 'REGISTRAR');
-addUser('dean-a', 'DEAN', { schoolId: 'school-a' });
-addUser('dean-b', 'DEAN', { schoolId: 'school-b' });
-addUser('hod-a', 'HOD', { departmentId: 'dept-a' });
-addUser('hod-b', 'HOD', { departmentId: 'dept-b' });
-addUser('exam-b', 'EXAM_OFFICER', { departmentId: 'dept-b' });
-addUser('rector-a', 'RECTOR');
-addUser('super-admin-a', 'SUPER_ADMIN');
-addUser('inactive-a', 'REGISTRAR', {}, { isActive: false });
-addUser('locked-a', 'REGISTRAR', {}, { isLocked: true });
-
 const app = express();
 app.use(express.json());
-const authenticate = createAuthenticateToken((id) => users.get(id), TEST_SECRET);
+const authenticate = authenticateToken;
 
 app.get('/staff/registrar', authenticate, requireRoles('REGISTRAR'), (_req, res) => {
   res.status(200).json({ success: true });
@@ -69,7 +96,7 @@ app.get(
   authenticate,
   requireRoles('SUPER_ADMIN', 'INSTITUTION_ADMIN', 'REGISTRAR', 'RECTOR', 'DEAN', 'HOD', 'EXAM_OFFICER', 'STUDENT'),
   (req, res) => {
-    const actor = (req as Request & { user?: AuthPrincipal }).user;
+    const actor = (req as Request & { user?: Record<string, any> }).user;
     const student = studentScopes.get(String(req.params.studentId));
     if (!student) return res.status(404).json({ success: false });
     if (!canReadStudentAcademicRecord(actor, student)) {
@@ -80,7 +107,7 @@ app.get(
 );
 
 app.post('/students/:studentId/progression/management-pass', authenticate, (req, res) => {
-  const actor = (req as Request & { user?: AuthPrincipal }).user;
+  const actor = (req as Request & { user?: Record<string, any> }).user;
   if (!canApproveExtensionYearThreeManagementPass(actor)) {
     return res.status(403).json({ success: false });
   }
@@ -96,15 +123,15 @@ const address = server.address() as AddressInfo;
 const baseUrl = `http://127.0.0.1:${address.port}`;
 
 function tokenFor(userId: string, expiresIn: number = 300): string {
-  return jwt.sign({ sub: userId }, TEST_SECRET, { expiresIn });
+  return jwt.sign({ sub: userId }, JWT_SECRET, { algorithm: 'HS256', expiresIn });
 }
 
 async function request(
-  path: string,
+  route: string,
   options: { method?: string; userId?: string; rawToken?: string } = {},
 ): Promise<Response> {
   const token = options.rawToken ?? (options.userId ? tokenFor(options.userId) : undefined);
-  return fetch(`${baseUrl}${path}`, {
+  return fetch(`${baseUrl}${route}`, {
     method: options.method ?? 'GET',
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -170,7 +197,7 @@ try {
   await test('Dean cannot read outside assigned school', async () => {
     assert.equal((await request('/students/student-b/academic-record', { userId: 'dean-a' })).status, 403);
   });
-  await test('HOD can read within assigned department', async () => {
+  await test('HOD can read within matching department', async () => {
     assert.equal((await request('/students/student-a/academic-record', { userId: 'hod-a' })).status, 200);
   });
   await test('HOD cannot read outside assigned department', async () => {
@@ -191,4 +218,6 @@ try {
   await new Promise<void>((resolve, reject) => {
     server.close((error) => error ? reject(error) : resolve());
   });
+  await db.closePersistentStore();
+  fs.rmSync(tempDir, { recursive: true, force: true });
 }
