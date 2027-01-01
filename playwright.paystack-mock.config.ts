@@ -18,7 +18,7 @@ export default defineConfig({
     video: 'retain-on-failure',
   },
   webServer: {
-    command: 'npm run dev',
+    command: 'npm run e2e:prepare-db && npm run dev',
     url: `${baseURL}/api/health`,
     reuseExistingServer: false,
     timeout: 120_000,
