@@ -507,7 +507,7 @@ export async function settleVerifiedPostgresPaystackAttempt(
     }
     if (
       attempt.reference !== reference ||
-      attempt.currency !== input.currency ||
+      String(attemptRow.currency).trim() !== input.currency ||
       attempt.mode !== input.mode ||
       attempt.email.toLowerCase() !== email ||
       moneyCents(attemptRow.amount, 'Stored Paystack amount') !== amountCents
