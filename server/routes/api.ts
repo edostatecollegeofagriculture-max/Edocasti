@@ -149,6 +149,8 @@ function serializeAuthUser(state: Record<string, any>, user: Record<string, any>
     role: user.role,
     phone: user.phone,
     photoUrl: user.photoUrl,
+    signatureUrl: user.signatureUrl || '',
+    designation: user.designation || '',
     schoolId: user.schoolId || (user.departmentId ? getDepartmentSchoolId(state, user.departmentId) : undefined),
     departmentId: user.departmentId,
     photoLocked: isProfilePhotoLocked(state, user),
