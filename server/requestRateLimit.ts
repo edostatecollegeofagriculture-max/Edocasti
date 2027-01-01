@@ -12,6 +12,8 @@ const POLICIES: Policy[] = [
   { method: 'POST', path: '/api/v1/admissions/upload-guest-document', limit: 20, windowMs: 60 * 60 * 1000, label: 'guest document uploads' },
   { method: 'POST', path: '/api/v1/paystack/initialize', limit: 5, windowMs: 10 * 60 * 1000, label: 'Paystack checkout initializations' },
   { method: 'GET', path: '/api/v1/paystack/verify/', limit: 20, windowMs: 15 * 60 * 1000, label: 'Paystack transaction verifications' },
+  { method: 'POST', path: '/api/v1/admissions/application-fee/paystack/initialize', limit: 5, windowMs: 10 * 60 * 1000, label: 'application-fee checkout initializations' },
+  { method: 'POST', path: '/api/v1/admissions/application-fee/paystack/verify', limit: 20, windowMs: 15 * 60 * 1000, label: 'application-fee payment verifications' },
 ];
 
 /** Deterministic fixed-window counter, exported for database-free regression tests. */
