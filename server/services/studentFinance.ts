@@ -981,34 +981,29 @@ for (const item of items) {
       String(entry.feeItemId) === String(item.id)
   );
 
-  if (!correction || !['PAID', 'UNPAID'].includes(String(correction.status))) {
+  if (!correction || String(correction.status).toUpperCase() !== 'UNPAID') {
     continue;
   }
 
   item.adminStatusOverride = {
-    status: correction.status,
+    status: 'UNPAID',
     reason: correction.reason,
     correctedAt: correction.correctedAt,
     correctedBy: correction.correctedBy,
   };
 
-  if (correction.status === 'PAID') {
-    item.balanceRemaining = 0;
-    item.status = 'PAID';
-  } else {
-    item.balanceRemaining = Math.max(
-      0,
-      normalizeMoney(
-        item.amountDue - item.amountPaid - item.amountWaived
-      )
-    );
+  item.balanceRemaining = Math.max(
+    0,
+    normalizeMoney(
+      item.amountDue - item.amountPaid - item.amountWaived
+    )
+  );
 
-    item.status = item.balanceRemaining <= 0
-      ? 'PAID'
-      : item.amountPaid > 0 || item.amountWaived > 0
-        ? 'PARTIAL'
-        : 'UNPAID';
-  }
+  item.status = item.balanceRemaining <= 0
+    ? item.amountWaived > 0 && item.amountPaid <= 0 ? 'WAIVED' : 'PAID'
+    : item.amountPaid > 0 || item.amountWaived > 0
+      ? 'PARTIAL'
+      : 'UNPAID';
 }
 
 const paidItems = items.filter((item) => item.balanceRemaining <= 0);
@@ -1025,7 +1020,7 @@ const acceptanceFeePaid = Boolean(
   acceptanceItem &&
   acceptanceItem.amountDue > 0 &&
   acceptanceItem.balanceRemaining <= 0 &&
-  acceptanceItem.amountPaid > 0
+  (acceptanceItem.amountPaid > 0 || acceptanceItem.amountWaived > 0)
 );
 
   const paymentHistoryById = new Map<string, any>();
