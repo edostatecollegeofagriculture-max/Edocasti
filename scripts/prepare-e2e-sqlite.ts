@@ -30,6 +30,9 @@ async function prepare(): Promise<void> {
 
   const { db } = await import('../server/db');
   const initialState = db.generateSeedData();
+  // Normalize this newly generated synthetic fixture in memory before persisting it.
+  // This mirrors the application's read-only startup reconciliation without touching any existing database.
+  (db as any).reconcileLoadedState(initialState, true);
   const store = new SqliteStateStore(databasePath);
   try {
     store.initialize(initialState);
