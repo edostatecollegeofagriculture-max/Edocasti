@@ -889,13 +889,13 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
         shortName: String(idCardSnapshot.documentCmsSnapshot?.shortName || settings.shortName || 'EDOCASTI').trim(),
         studentIdCardTemplate: idCardSnapshot.template ?? idCardSnapshot.documentCmsSnapshot?.studentIdCardTemplate ?? settings.studentIdCardTemplate ?? '',
         studentIdCardFooter: idCardSnapshot.footer ?? idCardSnapshot.documentCmsSnapshot?.studentIdCardFooter ?? settings.studentIdCardFooter ?? '',
-        studentIdCardRegistrarName: idCardSnapshot.registrarDisplayName || settings.studentIdCardRegistrarName || '',
-        studentIdCardRegistrarTitle: idCardSnapshot.registrarTitle ?? settings.studentIdCardRegistrarTitle ?? '',
-        studentIdCardRegistrarSignatureUrl: idCardSnapshot.registrarSignatureUrl ?? settings.studentIdCardRegistrarSignatureUrl ?? '',
-        studentIdCardRectorName: idCardSnapshot.rectorDisplayName || settings.studentIdCardRectorName || '',
-        studentIdCardRectorTitle: idCardSnapshot.rectorTitle ?? settings.studentIdCardRectorTitle ?? '',
-        studentIdCardRectorSignatureUrl: idCardSnapshot.rectorSignatureUrl ?? settings.studentIdCardRectorSignatureUrl ?? '',
-        studentIdCardSchoolStampUrl: idCardSnapshot.schoolStampUrl ?? settings.studentIdCardSchoolStampUrl ?? '',
+        studentIdCardRegistrarName: idCardSnapshot.registrarDisplayName ?? '',
+        studentIdCardRegistrarTitle: idCardSnapshot.registrarTitle ?? '',
+        studentIdCardRegistrarSignatureUrl: idCardSnapshot.registrarSignatureUrl ?? '',
+        studentIdCardRectorName: idCardSnapshot.rectorDisplayName ?? '',
+        studentIdCardRectorTitle: idCardSnapshot.rectorTitle ?? '',
+        studentIdCardRectorSignatureUrl: idCardSnapshot.rectorSignatureUrl ?? '',
+        studentIdCardSchoolStampUrl: idCardSnapshot.schoolStampUrl ?? '',
       }
     : settings;
   return (
