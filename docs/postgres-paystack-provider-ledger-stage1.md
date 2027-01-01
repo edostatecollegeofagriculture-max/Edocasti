@@ -140,7 +140,7 @@ The integration test covers creation and exact idempotent reuse, lookup, mismatc
 
 ### Run requirements
 
-Create a brand-new, disposable PostgreSQL database on the developer's own machine named exactly `edocasti_paystack_test`. Do not point this test at Neon, Render, production, TelaHosting, or any shared database. Supply its local connection string through `EDOCASTI_PAYSTACK_TEST_DATABASE_URL` only for the test process, then run:
+To use local mode, create a brand-new, disposable PostgreSQL database on the developer's own machine named exactly `edocasti_paystack_test`. Do not point local mode at a remote, shared, or production database. Supply its local connection string through `EDOCASTI_PAYSTACK_TEST_DATABASE_URL` only for the test process, then run:
 
 ```powershell
 $env:EDOCASTI_PAYSTACK_TEST_DATABASE_URL = "postgresql://LOCAL_USER:LOCAL_PASSWORD@localhost:5432/edocasti_paystack_test"
@@ -150,7 +150,7 @@ Remove-Item Env:EDOCASTI_PAYSTACK_TEST_DATABASE_URL
 
 Replace the placeholders with the local PostgreSQL credentials. Do not paste the connection string or password into chat or commit it to a file. The test deliberately leaves its fixture schema/data in the disposable database and refuses to run again against a non-empty database; drop and recreate only that disposable test database before a fresh run.
 
-This integration harness does not verify Paystack with the network, settle a payment, modify real fee records, test production TLS, or enable application routes. Migration 017 remains unapplied everywhere except the exact local disposable database when this opt-in test is deliberately run.
+This integration harness does not verify Paystack with the network, settle a payment, modify real fee records, test the full production TLS/deployment configuration, or enable application routes. Migration 017 remains outside the automatic migration allowlist; it is applied only to the exact empty disposable database when either opt-in integration mode is deliberately run.
 
 
 
