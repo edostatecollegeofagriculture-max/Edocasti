@@ -38,6 +38,8 @@ const pool = new Pool({
   ssl: false,
 });
 
+let resetRepositoryPoolOverride: (() => void) | null = null;
+
 const migration = (name: string) => fs.readFileSync(
   path.resolve(process.cwd(), 'database/migrations', name),
   'utf8'
@@ -73,6 +75,7 @@ async function main(): Promise<void> {
 
   const { setPgPoolOverrideForTesting } = await import('../server/neon.ts');
   setPgPoolOverrideForTesting(pool);
+  resetRepositoryPoolOverride = () => setPgPoolOverrideForTesting(null);
 
   const repository = await import('../server/services/postgresPaystackRepository.ts');
   const actorUserId = 'integration-test-bursary-actor';
@@ -289,7 +292,8 @@ async function main(): Promise<void> {
   );
   console.log('[PASS] Attempt lifecycle audit events exist and audit rows reject mutation.');
 
-  setPgPoolOverrideForTesting(null);
+  resetRepositoryPoolOverride();
+  resetRepositoryPoolOverride = null;
   console.log('RESULT: isolated PostgreSQL Paystack repository integration tests passed.');
 }
 
@@ -301,10 +305,8 @@ main()
   .catch(async (error) => {
     console.error('RESULT: isolated PostgreSQL Paystack repository integration tests failed.');
     console.error(error);
-    const { setPgPoolOverrideForTesting } = await import('../server/neon.ts').catch(() => ({
-      setPgPoolOverrideForTesting: () => {},
-    }));
-    setPgPoolOverrideForTesting(null);
+    resetRepositoryPoolOverride?.();
+    resetRepositoryPoolOverride = null;
     await pool.end().catch(() => {});
     process.exit(1);
   });
