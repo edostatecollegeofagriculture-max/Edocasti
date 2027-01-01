@@ -107,6 +107,18 @@ export function evaluateFinanceMutationGuard(
     }
   }
 
+  if (verb === 'DELETE' && paymentItem) {
+    const paymentId = decodeURIComponent(paymentItem[1]);
+    const payment = (state.payments || []).find((item) => String(item.id) === paymentId);
+    if (payment) {
+      return {
+        status: 409,
+        code: 'PAYMENT_HISTORY_IMMUTABLE',
+        message: 'Payment attempts and verification records cannot be deleted. Preserve the audit trail and use an auditable correction process instead.',
+      };
+    }
+  }
+
   return null;
 }
 
@@ -148,7 +160,7 @@ export function financeMutationGuard(req: Request, res: Response, next: NextFunc
         ? req.body as Record<string, unknown>
         : {};
       const needsState =
-        (verb === 'DELETE' && invoiceItem) ||
+        (verb === 'DELETE' && (invoiceItem || paymentItem)) ||
         (verb === 'PUT' && invoiceItem &&
           ['amount', 'studentId', 'session'].some((field) =>
             Object.prototype.hasOwnProperty.call(payload, field)
