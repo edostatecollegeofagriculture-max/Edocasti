@@ -7670,13 +7670,14 @@ apiRouter.put(
     if (
       !studentId ||
       !feeItemId ||
-      !['PAID', 'UNPAID'].includes(status) ||
+      status !== 'UNPAID' ||
       reason.length < 3
     ) {
       res.status(400);
       return await sendJsonAfterPersistence(res, {
         success: false,
-        message: 'Student, fee item, valid status, and reason of at least three characters are required.',
+        code: 'PAYMENT_VERIFICATION_REQUIRED',
+        message: 'Administrative correction may only reopen a fee as UNPAID. A fee can become PAID only through a verified payment settlement.',
       });
     }
 
@@ -8180,8 +8181,20 @@ apiRouter.post(
     }
     const state = db.getState();
     const currentSession = state.settings?.currentSession || requireSetting(state, 'currentSession', 'Academic Session');
-    const status = body.status || 'UNPAID';
+    const status = String(body.status || 'UNPAID').trim().toUpperCase();
     const numAmt = Number(amount);
+    if (
+      status !== 'UNPAID' ||
+      Object.prototype.hasOwnProperty.call(body, 'amountPaid') ||
+      !Number.isFinite(numAmt) ||
+      numAmt <= 0
+    ) {
+      res.status(400); return await sendJsonAfterPersistence(res, {
+        success: false,
+        code: 'PAYMENT_VERIFICATION_REQUIRED',
+        message: 'Invoices must be created as UNPAID with a valid positive amount. Payment status is set only by verified settlement.',
+      });
+    }
     const inv = {
       id: `inv-${Date.now()}`,
       invoiceNumber: `INV/${currentSession.slice(0, 4)}/${randomInt(10000, 99999)}`,
@@ -8189,7 +8202,7 @@ apiRouter.post(
       session: body.session || currentSession,
       title: String(title).trim(),
       amount: numAmt,
-      amountPaid: status === 'PAID' ? numAmt : 0,
+      amountPaid: 0,
       status,
       dueDate: body.dueDate || new Date(Date.now() + 30 * 86400 * 1000).toISOString().slice(0, 10),
       createdAt: utcNowIso(),
@@ -8213,10 +8226,24 @@ apiRouter.put(
       res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Invoice not found.' });
     }
     const body = req.body || {};
+    if (
+      (body.status !== undefined && String(body.status).trim().toUpperCase() !== String(inv.status || 'UNPAID').trim().toUpperCase()) ||
+      (body.amountPaid !== undefined && Number(body.amountPaid) !== Number(inv.amountPaid || 0))
+    ) {
+      res.status(409); return await sendJsonAfterPersistence(res, {
+        success: false,
+        code: 'PAYMENT_VERIFICATION_REQUIRED',
+        message: 'Invoice payment status and amount paid cannot be edited directly. They are updated only by verified payment settlement.',
+      });
+    }
     if (body.title !== undefined && body.title !== null) inv.title = String(body.title).trim();
-    if (body.amount !== undefined && body.amount !== null) inv.amount = Number(body.amount);
-    if (body.amountPaid !== undefined && body.amountPaid !== null) inv.amountPaid = Number(body.amountPaid);
-    if (body.status !== undefined && body.status !== null) inv.status = body.status;
+    if (body.amount !== undefined && body.amount !== null) {
+      const updatedAmount = Number(body.amount);
+      if (!Number.isFinite(updatedAmount) || updatedAmount <= 0) {
+        res.status(400); return await sendJsonAfterPersistence(res, { success: false, message: 'Invoice amount must be a valid positive number.' });
+      }
+      inv.amount = updatedAmount;
+    }
     if (body.dueDate !== undefined && body.dueDate !== null) inv.dueDate = body.dueDate;
     if (body.session !== undefined && body.session !== null) inv.session = body.session;
     db.saveState();
