@@ -102,3 +102,40 @@ test('fresh applicant can register, sign in again, and retain the session after 
   expect(reloadedProfile.body.success).toBe(true);
   expect(reloadedProfile.body.user.role).toBe('APPLICANT');
 });
+
+test('student can open the student workspace without staff navigation', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Sign In' }).first().click();
+  await page.getByRole('button', { name: 'Student (Blessing)', exact: true }).click();
+  await page.getByRole('button', { name: 'Secure Sign In' }).click();
+
+  await expect(page.getByText('STUDENT', { exact: true })).toBeVisible();
+  const studentPortalButton = page.getByRole('button', { name: 'Student Portal', exact: true });
+  await expect(studentPortalButton).toBeVisible();
+  await studentPortalButton.click();
+
+  await expect(page.getByRole('button', { name: 'Course Enrolment & Slips' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Exam Results' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Bursary Fees & Payments' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Management' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Admissions', exact: true })).toHaveCount(0);
+});
+
+test('Super Admin can open Document Studio and inspect templates without saving changes', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Sign In' }).first().click();
+  await page.getByRole('button', { name: 'Super Admin', exact: true }).click();
+  await page.getByRole('button', { name: 'Secure Sign In' }).click();
+
+  await expect(page.getByText('SUPER ADMIN', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Management' }).click();
+
+  const documentStudioNav = page.getByRole('button', { name: 'Document Studio', exact: true });
+  await expect(documentStudioNav).toBeVisible();
+  await documentStudioNav.click();
+
+  await expect(page.getByRole('heading', { name: 'Document Studio', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Choose document')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save template' })).toBeVisible();
+  await expect(page.getByText(/sample preview/i)).toBeVisible();
+});
