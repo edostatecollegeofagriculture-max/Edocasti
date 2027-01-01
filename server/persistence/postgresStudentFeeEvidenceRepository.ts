@@ -107,12 +107,25 @@ function mapPayment(row: Row, studentId: string): PostgresStudentPaymentEvidence
   const providerStatus = nullableText(row.provider_status);
   const providerTransactionId = nullableText(row.provider_transaction_id);
   const verifiedAt = nullableText(row.provider_verified_at);
+  const attemptStudentId = nullableText(row.provider_student_id);
+  const attemptObligationId = nullableText(row.provider_obligation_id);
+  const attemptAmount = row.provider_amount == null ? null : decimalText(row.provider_amount, 'provider attempt amount');
   const evidenceStatus: PostgresPaymentEvidenceStatus =
     method === 'PAYSTACK' && providerStatus === 'VERIFIED' && providerTransactionId && verifiedAt
       ? 'PAYSTACK_VERIFIED'
       : method === 'PAYSTACK'
         ? 'PAYSTACK_UNVERIFIED'
         : 'STAFF_RECORDED_REQUIRES_REVIEW';
+
+  if (evidenceStatus === 'PAYSTACK_VERIFIED') {
+    if (attemptStudentId !== studentId || !obligationId || attemptObligationId !== obligationId) {
+      throw new Error('[EDOCASTI] Verified provider attempt ownership or obligation linkage is inconsistent.');
+    }
+    if (attemptAmount !== decimalText(row.amount, 'payment amount') ||
+        attemptAmount !== decimalText(row.amount_allocated, 'allocated amount')) {
+      throw new Error('[EDOCASTI] Verified provider attempt, payment and allocation amounts do not match.');
+    }
+  }
 
   return {
     paymentId: requiredText(row.payment_id, 'payment id'),
@@ -166,6 +179,9 @@ export class PostgresStudentFeeEvidenceRepository {
                 a.fee_catalog_item_id, a.fee_name_snapshot,
                 a.fee_category_snapshot, a.amount_allocated::text AS amount_allocated,
                 attempt.status AS provider_status,
+                attempt.student_id AS provider_student_id,
+                attempt.obligation_id AS provider_obligation_id,
+                attempt.amount::text AS provider_amount,
                 attempt.provider_transaction_id::text AS provider_transaction_id,
                 attempt.verified_at AS provider_verified_at
            FROM student_payments p
