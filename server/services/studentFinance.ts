@@ -1161,11 +1161,9 @@ export function evaluateDocumentPaymentGate(
     }
     if (existingDocFeeItem) {
       documentFeeStatus = existingDocFeeItem.status === 'WAIVED' ? 'PAID' : existingDocFeeItem.status;
-    } else if (existingDocInvoice.status === 'PAID') {
-      documentFeeStatus = 'PAID';
-    } else if (normalizeMoney(existingDocInvoice.amountPaid) > 0) {
-      documentFeeStatus = 'PARTIAL';
     } else {
+      // Invoice status/amountPaid fields are not evidence of receipt. Only the
+      // reconciled fee-ledger item (verified payment or approved waiver) may unlock.
       documentFeeStatus = 'UNPAID';
     }
   }
