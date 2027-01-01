@@ -14,7 +14,7 @@ test('public portal loads and the sign-in dialog is usable', async ({ page, requ
   await page.getByRole('button', { name: 'Sign In' }).first().click();
   await expect(page.getByRole('heading', { name: 'Portal Sign In' })).toBeVisible();
   await expect(page.getByLabel('Email Address or Username')).toBeVisible();
-  await expect(page.getByLabel('Password')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Password' })).toBeVisible();
 });
 
 test('invalid credentials are rejected without opening a browser-native dialog', async ({ page }) => {
@@ -22,7 +22,7 @@ test('invalid credentials are rejected without opening a browser-native dialog',
   await page.getByRole('button', { name: 'Sign In' }).first().click();
 
   await page.getByLabel('Email Address or Username').fill('e2e.invalid@example.test');
-  await page.getByLabel('Password').fill('Incorrect-E2E-Password-123!');
+  await page.getByRole('textbox', { name: 'Password' }).fill('Incorrect-E2E-Password-123!');
   await page.getByRole('button', { name: 'Sign In' }).last().click();
 
   await expect(
