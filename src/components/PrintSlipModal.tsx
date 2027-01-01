@@ -1018,7 +1018,7 @@ const printStudentIdCard = () => {
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-500">State / LGA:</div>
+                  <div className="text-xs text-slate-500">{cmsText("admissionLetter.stateLga", "State / LGA:")}</div>
                   <div className="font-bold text-slate-900">
                     {person.stateOfOrigin || data.stateOfOrigin || 'Edo State'}
                     {' '}(
@@ -1712,7 +1712,7 @@ const printStudentIdCard = () => {
 
               <div className="space-y-2">
                 <p className="text-xs font-bold uppercase tracking-[0.2em] text-emerald-800">
-                  By Authority of the Academic Board
+                  {cmsText("certificate.authority", "By Authority of the Academic Board")}
                 </p>
                 <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight uppercase" data-studio-section="heading">
                   {settings?.finalCertificateHeading || 'Final Graduation Certificate'}
@@ -1743,7 +1743,7 @@ const printStudentIdCard = () => {
                 </div>
                 <div className="text-xs text-slate-500">
                   {cmsText("certificate.session", "Graduating Session:")} {data.session || person.graduationSession || currentSession}
-                  {isCurrentCmsPreview ? ' - PREVIEW ONLY' : <> - Awarded on {new Date(data.graduationDate || person.graduationDate || data.generatedAt || Date.now()).toLocaleDateString('en-GB')}</>}
+                  {isCurrentCmsPreview ? ' - PREVIEW ONLY' : <> - {cmsText("certificate.awardedOn", "Awarded on")} {new Date(data.graduationDate || person.graduationDate || data.generatedAt || Date.now()).toLocaleDateString('en-GB')}</>}
                 </div>
               </div>
 
