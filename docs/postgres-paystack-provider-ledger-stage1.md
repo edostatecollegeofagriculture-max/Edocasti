@@ -4,7 +4,7 @@
 
 This stage defines the PostgreSQL schema and repository contract only. It does not implement checkout, verification, webhook settlement, clearance routing, or production adapter support.
 
-The migration `database/migrations/017_paystack_provider_attempts.sql` is deliberately **not** in `server/services/migrations.ts`'s automatic allowlist. It must not be applied to Neon until the later implementation stages and their acceptance tests are complete and explicitly approved.
+The migration `database/migrations/017_paystack_provider_attempts.sql` is deliberately **not in** `server/services/migrations.ts`'s automatic allowlist. It must not be applied to Neon until the later implementation stages and their acceptance tests are complete and explicitly approved.
 
 ## Data ownership
 
