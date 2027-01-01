@@ -327,7 +327,7 @@ export const DocumentStudio: React.FC = () => {
   } as Record<string, PrintDocumentType>)[selectedDocument.id];
   const previewSettings = { ...(settings || {}), ...draft } as any;
   selectedDocument.signers.forEach((signer) => {
-    const assigned = eligibleUsers.find((item) => item.id === readValue(signer.userIdKey) && item.role === signer.role && item.isActive !== false && !item.isLocked);
+    const assigned = eligibleUsers.find((item) => item.id === readValue(signer.userIdKey) && item.role === signer.role && item.isActive !== false && item.active !== false && !item.isLocked);
     if (signer.nameKey) previewSettings[signer.nameKey] = assigned?.fullName || '';
     if (signer.titleKey) previewSettings[signer.titleKey] = assigned?.designation || '';
     previewSettings[signer.imageKey] = assigned?.signatureUrl || '';
@@ -432,7 +432,7 @@ export const DocumentStudio: React.FC = () => {
     }
   };
   const renderSigner = (signer: SignerDefinition) => {
-    const candidates = eligibleUsers.filter((item) => item.role === signer.role && item.isActive !== false && !item.isLocked);
+    const candidates = eligibleUsers.filter((item) => item.role === signer.role && item.isActive !== false && item.active !== false && !item.isLocked);
     const assigned = candidates.find((item) => item.id === readValue(signer.userIdKey));
     const uploadSignature = async (file?: File) => {
       if (!file || !assigned) return;
