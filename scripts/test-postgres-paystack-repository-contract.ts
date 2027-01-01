@@ -10,6 +10,10 @@ const migration = fs.readFileSync(
   path.resolve(process.cwd(), 'database/migrations/017_paystack_provider_attempts.sql'),
   'utf8'
 );
+const integration = fs.readFileSync(
+  path.resolve(process.cwd(), 'scripts/test-postgres-paystack-repository-integration.ts'),
+  'utf8'
+);
 const runner = fs.readFileSync(
   path.resolve(process.cwd(), 'server/services/migrations.ts'),
   'utf8'
@@ -44,5 +48,19 @@ const allowlist = runner.match(/const ALLOWED_MIGRATIONS[\s\S]*?= \[([\s\S]*?)\]
 assert.ok(allowlist, 'Could not locate migration allowlist');
 assert.doesNotMatch(allowlist[1], /017_paystack_provider_attempts/);
 
+const packageJson = JSON.parse(fs.readFileSync(
+  path.resolve(process.cwd(), 'package.json'),
+  'utf8'
+));
+
+assert.doesNotMatch(allowlist[1], /017_paystack_provider_attempts/);
+assert.match(integration, /EDOCASTI_PAYSTACK_TEST_DATABASE_URL/);
+assert.doesNotMatch(integration, /process\.env\.DATABASE_URL/);
+assert.match(integration, /edocasti_paystack_test/);
+assert.match(integration, /localhost/);
+assert.match(integration, /Refusing to alter or overwrite existing tables/);
+assert.match(integration, /017_paystack_provider_attempts\.sql/);
+assert.ok(packageJson.scripts['test:postgres-paystack-repository-integration']);
+assert.ok(!packageJson.scripts['test:all'].includes('test:postgres-paystack-repository-integration'));
 console.log('PostgreSQL Paystack repository static contract checks passed.');
 console.log('Static-only test: no PostgreSQL connection was opened and no SQL was executed.');
