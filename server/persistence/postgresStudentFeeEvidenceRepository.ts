@@ -24,6 +24,14 @@ export interface PostgresStudentFeeObligation {
   generatedAt: string | null;
 }
 
+export interface PostgresStudentPaymentAllocationEvidence {
+  obligationId: string;
+  feeCatalogItemId: string;
+  feeNameSnapshot: string;
+  feeCategorySnapshot: string;
+  amountAllocated: string;
+}
+
 export interface PostgresStudentPaymentEvidence {
   paymentId: string;
   receiptNumber: string;
@@ -31,16 +39,11 @@ export interface PostgresStudentPaymentEvidence {
   amount: string;
   method: string;
   recordedAt: string | null;
-  obligationId: string | null;
-  feeCatalogItemId: string | null;
-  feeNameSnapshot: string | null;
-  feeCategorySnapshot: string | null;
-  amountAllocated: string | null;
+  allocations: PostgresStudentPaymentAllocationEvidence[];
   evidenceStatus: PostgresPaymentEvidenceStatus;
   providerTransactionId: string | null;
   verifiedAt: string | null;
 }
-
 export interface PostgresStudentFeeEvidence {
   studentId: string;
   obligations: PostgresStudentFeeObligation[];
@@ -93,23 +96,33 @@ function mapObligation(row: Row): PostgresStudentFeeObligation {
   };
 }
 
-function mapPayment(row: Row, studentId: string): PostgresStudentPaymentEvidence {
-  const rowStudentId = requiredText(row.student_id, 'payment student id');
+function decimalCents(value: string, field: string): bigint {
+  const match = /^(0|[1-9]\\d*)(?:\\.(\\d{1,2}))?$/.exec(value);
+  if (!match) throw new Error(`[EDOCASTI] PostgreSQL fee evidence row has an invalid ${field}.`);
+  return BigInt(match[1]) * 100n + BigInt((match[2] ?? '').padEnd(2, '0') || '0');
+}
+
+function mapPaymentRows(rows: Row[], studentId: string): PostgresStudentPaymentEvidence {
+  if (rows.length === 0) throw new Error('[EDOCASTI] PostgreSQL payment evidence group is empty.');
+  const first = rows[0];
+  const rowStudentId = requiredText(first.student_id, 'payment student id');
   if (rowStudentId !== studentId) {
     throw new Error('[EDOCASTI] PostgreSQL payment evidence crossed student ownership.');
   }
-  const obligationId = nullableText(row.obligation_id);
-  if (obligationId && nullableText(row.joined_obligation_id) !== obligationId) {
-    throw new Error('[EDOCASTI] PostgreSQL payment allocation does not belong to the payment student.');
-  }
 
-  const method = requiredText(row.method, 'payment method');
-  const providerStatus = nullableText(row.provider_status);
-  const providerTransactionId = nullableText(row.provider_transaction_id);
-  const verifiedAt = nullableText(row.provider_verified_at);
-  const attemptStudentId = nullableText(row.provider_student_id);
-  const attemptObligationId = nullableText(row.provider_obligation_id);
-  const attemptAmount = row.provider_amount == null ? null : decimalText(row.provider_amount, 'provider attempt amount');
+  const paymentId = requiredText(first.payment_id, 'payment id');
+  const amount = decimalText(first.amount, 'payment amount');
+  const method = requiredText(first.method, 'payment method');
+  const receiptNumber = requiredText(first.receipt_number, 'receipt number');
+  const allocations: PostgresStudentPaymentAllocationEvidence[] = [];
+  let allocatedCents = 0n;
+
+  const providerStatus = nullableText(first.provider_status);
+  const providerTransactionId = nullableText(first.provider_transaction_id);
+  const verifiedAt = nullableText(first.provider_verified_at);
+  const attemptStudentId = nullableText(first.provider_student_id);
+  const attemptObligationId = nullableText(first.provider_obligation_id);
+  const attemptAmount = first.provider_amount == null ? null : decimalText(first.provider_amount, 'provider attempt amount');
   const evidenceStatus: PostgresPaymentEvidenceStatus =
     method === 'PAYSTACK' && providerStatus === 'VERIFIED' && providerTransactionId && verifiedAt
       ? 'PAYSTACK_VERIFIED'
@@ -117,28 +130,52 @@ function mapPayment(row: Row, studentId: string): PostgresStudentPaymentEvidence
         ? 'PAYSTACK_UNVERIFIED'
         : 'STAFF_RECORDED_REQUIRES_REVIEW';
 
+  for (const row of rows) {
+    if (requiredText(row.payment_id, 'payment id') !== paymentId ||
+        requiredText(row.student_id, 'payment student id') !== studentId ||
+        decimalText(row.amount, 'payment amount') !== amount ||
+        requiredText(row.method, 'payment method') !== method ||
+        requiredText(row.receipt_number, 'receipt number') !== receiptNumber) {
+      throw new Error('[EDOCASTI] PostgreSQL payment rows disagree within an allocation group.');
+    }
+
+    const obligationId = nullableText(row.obligation_id);
+    if (obligationId) {
+      if (nullableText(row.joined_obligation_id) !== obligationId) {
+        throw new Error('[EDOCASTI] PostgreSQL payment allocation does not belong to the payment student.');
+      }
+      const allocationAmount = decimalText(row.amount_allocated, 'allocated amount');
+      allocations.push({
+        obligationId,
+        feeCatalogItemId: requiredText(row.fee_catalog_item_id, 'allocation fee catalog item id'),
+        feeNameSnapshot: requiredText(row.fee_name_snapshot, 'allocation fee name snapshot'),
+        feeCategorySnapshot: requiredText(row.fee_category_snapshot, 'allocation fee category snapshot'),
+        amountAllocated: allocationAmount,
+      });
+      allocatedCents += decimalCents(allocationAmount, 'allocated amount');
+    } else if (row.amount_allocated != null || row.fee_catalog_item_id != null) {
+      throw new Error('[EDOCASTI] PostgreSQL payment allocation is missing its obligation link.');
+    }
+  }
+
   if (evidenceStatus === 'PAYSTACK_VERIFIED') {
-    if (attemptStudentId !== studentId || !obligationId || attemptObligationId !== obligationId) {
+    if (attemptStudentId !== studentId || !attemptObligationId ||
+        !allocations.some((allocation) => allocation.obligationId === attemptObligationId)) {
       throw new Error('[EDOCASTI] Verified provider attempt ownership or obligation linkage is inconsistent.');
     }
-    if (attemptAmount !== decimalText(row.amount, 'payment amount') ||
-        attemptAmount !== decimalText(row.amount_allocated, 'allocated amount')) {
-      throw new Error('[EDOCASTI] Verified provider attempt, payment and allocation amounts do not match.');
+    if (attemptAmount !== amount || allocatedCents !== decimalCents(amount, 'payment amount')) {
+      throw new Error('[EDOCASTI] Verified provider, payment and total allocation amounts do not match.');
     }
   }
 
   return {
-    paymentId: requiredText(row.payment_id, 'payment id'),
-    receiptNumber: requiredText(row.receipt_number, 'receipt number'),
+    paymentId,
+    receiptNumber,
     studentId: rowStudentId,
-    amount: decimalText(row.amount, 'payment amount'),
+    amount,
     method,
-    recordedAt: nullableText(row.recorded_at),
-    obligationId,
-    feeCatalogItemId: nullableText(row.fee_catalog_item_id),
-    feeNameSnapshot: nullableText(row.fee_name_snapshot),
-    feeCategorySnapshot: nullableText(row.fee_category_snapshot),
-    amountAllocated: row.amount_allocated == null ? null : decimalText(row.amount_allocated, 'allocated amount'),
+    recordedAt: nullableText(first.recorded_at),
+    allocations,
     evidenceStatus,
     providerTransactionId: evidenceStatus === 'PAYSTACK_VERIFIED' ? providerTransactionId : null,
     verifiedAt: evidenceStatus === 'PAYSTACK_VERIFIED' ? verifiedAt : null,
@@ -151,8 +188,8 @@ function mapPayment(row: Row, studentId: string): PostgresStudentPaymentEvidence
  * registration gate should pass. Paystack verification is recognized only
  * through the linked VERIFIED provider-attempt ledger row.
  *
- * Requires migrations 001_fee_management_schema.sql, 010_core_entities_and_legacy_finance.sql
- * and 017_paystack_provider_attempts.sql to have been applied to the target schema.
+ * Requires migrations 001_fee_management_schema.sql and
+ * 017_paystack_provider_attempts.sql. It does not query the core users/students tables.
  */
 export class PostgresStudentFeeEvidenceRepository {
   async findByStudentId(studentIdInput: string): Promise<PostgresStudentFeeEvidence> {
@@ -198,7 +235,13 @@ export class PostgresStudentFeeEvidenceRepository {
       return {
         studentId,
         obligations: obligationResult.rows.map(mapObligation),
-        payments: paymentResult.rows.map((row) => mapPayment(row, studentId)),
+        payments: [...paymentResult.rows.reduce((groups, row) => {
+          const paymentId = requiredText(row.payment_id, 'payment id');
+          const group = groups.get(paymentId) ?? [];
+          group.push(row);
+          groups.set(paymentId, group);
+          return groups;
+        }, new Map<string, Row[]>()).values()].map((rows) => mapPaymentRows(rows, studentId)),
       };
     });
   }
