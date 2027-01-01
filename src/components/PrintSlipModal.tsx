@@ -675,8 +675,8 @@ const printStudentIdCard = () => {
       ) : (
         <div className="w-24 h-24 rounded-full border-2 border-dashed border-emerald-800 flex flex-col items-center justify-center text-[9px] font-black text-emerald-900 uppercase text-center p-2 -rotate-6">
           <span>{shortName}</span>
-          <span>OFFICIAL SEAL</span>
-          <span>IGUORIAKHI</span>
+          <span>{cmsText("shared.officialSeal", "OFFICIAL SEAL")}</span>
+          <span>{cmsText("shared.stampLocation", "IGUORIAKHI")}</span>
         </div>
       )}
     </div>
