@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useAppDialog } from '../components/DialogProvider';
 import { api } from '../services/api';
 import {
   AdmissionApplication,
@@ -127,6 +128,7 @@ const makeEmptySitting = (sittingType: 'FIRST' | 'SECOND', includeDefaultCore = 
 });
 
 export const AdmissionsPortal: React.FC<Props> = ({
+  const { showConfirm } = useAppDialog();
   onOpenPrintModal,
   onGoToStudentWorkspace,
   onOpenLoginModal,
@@ -817,7 +819,7 @@ setSuccessMsg('There are no pending documents to verify.');
 return;
 }
 
-const confirmed = window.confirm(
+const confirmed = await showConfirm(
 `Verify all ${pendingDocuments.length} pending documents for this applicant?`
 );
 
@@ -1417,7 +1419,7 @@ const countCredits = (s1: OLevelSitting, s2?: OLevelSitting | null) => {
   }, []);
 
   const handleRevertToSubmitted = async (app: AdmissionApplication) => {
-    if (!window.confirm(`Revert ${app.applicationNumber} back to Submitted for editing/testing?`)) return;
+    if (!(await showConfirm(`Revert ${app.applicationNumber} back to Submitted for editing/testing?`)) return;
     try {
       const res = await api.revertApplicationToSubmitted(app.id);
       if (res.success) {
