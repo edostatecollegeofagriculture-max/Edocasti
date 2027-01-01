@@ -105,7 +105,7 @@ async function main() {
 
     const invalidFixture = createPool();
     setPgPoolOverrideForTesting(invalidFixture.pool);
-    await assert.rejects(() => repository.findById('   '), /student id is invalid/);
+    await assert.rejects(() => repository.findById('   '), /invalid student id/);
     assert.equal(invalidFixture.statements.length, 0);
     console.log('[PASS] Invalid identifiers are rejected before opening a database connection.');
 
