@@ -9251,8 +9251,9 @@ apiRouter.post(
       if (!payment.receiptCmsSnapshot) {
         const receiptSettings = state.settings || {};
         const configuredBursarId = String(receiptSettings.paymentReceiptBursarUserId || '');
-        const bursar = (state.users || []).find((item: any) => item.id === configuredBursarId && item.role === 'BURSAR' && item.isActive !== false && !item.isLocked) ||
-          (state.users || []).find((item: any) => item.role === 'BURSAR' && item.isActive !== false && !item.isLocked);
+        const bursar = configuredBursarId
+          ? (state.users || []).find((item: any) => item.id === configuredBursarId && String(item.role || '').toUpperCase() === 'BURSAR' && item.isActive !== false && !item.isLocked)
+          : (state.users || []).find((item: any) => String(item.role || '').toUpperCase() === 'BURSAR' && item.isActive !== false && !item.isLocked);
         payment.receiptCmsSnapshot = {
           paymentReceiptHeading: String(receiptSettings.paymentReceiptHeading || ''),
           paymentReceiptTemplate: String(receiptSettings.paymentReceiptTemplate || ''),
