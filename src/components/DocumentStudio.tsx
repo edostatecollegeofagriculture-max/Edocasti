@@ -6,6 +6,8 @@ import { readImageFileAsDataUrl } from '../utils/imageUpload';
 import { PrintSlipModal, type PrintDocumentType } from './PrintSlipModal';
 type SignerDefinition = {
   label: string;
+  role: 'REGISTRAR' | 'RECTOR' | 'EXAM_OFFICER' | 'BURSAR';
+  userIdKey: string;
   nameKey?: string;
   titleKey?: string;
   imageKey: string;
@@ -30,7 +32,7 @@ const DOCUMENTS: DocumentDefinition[] = [
     bodyKey: 'admissionLetterTemplate',
     footerKey: 'admissionLetterFooter',
     stampKey: 'schoolStampUrl',
-    signers: [{ label: 'Registrar', imageKey: 'registrarSignatureUrl' }],
+    signers: [{ label: 'Registrar', role: 'REGISTRAR', userIdKey: 'admissionLetterRegistrarUserId', imageKey: 'registrarSignatureUrl' }],
   },
   {
     id: 'student-id-card',
@@ -42,8 +44,8 @@ const DOCUMENTS: DocumentDefinition[] = [
     backHeaderKey: 'studentIdCardBackHeader',
     stampKey: 'studentIdCardSchoolStampUrl',
     signers: [
-      { label: 'Registrar', nameKey: 'studentIdCardRegistrarName', titleKey: 'studentIdCardRegistrarTitle', imageKey: 'studentIdCardRegistrarSignatureUrl' },
-      { label: 'Rector', nameKey: 'studentIdCardRectorName', titleKey: 'studentIdCardRectorTitle', imageKey: 'studentIdCardRectorSignatureUrl' },
+      { label: 'Registrar', role: 'REGISTRAR', userIdKey: 'studentIdCardRegistrarUserId', nameKey: 'studentIdCardRegistrarName', titleKey: 'studentIdCardRegistrarTitle', imageKey: 'studentIdCardRegistrarSignatureUrl' },
+      { label: 'Rector', role: 'RECTOR', userIdKey: 'studentIdCardRectorUserId', nameKey: 'studentIdCardRectorName', titleKey: 'studentIdCardRectorTitle', imageKey: 'studentIdCardRectorSignatureUrl' },
     ],
   },
   {
@@ -54,8 +56,8 @@ const DOCUMENTS: DocumentDefinition[] = [
     footerKey: 'resultSlipFooter',
     stampKey: 'resultSlipSchoolStampUrl',
     signers: [
-      { label: 'Registrar', nameKey: 'resultSlipRegistrarName', titleKey: 'resultSlipRegistrarTitle', imageKey: 'resultSlipRegistrarSignatureUrl' },
-      { label: 'Examination Officer', nameKey: 'resultSlipExamOfficerName', titleKey: 'resultSlipExamOfficerTitle', imageKey: 'resultSlipExamOfficerSignatureUrl' },
+      { label: 'Registrar', role: 'REGISTRAR', userIdKey: 'resultSlipRegistrarUserId', nameKey: 'resultSlipRegistrarName', titleKey: 'resultSlipRegistrarTitle', imageKey: 'resultSlipRegistrarSignatureUrl' },
+      { label: 'Examination Officer', role: 'EXAM_OFFICER', userIdKey: 'resultSlipExamOfficerUserId', nameKey: 'resultSlipExamOfficerName', titleKey: 'resultSlipExamOfficerTitle', imageKey: 'resultSlipExamOfficerSignatureUrl' },
     ],
   },
   {
@@ -66,8 +68,8 @@ const DOCUMENTS: DocumentDefinition[] = [
     footerKey: 'statementOfResultFooter',
     stampKey: 'statementOfResultSchoolStampUrl',
     signers: [
-      { label: 'Registrar', nameKey: 'statementOfResultRegistrarName', titleKey: 'statementOfResultRegistrarTitle', imageKey: 'statementOfResultRegistrarSignatureUrl' },
-      { label: 'Examination Officer', nameKey: 'statementOfResultExamOfficerName', titleKey: 'statementOfResultExamOfficerTitle', imageKey: 'statementOfResultExamOfficerSignatureUrl' },
+      { label: 'Registrar', role: 'REGISTRAR', userIdKey: 'statementOfResultRegistrarUserId', nameKey: 'statementOfResultRegistrarName', titleKey: 'statementOfResultRegistrarTitle', imageKey: 'statementOfResultRegistrarSignatureUrl' },
+      { label: 'Examination Officer', role: 'EXAM_OFFICER', userIdKey: 'statementOfResultExamOfficerUserId', nameKey: 'statementOfResultExamOfficerName', titleKey: 'statementOfResultExamOfficerTitle', imageKey: 'statementOfResultExamOfficerSignatureUrl' },
     ],
   },
   {
@@ -78,8 +80,8 @@ const DOCUMENTS: DocumentDefinition[] = [
     footerKey: 'transcriptFooter',
     stampKey: 'transcriptSchoolStampUrl',
     signers: [
-      { label: 'Registrar', nameKey: 'transcriptRegistrarName', titleKey: 'transcriptRegistrarTitle', imageKey: 'transcriptRegistrarSignatureUrl' },
-      { label: 'Rector', nameKey: 'transcriptRectorName', titleKey: 'transcriptRectorTitle', imageKey: 'transcriptRectorSignatureUrl' },
+      { label: 'Registrar', role: 'REGISTRAR', userIdKey: 'transcriptRegistrarUserId', nameKey: 'transcriptRegistrarName', titleKey: 'transcriptRegistrarTitle', imageKey: 'transcriptRegistrarSignatureUrl' },
+      { label: 'Rector', role: 'RECTOR', userIdKey: 'transcriptRectorUserId', nameKey: 'transcriptRectorName', titleKey: 'transcriptRectorTitle', imageKey: 'transcriptRectorSignatureUrl' },
     ],
   },
   {
@@ -90,8 +92,8 @@ const DOCUMENTS: DocumentDefinition[] = [
     footerKey: 'finalCertificateFooter',
     stampKey: 'finalCertificateSchoolStampUrl',
     signers: [
-      { label: 'Registrar', nameKey: 'finalCertificateRegistrarName', titleKey: 'finalCertificateRegistrarTitle', imageKey: 'finalCertificateRegistrarSignatureUrl' },
-      { label: 'Rector', nameKey: 'finalCertificateRectorName', titleKey: 'finalCertificateRectorTitle', imageKey: 'finalCertificateRectorSignatureUrl' },
+      { label: 'Registrar', role: 'REGISTRAR', userIdKey: 'finalCertificateRegistrarUserId', nameKey: 'finalCertificateRegistrarName', titleKey: 'finalCertificateRegistrarTitle', imageKey: 'finalCertificateRegistrarSignatureUrl' },
+      { label: 'Rector', role: 'RECTOR', userIdKey: 'finalCertificateRectorUserId', nameKey: 'finalCertificateRectorName', titleKey: 'finalCertificateRectorTitle', imageKey: 'finalCertificateRectorSignatureUrl' },
     ],
   },
   {
@@ -102,7 +104,7 @@ const DOCUMENTS: DocumentDefinition[] = [
     footerKey: 'paymentReceiptFooter',
     headingKey: 'paymentReceiptHeading',
     stampKey: 'paymentReceiptSchoolStampUrl',
-    signers: [{ label: 'Bursar', nameKey: 'paymentReceiptBursarName', titleKey: 'paymentReceiptBursarTitle', imageKey: 'paymentReceiptBursarSignatureUrl' }],
+    signers: [{ label: 'Bursar', role: 'BURSAR', userIdKey: 'paymentReceiptBursarUserId', nameKey: 'paymentReceiptBursarName', titleKey: 'paymentReceiptBursarTitle', imageKey: 'paymentReceiptBursarSignatureUrl' }],
   },
 ];
 const SAMPLE_FIELDS: Record<string, string> = {
@@ -137,16 +139,30 @@ const DOCUMENT_SETTING_KEYS = Array.from(new Set([
     doc.frontHeaderKey,
     doc.backHeaderKey,
     doc.stampKey,
-    ...doc.signers.flatMap((signer) => [signer.nameKey, signer.titleKey, signer.imageKey]),
+    ...doc.signers.flatMap((signer) => [signer.userIdKey, signer.nameKey, signer.titleKey, signer.imageKey]),
   ].filter((key): key is string => Boolean(key)))
 ]));
 export const DocumentStudio: React.FC = () => {
   const { settings, refreshSettings } = useAuth();
+  const [eligibleUsers, setEligibleUsers] = useState<any[]>([]);
+  const [usersLoading, setUsersLoading] = useState(false);
   const [selectedId, setSelectedId] = useState(DOCUMENTS[0].id);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [selectedSection, setSelectedSection] = useState('body');
+  const loadEligibleUsers = async () => {
+    setUsersLoading(true);
+    try {
+      const response = await api.getUsers();
+      setEligibleUsers((response.users || []).filter((item: any) => item.isActive !== false && !item.isLocked));
+    } catch (error) {
+      setNotice({ type: 'error', text: error instanceof Error ? error.message : 'Unable to load authorised signatory accounts.' });
+    } finally {
+      setUsersLoading(false);
+    }
+  };
+  useEffect(() => { void loadEligibleUsers(); }, []);
   const selectedDocument = useMemo(
     () => DOCUMENTS.find((doc) => doc.id === selectedId) || DOCUMENTS[0],
     [selectedId]
@@ -184,6 +200,13 @@ export const DocumentStudio: React.FC = () => {
     'payment-receipt': 'PAYMENT_RECEIPT',
   } as Record<string, PrintDocumentType>)[selectedDocument.id];
   const previewSettings = { ...(settings || {}), ...draft } as any;
+  selectedDocument.signers.forEach((signer) => {
+    const assigned = eligibleUsers.find((item) => item.id === readValue(signer.userIdKey) && item.role === signer.role && item.isActive !== false && !item.isLocked);
+    if (signer.nameKey) previewSettings[signer.nameKey] = assigned?.fullName || '';
+    if (signer.titleKey) previewSettings[signer.titleKey] = assigned?.designation || signer.label;
+    previewSettings[signer.imageKey] = assigned?.signatureUrl || '';
+    if (selectedDocument.id === 'admission-letter') previewSettings.registrarSignatureUrl = assigned?.signatureUrl || '';
+  });
   if (selectedDocument.id === 'student-id-card' && !String(previewSettings.studentIdCardTemplate || '').trim()) {
     previewSettings.studentIdCardTemplate = 'Name: {{fullName}}\\nMatriculation Number: {{matricNumber}}\\nProgramme: {{programmeName}}\\nDepartment: {{departmentName}}\\n\\nThis card is the official property of {{schoolName}}. If found, please return it to the College Registrar.';
   }
@@ -265,7 +288,7 @@ export const DocumentStudio: React.FC = () => {
           selectedDocument.frontHeaderKey,
           selectedDocument.backHeaderKey,
           selectedDocument.stampKey,
-          ...selectedDocument.signers.flatMap((signer) => [signer.nameKey, signer.titleKey, signer.imageKey]),
+          ...selectedDocument.signers.map((signer) => signer.userIdKey),
         ].includes(key)) {
           payload[key] = readValue(key);
         }
@@ -281,25 +304,41 @@ export const DocumentStudio: React.FC = () => {
     }
   };
   const renderSigner = (signer: SignerDefinition) => {
-    const signature = readValue(signer.imageKey);
+    const candidates = eligibleUsers.filter((item) => item.role === signer.role && item.isActive !== false && !item.isLocked);
+    const assigned = candidates.find((item) => item.id === readValue(signer.userIdKey));
+    const uploadSignature = async (file?: File) => {
+      if (!file || !assigned) return;
+      try {
+        if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw new Error('Choose a PNG, JPEG, or WebP signature image.');
+        const signatureUrl = await readImageFileAsDataUrl(file, { maxDimension: 960, preserveTransparency: true, quality: 0.9 });
+        const response = await api.updateUser(assigned.id, { signatureUrl });
+        if (!response.success) throw new Error('The user signature could not be saved.');
+        await loadEligibleUsers();
+        setNotice({ type: 'success', text: 'The signature was saved to the selected user account.' });
+      } catch (error) {
+        setNotice({ type: 'error', text: error instanceof Error ? error.message : 'Could not save user signature.' });
+      }
+    };
     return (
       <div id={`document-editor-signer-${signer.imageKey}`} key={signer.imageKey} className={`rounded-xl border border-slate-200 dark:border-slate-700 p-3 space-y-2 ${selectedSection === `signer-${signer.imageKey}` ? 'ring-2 ring-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20' : ''}`}>
-        <h4 className="text-xs font-bold text-slate-800 dark:text-slate-100">{signer.label}</h4>
-        {signer.nameKey && (
-          <label className="block text-xs text-slate-600 dark:text-slate-300">
-            Name
-            <input value={readValue(signer.nameKey)} onChange={(event) => setValue(signer.nameKey!, event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2" maxLength={200} />
-          </label>
-        )}
-        {signer.titleKey && (
-          <label className="block text-xs text-slate-600 dark:text-slate-300">
-            Designation
-            <input value={readValue(signer.titleKey)} onChange={(event) => setValue(signer.titleKey!, event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2" maxLength={200} />
-          </label>
-        )}
-        {signature && <img src={signature} alt={signer.label + ' signature'} className="h-14 max-w-full object-contain rounded border border-slate-200 p-1" />}
-        <input aria-label={signer.label + ' signature image'} type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { void handleImageUpload(signer.imageKey, event.target.files?.[0]); event.currentTarget.value = ''; }} className="block w-full text-xs" />
-        {signature && <button type="button" onClick={() => setValue(signer.imageKey, '')} className="text-xs font-semibold text-red-600">Remove signature</button>}
+        <h4 className="text-xs font-bold text-slate-800 dark:text-slate-100">{signer.label} · {signer.role.replace('_', ' ')}</h4>
+        <label className="block text-xs text-slate-600 dark:text-slate-300">
+          Authorised user
+          <select value={readValue(signer.userIdKey)} onChange={(event) => setValue(signer.userIdKey, event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2">
+            <option value="">Select active {signer.label.toLowerCase()}</option>
+            {candidates.map((item) => <option key={item.id} value={item.id}>{item.fullName} · {item.email}</option>)}
+          </select>
+        </label>
+        {assigned ? (
+          <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2 text-xs">
+            <div className="font-semibold">{assigned.fullName}</div>
+            <div className="text-slate-500">{assigned.designation || signer.label}</div>
+            {assigned.signatureUrl ? <img src={assigned.signatureUrl} alt={signer.label + ' user signature'} className="mt-2 h-14 max-w-full object-contain rounded border border-slate-200 p-1" /> : <p className="mt-2 text-amber-700">No signature is registered on this user account.</p>}
+            <label className="mt-2 block text-xs font-semibold">Update this user's signature
+              <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { void uploadSignature(event.target.files?.[0]); event.currentTarget.value = ''; }} className="mt-1 block w-full text-xs" />
+            </label>
+          </div>
+        ) : <p className="text-xs text-amber-700">{usersLoading ? 'Loading authorised users…' : `No active user with the ${signer.role.replace('_', ' ')} role is selected.`}</p>}
       </div>
     );
   };
