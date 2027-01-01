@@ -14,7 +14,7 @@ process.env.EDOCASTI_EXPECTED_DATABASE_NAME = expectedDatabase;
 
 const credentialRow = {
   id: 'user-auth-001',
-  email: 'staff@example.edu.ng',
+  email: 'staff@edocasti.edu.ng',
   password_hash: '$2b$10$test-hash-only',
   full_name: 'Example Staff Member',
   role: 'REGISTRAR',
@@ -100,7 +100,7 @@ async function main() {
     const repository = new PostgresUserCredentialRepository();
     const lookupFixture = createPool();
     setPgPoolOverrideForTesting(lookupFixture.pool);
-    const credential = await repository.findCredentialsByEmail(' STAFF@EXAMPLE.EDU.NG ');
+    const credential = await repository.findCredentialsByEmail(' STAFF@EDOCASI.EDU.NG ');
     assert.deepEqual(credential, {
       id: credentialRow.id,
       email: credentialRow.email,
@@ -118,7 +118,7 @@ async function main() {
     const select = lookupFixture.statements.find((entry) => entry.sql.startsWith('SELECT ID, EMAIL, PASSWORD_HASH,'));
     assert.ok(select);
     assert.ok(select.sql.includes('LOWER(EMAIL) = ANY($1::TEXT[])'));
-    assert.deepEqual(select.params, [['staff@example.edu.ng', 'staff@edocas.edu.ng']]);
+    assert.deepEqual(select.params, [['staff@edocasi.edu.ng', 'staff@edocasti.edu.ng']]);
     assert.ok(lookupFixture.statements.findIndex((entry) => entry.sql === 'SET TRANSACTION READ ONLY') <
       lookupFixture.statements.findIndex((entry) => entry.sql.startsWith('SELECT ID, EMAIL, PASSWORD_HASH,')));
     for (const excluded of ['PHONE', 'PHOTO_URL']) {
@@ -152,7 +152,7 @@ async function main() {
     const locked = await repository.recordFailedLoginAttempt('user-auth-001', '$2b$10$test-hash-only');
     assert.deepEqual(locked, { ...attemptRow, failedLoginAttempts: 5, isLocked: true });
     const failedUpdate = failedFixture.statements.find((entry) => entry.sql.startsWith('UPDATE USERS'));
-    assert.ok(failedUpdate?.sql.includes('FAILED_LOGIN_ATTEMPTS = FAILED_LOGIN_ATTEMPTS + 1'));
+    assert.ok(failedUpdate?.sql.includes('FAILED_LOGIN_ATTEMPTS = LEAST(FAILED_LOGIN_ATTEMPTS + 1, 5)'));
     assert.ok(failedUpdate?.sql.includes('FAILED_LOGIN_ATTEMPTS + 1 >= 5'));
     assert.ok(failedUpdate?.sql.includes('PASSWORD_HASH = $2'));
     assert.deepEqual(failedUpdate?.params, ['user-auth-001', '$2b$10$test-hash-only']);
