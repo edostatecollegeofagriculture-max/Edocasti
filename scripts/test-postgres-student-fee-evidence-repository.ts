@@ -43,6 +43,9 @@ const paymentRow = {
   fee_category_snapshot: 'COMPULSORY',
   amount_allocated: '25000.00',
   provider_status: 'VERIFIED',
+  provider_student_id: 'student-001',
+  provider_obligation_id: 'obligation-001',
+  provider_amount: '25000.00',
   provider_transaction_id: '9007199254740993',
   provider_verified_at: '2025-09-01T10:01:00.000Z',
 };
