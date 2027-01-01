@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import {
@@ -42,6 +42,15 @@ export const LoginModal: React.FC<Props> = ({ isOpen, onClose }) => {
 
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setMode('signin');
+    setError(null);
+    setInfoMessage(null);
+    setPassword('');
+    setShowPassword(false);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
