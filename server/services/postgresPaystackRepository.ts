@@ -210,6 +210,16 @@ export async function createOrReusePostgresPaystackAttempt(
       throw conflict('The Paystack amount no longer matches the outstanding fee obligation balance.');
     }
 
+    const openAttempt = await client.query(
+      `SELECT id FROM payment_provider_attempts
+        WHERE provider = 'PAYSTACK' AND obligation_id = $1 AND status = 'PENDING'
+        FOR UPDATE`,
+      [params.obligationId]
+    );
+    if (openAttempt.rows.length > 0) {
+      throw conflict('A pending Paystack checkout already exists for this fee obligation. Verify or close it before starting another.');
+    }
+
     const id = crypto.randomUUID();
     const inserted = await client.query(
       `INSERT INTO payment_provider_attempts (
