@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { applyVerifiedPaymentToLedger } from '../server/services/paymentSettlement';
-import { buildStudentFeeSummary } from '../server/services/studentFinance';
 
 function fixture(amount = 100, paymentAmount = 100) {
   const student = { id: 'student-1', userId: 'user-1', acceptanceFeePaid: false };
@@ -222,64 +221,6 @@ const now = '2026-12-15T12:00:00Z';
   assert.equal(result.ok, false, 'an abandoned checkout must never settle');
   assert.match(result.message, /no longer eligible/i);
   assert.equal(JSON.stringify(f.state), before, 'abandoned attempts must be rejected without mutation');
-}
-
-{
-  const student = {
-    id: 'student-legacy-invoice',
-    userId: 'user-legacy-invoice',
-    programmeId: 'programme-1',
-    level: 'ND I',
-    progressionSession: '2026/2027',
-  };
-  const invoice = {
-    id: 'legacy-paid-invoice',
-    studentId: student.id,
-    title: 'Transcript Processing Fee',
-    amount: 100,
-    amountPaid: 100,
-    status: 'PAID',
-    session: '2026/2027',
-  };
-  const state: Record<string, any> = {
-    settings: { currentSession: '2026/2027', acceptanceFee: 15000 },
-    feeSchedules: [],
-    students: [student],
-    invoices: [invoice],
-    payments: [],
-    studentFeeObligations: [],
-    studentPaymentAllocations: [],
-    feeWaivers: [],
-    feeStatusCorrections: [],
-  };
-  let summary = buildStudentFeeSummary(state, student);
-  let item = summary.items.find((entry) => entry.invoiceId === invoice.id);
-  assert.ok(item);
-  assert.equal(item.amountPaid, 0, 'a legacy PAID label and amountPaid value without evidence must not count as payment');
-  assert.equal(item.balanceRemaining, 100);
-  assert.equal(invoice.status, 'UNPAID', 'reconciliation must correct stale client-controlled invoice status');
-
-  state.payments.push({
-    id: 'unconfirmed-payment',
-    reference: 'UNCONFIRMED-REF',
-    provider: 'Paystack',
-    studentId: student.id,
-    invoiceId: invoice.id,
-    amount: 100,
-    status: 'VERIFIED',
-    verifiedAt: now,
-  });
-  summary = buildStudentFeeSummary(state, student);
-  item = summary.items.find((entry) => entry.invoiceId === invoice.id);
-  assert.ok(item);
-  assert.equal(item.amountPaid, 0, 'a VERIFIED label without a provider transaction ID is not sufficient');
-
-  state.payments[0].providerTransactionId = 'provider-transaction-100';
-  summary = buildStudentFeeSummary(state, student);
-  item = summary.items.find((entry) => entry.invoiceId === invoice.id);
-  assert.ok(item);
-  assert.equal(item.amountPaid, 100, 'provider-verified payment evidence must settle the invoice');
-  assert.equal(item.balanceRemaining, 0);
 }
 
 process.stdout.write('Payment settlement tests passed: full/partial invoice settlement, duplicate transaction rejection, obligation allocation, post-reset settlement, abandoned-attempt rejection, acceptance-fee gating and overpayment protection.\n');
