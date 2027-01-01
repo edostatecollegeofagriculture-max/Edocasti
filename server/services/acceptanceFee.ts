@@ -81,6 +81,7 @@ export function hasStudentPaidAcceptanceFee(state: Record<string, any>, student?
     ...Array.from(acceptanceObligationIds, (id) => `obligation-${id}`),
   ]);
 
+  const seenProviderTransactions = new Set<string>();
   const verifiedPayments = (state.payments || []).filter((payment: any) => {
     if (String(payment.studentId) !== studentId) return false;
     if (String(payment.feeType || '').toUpperCase() === 'APPLICATION_FEE') return false;
@@ -98,13 +99,19 @@ export function hasStudentPaidAcceptanceFee(state: Record<string, any>, student?
       payment.title || payment.feeTitle || payment.purpose ||
       payment.paymentType || payment.description || payment.category || ''
     );
-    return (
+    const matchesAcceptance = (
       acceptanceItemIds.has(itemId) ||
       acceptanceObligationIds.has(obligationId) ||
       acceptanceInvoiceIds.has(invoiceId) ||
       (student.acceptancePaymentRef && String(payment.reference) === String(student.acceptancePaymentRef)) ||
       /acceptance/i.test(description)
     );
+    if (!matchesAcceptance) return false;
+
+    const transactionId = String(payment.providerTransactionId).trim();
+    if (seenProviderTransactions.has(transactionId)) return false;
+    seenProviderTransactions.add(transactionId);
+    return true;
   });
 
   const verifiedPaid = verifiedPayments.reduce(
