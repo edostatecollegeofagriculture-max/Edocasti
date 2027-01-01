@@ -82,6 +82,7 @@ export class PostgresStudentRepository
   async findById(id: string): Promise<PostgresStudentSummary | null> {
     const studentId = requiredText(id, 'student id');
     return withPostgresTransaction(async (transaction) => {
+      await transaction.query('SET TRANSACTION READ ONLY');
       const result = await transaction.query(
         `${STUDENT_SUMMARY_SELECT}
          WHERE s.id = $1
@@ -95,6 +96,7 @@ export class PostgresStudentRepository
   async findByMatricNumber(matricNumber: string): Promise<PostgresStudentSummary | null> {
     const value = requiredText(matricNumber, 'matric number');
     return withPostgresTransaction(async (transaction) => {
+      await transaction.query('SET TRANSACTION READ ONLY');
       const result = await transaction.query(
         `${STUDENT_SUMMARY_SELECT}
          WHERE s.matric_number = $1
