@@ -37,7 +37,7 @@ export function initializePaystackTestMock(input: PaystackInitializeInput): {
   if (!isPaystackTestMockEnabled()) {
     throw new Error('The isolated Paystack test mock is not enabled.');
   }
-  if (input.email.trim() !== input.email || /\\s/.test(input.email) || input.email.split('@').length !== 2 || !input.email.split('@')[1].includes('.') ||
+  if (input.email.trim() !== input.email || input.email.split('').some((char) => char.charCodeAt(0) <= 32) || input.email.split('@').length !== 2 || !input.email.split('@')[1].includes('.') ||
       !Number.isSafeInteger(input.amountKobo) || input.amountKobo <= 0 ||
       !/^[A-Za-z0-9.=-]{8,100}$/.test(input.reference)) {
     throw new Error('Invalid test checkout initialization input.');
