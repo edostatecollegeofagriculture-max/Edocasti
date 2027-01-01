@@ -272,10 +272,11 @@ export const LoginModal: React.FC<Props> = ({ isOpen, onClose }) => {
 
           {(mode === 'signin' || mode === 'register' || mode === 'forgot') && (
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor="auth-email" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 {isRegistering ? 'Email Address' : mode === 'signin' ? 'Email Address or Username' : 'Account Email'}
               </label>
               <input
+                id="auth-email"
                 type={mode === 'signin' ? 'text' : 'email'}
                 required
                 value={email}
@@ -289,7 +290,7 @@ export const LoginModal: React.FC<Props> = ({ isOpen, onClose }) => {
           {(mode === 'signin' || mode === 'register') && (
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <label htmlFor="auth-password" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                   Password
                 </label>
                 {mode === 'signin' && (
@@ -304,6 +305,7 @@ export const LoginModal: React.FC<Props> = ({ isOpen, onClose }) => {
               </div>
               <div className="relative">
                 <input
+                  id="auth-password"
                   type={showPassword ? 'text' : 'password'}
                   required
                   value={password}
