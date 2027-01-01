@@ -1021,19 +1021,12 @@ const paidItems = items.filter((item) => item.balanceRemaining <= 0);
     )
   : undefined;
 
-const acceptanceFeePaid = acceptanceCorrection
-  ? Boolean(
-      acceptanceItem &&
-      acceptanceItem.amountDue > 0 &&
-      acceptanceItem.balanceRemaining <= 0 &&
-      acceptanceItem.amountPaid > 0
-    )
-  : Boolean(
-      student.acceptanceFeePaid ||
-        (acceptanceItem &&
-          acceptanceItem.amountDue > 0 &&
-          acceptanceItem.balanceRemaining <= 0)
-    );
+const acceptanceFeePaid = Boolean(
+  acceptanceItem &&
+  acceptanceItem.amountDue > 0 &&
+  acceptanceItem.balanceRemaining <= 0 &&
+  acceptanceItem.amountPaid > 0
+);
 
   const paymentHistoryById = new Map<string, any>();
 
