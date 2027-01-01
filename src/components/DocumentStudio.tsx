@@ -232,7 +232,9 @@ const DOCUMENT_TEXT_DEFAULTS: Record<string, string> = {
   "receipt.transactionVerification": "Transaction Verification",
   "shared.officialSeal": "OFFICIAL SEAL",
   "shared.stampLocation": "IGUORIAKHI",
-  "resultSlip.points": "Points"
+  "resultSlip.points": "Points",
+  "resultSlip.approvalCaption": "Approved by Examination Office & Senate",
+  "statement.issued": "Issued:"
 };
 
 const DOCUMENT_SETTING_KEYS = Array.from(new Set([
