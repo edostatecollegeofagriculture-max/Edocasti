@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
@@ -630,6 +631,305 @@ async function main(): Promise<void> {
     /immutable|cannot be changed/i
   );
   console.log('[PASS] Attempt lifecycle audit events exist and audit rows reject mutation.');
+
+
+  // Actual Express route tests against the disposable PostgreSQL schema.
+  // All Paystack HTTP responses are mocked; no real payment is initiated.
+  process.env.EDOCASTI_DATABASE_ADAPTER = 'postgres';
+  process.env.JWT_SECRET = 'postgres-paystack-route-test-secret-which-is-long-enough';
+  process.env.PAYSTACK_ENABLED = 'true';
+  process.env.PAYSTACK_SECRET_KEY = 'sk_test_routeintegration1234567890';
+  process.env.PAYSTACK_MODE = 'test';
+  process.env.PAYSTACK_WEBHOOK_SECRET = 'whsec_routeintegration_test_secret';
+
+  const routeStudentId = 'integration-route-student-001';
+  const routeUserId = 'integration-route-user-001';
+  const webhookStudentId = 'integration-webhook-student-001';
+  const webhookUserId = 'integration-webhook-user-001';
+  const otherUserId = 'integration-route-other-user';
+  const routeEmail = 'route-student@example.invalid';
+  const webhookEmail = 'webhook-student@example.invalid';
+
+  await pool.query(\`INSERT INTO student_fee_obligations
+      (id, student_id, programme_id, session, level, fee_catalog_item_id,
+       fee_name_snapshot, fee_category_snapshot, fee_type_snapshot,
+       allocation_priority_snapshot, amount_due, amount_paid, balance, status,
+       due_date, source, generated_at)
+     VALUES
+      ($1, $2, 'integration-programme', '2026/2027', 'ND1', 'integration-fee',
+       'Route integration fee', 'COMPULSORY', 'ONE_TIME', 100,
+       2750, 0, 2750, 'UNPAID', NULL, 'ADMISSION', NOW()),
+      ($3, $4, 'integration-programme', '2026/2027', 'ND1', 'integration-fee',
+       'Webhook integration fee', 'COMPULSORY', 'ONE_TIME', 100,
+       1900, 0, 1900, 'UNPAID', NULL, 'ADMISSION', NOW())\`,
+    ['integration-route-obligation-001', routeStudentId, 'integration-webhook-obligation-001', webhookStudentId]
+  );
+
+  const routeState = {
+    users: [
+      { id: routeUserId, role: 'STUDENT', email: routeEmail, isActive: true, isLocked: false },
+      { id: webhookUserId, role: 'STUDENT', email: webhookEmail, isActive: true, isLocked: false },
+      { id: otherUserId, role: 'BURSAR', email: 'bursar@example.invalid', isActive: true, isLocked: false },
+    ],
+    students: [
+      { id: routeStudentId, userId: routeUserId },
+      { id: webhookStudentId, userId: webhookUserId },
+    ],
+    payments: [],
+    settings: {},
+  };
+
+  const { db } = await import('../server/db.ts');
+  const originalDbDescriptors = new Map(
+    ['getDatabaseAdapter', 'getState', 'flushPendingWrites'].map((key) => [
+      key,
+      Object.getOwnPropertyDescriptor(db, key),
+    ])
+  );
+  Object.defineProperty(db, 'getDatabaseAdapter', { configurable: true, value: () => 'postgres' });
+  Object.defineProperty(db, 'getState', { configurable: true, value: () => routeState });
+  Object.defineProperty(db, 'flushPendingWrites', { configurable: true, value: async () => undefined });
+
+  const originalFetch = globalThis.fetch;
+  const providerTransactions = new Map<string, Record<string, any>>();
+  let providerInitializeCalls = 0;
+  globalThis.fetch = (async (input: any, init?: RequestInit) => {
+    const url = String(input);
+    if (!url.startsWith('https://api.paystack.co/')) return originalFetch(input, init);
+    if (url.endsWith('/transaction/initialize')) {
+      providerInitializeCalls += 1;
+      const body = JSON.parse(String(init?.body || '{}'));
+      const transactionId = providerInitializeCalls === 1 ? '9007199254741001' : '9007199254741002';
+      providerTransactions.set(String(body.reference), {
+        id: transactionId,
+        status: 'success',
+        domain: 'test',
+        reference: String(body.reference),
+        amount: Number(body.amount),
+        currency: 'NGN',
+        customer: { email: String(body.email) },
+        paid_at: new Date().toISOString(),
+      });
+      return new Response(JSON.stringify({
+        status: true,
+        message: 'Authorization URL created',
+        data: {
+          authorization_url: \`https://checkout.paystack.com/\${encodeURIComponent(String(body.reference))}\`,
+          access_code: \`route-access-\${providerInitializeCalls}\`,
+          reference: String(body.reference),
+        },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    const verifyPrefix = 'https://api.paystack.co/transaction/verify/';
+    if (url.startsWith(verifyPrefix)) {
+      const reference = decodeURIComponent(url.slice(verifyPrefix.length));
+      const transaction = providerTransactions.get(reference);
+      if (!transaction) {
+        return new Response(JSON.stringify({ status: false, message: 'Unknown test reference.' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ status: true, data: transaction }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({ status: false, message: 'Unexpected mocked Paystack request.' }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  let httpServer: import('node:http').Server | null = null;
+  try {
+    const express = (await import('express')).default;
+    const { default: paystackRouter } = await import('../server/routes/paystack.ts');
+    const { JWT_SECRET } = await import('../server/auth.ts');
+    const jwt = (await import('jsonwebtoken')).default;
+    const app = express();
+    app.use(express.json({
+      verify: (request: any, _response, buffer) => { request.rawBody = Buffer.from(buffer); },
+    }));
+    app.use('/api/v1/paystack', paystackRouter);
+    httpServer = await new Promise((resolve, reject) => {
+      const server = app.listen(0, '127.0.0.1', () => resolve(server));
+      server.once('error', reject);
+    });
+    const address = httpServer.address();
+    assert.ok(address && typeof address !== 'string');
+    const baseUrl = \`http://127.0.0.1:\${address.port}\`;
+    const request = async (path: string, init: RequestInit = {}) => {
+      const response = await originalFetch(\`\${baseUrl}\${path}\`, init);
+      return { status: response.status, body: await response.json() as Record<string, any> };
+    };
+    const tokenFor = (userId: string) => jwt.sign({ sub: userId }, JWT_SECRET, { algorithm: 'HS256' });
+    const studentToken = tokenFor(routeUserId);
+    const webhookStudentToken = tokenFor(webhookUserId);
+    const otherToken = tokenFor(otherUserId);
+    const studentHeaders = (token: string, idempotencyKey?: string) => ({
+      Authorization: \`Bearer \${token}\`,
+      'Content-Type': 'application/json',
+      ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+    });
+
+    const unauthenticated = await request('/api/v1/paystack/initialize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ obligationId: 'integration-route-obligation-001' }),
+    });
+    assert.equal(unauthenticated.status, 401);
+    const nonStudent = await request('/api/v1/paystack/initialize', {
+      method: 'POST',
+      headers: studentHeaders(otherToken, 'route-nonstudent-key-01'),
+      body: JSON.stringify({ obligationId: 'integration-route-obligation-001' }),
+    });
+    assert.equal(nonStudent.status, 403);
+    const missingIdempotency = await request('/api/v1/paystack/initialize', {
+      method: 'POST',
+      headers: studentHeaders(studentToken),
+      body: JSON.stringify({ obligationId: 'integration-route-obligation-001' }),
+    });
+    assert.equal(missingIdempotency.status, 400);
+    const legacyInvoice = await request('/api/v1/paystack/initialize', {
+      method: 'POST',
+      headers: studentHeaders(studentToken, 'route-legacy-invoice-01'),
+      body: JSON.stringify({ invoiceId: 'legacy-invoice-001' }),
+    });
+    assert.equal(legacyInvoice.status, 400);
+    console.log('[PASS] HTTP initialization rejects unauthenticated, non-student, missing-idempotency and legacy-invoice requests.');
+
+    const initializeBody = { obligationId: 'integration-route-obligation-001' };
+    const initialized = await request('/api/v1/paystack/initialize', {
+      method: 'POST',
+      headers: studentHeaders(studentToken, 'route-student-idempotency-01'),
+      body: JSON.stringify(initializeBody),
+    });
+    assert.equal(initialized.status, 201, JSON.stringify(initialized.body));
+    assert.equal(initialized.body.success, true);
+    assert.match(initialized.body.authorizationUrl, /^https:\/\/checkout\.paystack\.com\//);
+    const routeReference = String(initialized.body.reference);
+    const initializeCallCount = providerInitializeCalls;
+
+    const reusedCheckout = await request('/api/v1/paystack/initialize', {
+      method: 'POST',
+      headers: studentHeaders(studentToken, 'route-student-idempotency-01'),
+      body: JSON.stringify(initializeBody),
+    });
+    assert.equal(reusedCheckout.status, 200);
+    assert.equal(reusedCheckout.body.reusedPendingAttempt, true);
+    assert.equal(reusedCheckout.body.reference, routeReference);
+    assert.equal(providerInitializeCalls, initializeCallCount);
+
+    const secondPending = await request('/api/v1/paystack/initialize', {
+      method: 'POST',
+      headers: studentHeaders(studentToken, 'route-student-idempotency-02'),
+      body: JSON.stringify(initializeBody),
+    });
+    assert.equal(secondPending.status, 409);
+    console.log('[PASS] HTTP checkout initializes once, reuses the same pending checkout, and rejects a second open checkout.');
+
+    const wrongOwnerVerify = await request(\`/api/v1/paystack/verify/\${encodeURIComponent(routeReference)}\`, {
+      method: 'GET',
+      headers: studentHeaders(otherToken),
+    });
+    assert.equal(wrongOwnerVerify.status, 404);
+
+    const routeTransaction = providerTransactions.get(routeReference)!;
+    routeTransaction.amount += 1;
+    const mismatchedEvidence = await request(\`/api/v1/paystack/verify/\${encodeURIComponent(routeReference)}\`, {
+      method: 'GET',
+      headers: studentHeaders(studentToken),
+    });
+    assert.equal(mismatchedEvidence.status, 409);
+    assert.equal(mismatchedEvidence.body.paymentRecorded, false);
+    const stillPending = await repository.getPostgresPaystackAttempt(routeReference);
+    assert.equal(stillPending?.status, 'PENDING');
+    const unchangedBalance = await pool.query(
+      'SELECT balance::text AS balance FROM student_fee_obligations WHERE id = $1',
+      ['integration-route-obligation-001']
+    );
+    assert.equal(Number(unchangedBalance.rows[0]?.balance), 2750);
+
+    routeTransaction.amount -= 1;
+    const verified = await request(\`/api/v1/paystack/verify/\${encodeURIComponent(routeReference)}\`, {
+      method: 'GET',
+      headers: studentHeaders(studentToken),
+    });
+    assert.equal(verified.status, 200, JSON.stringify(verified.body));
+    assert.equal(verified.body.status, 'VERIFIED');
+    assert.equal(verified.body.paymentRecorded, true);
+    const settledAttempt = await repository.getPostgresPaystackAttempt(routeReference);
+    assert.equal(settledAttempt?.status, 'VERIFIED');
+    const verifyReplay = await request(\`/api/v1/paystack/verify/\${encodeURIComponent(routeReference)}\`, {
+      method: 'GET',
+      headers: studentHeaders(studentToken),
+    });
+    assert.equal(verifyReplay.status, 200);
+    assert.equal(verifyReplay.body.paymentRecorded, true);
+    console.log('[PASS] HTTP verification enforces attempt ownership and provider evidence, settles atomically, and safely handles replay.');
+
+    const webhookInitialized = await request('/api/v1/paystack/initialize', {
+      method: 'POST',
+      headers: studentHeaders(webhookStudentToken, 'route-webhook-idempotency-01'),
+      body: JSON.stringify({ obligationId: 'integration-webhook-obligation-001' }),
+    });
+    assert.equal(webhookInitialized.status, 201, JSON.stringify(webhookInitialized.body));
+    const webhookReference = String(webhookInitialized.body.reference);
+    const webhookBody = Buffer.from(JSON.stringify({
+      event: 'charge.success',
+      data: { reference: webhookReference },
+    }));
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const webhookDigest = crypto.createHmac('sha512', process.env.PAYSTACK_WEBHOOK_SECRET!)
+      .update(\`\${timestamp}.\`)
+      .update(webhookBody)
+      .digest('hex');
+    const webhookSignature = \`t=\${timestamp},v1=sha512:\${webhookDigest}\`;
+
+    const invalidWebhook = await request('/api/v1/paystack/webhook', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Paystack-Signature': 'invalid' },
+      body: webhookBody,
+    });
+    assert.equal(invalidWebhook.status, 401);
+    const webhookProcessed = await request('/api/v1/paystack/webhook', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Paystack-Signature': webhookSignature },
+      body: webhookBody,
+    });
+    assert.equal(webhookProcessed.status, 200, JSON.stringify(webhookProcessed.body));
+    assert.equal(webhookProcessed.body.processed, true);
+    const webhookSettledAttempt = await repository.getPostgresPaystackAttempt(webhookReference);
+    assert.equal(webhookSettledAttempt?.status, 'VERIFIED');
+    const webhookReplay = await request('/api/v1/paystack/webhook', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Paystack-Signature': webhookSignature },
+      body: webhookBody,
+    });
+    assert.equal(webhookReplay.status, 200);
+    assert.equal(webhookReplay.body.alreadyProcessed, true);
+    console.log('[PASS] HTTP webhook rejects invalid signatures, independently verifies Paystack, settles once, and handles replay.');
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (httpServer) {
+      await new Promise<void>((resolve, reject) => {
+        httpServer!.close((error) => error ? reject(error) : resolve());
+      });
+    }
+    for (const [key, descriptor] of originalDbDescriptors) {
+      if (descriptor) Object.defineProperty(db, key, descriptor);
+      else delete (db as any)[key];
+    }
+    for (const key of [
+      'EDOCASTI_DATABASE_ADAPTER',
+      'JWT_SECRET',
+      'PAYSTACK_ENABLED',
+      'PAYSTACK_SECRET_KEY',
+      'PAYSTACK_MODE',
+      'PAYSTACK_WEBHOOK_SECRET',
+    ]) delete process.env[key];
+  }
 
   resetRepositoryPoolOverride?.();
   resetRepositoryPoolOverride = null;
