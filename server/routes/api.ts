@@ -41,6 +41,7 @@ import {
 } from '../services/paystack';
 import { resolveDocumentCatalogFeeSafe, getStudentFeesPg, getStudentPaymentHistoryPg, resolveMysqlApplicationFee, resolveAcceptanceFeeAmountFromRegistry, resolveApplicationFeeAmountFromRegistry } from '../services/fees';
 import { evaluateMysqlAcceptanceFeeEligibility } from '../services/registrationEligibility';
+import { snapshotDocumentCmsSettings } from '../../shared/documentCmsSnapshot';
 import { listSqliteStudentFeeObligations } from '../services/sqliteFeeRepository';
 import {
   buildStudentFeeSummary,
@@ -3937,6 +3938,7 @@ apiRouter.patch(
       app.isUnlockedForEdit = false;
       const tpl = state.settings?.admissionLetterTemplate || 'Congratulations {{fullName}}! You have been offered provisional admission into {{programmeName}} ({{departmentName}}, {{schoolName}}) for the {{session}} Academic Session. Matriculation Number: {{matricNumber}}.';
       app.admissionLetterTemplateSnapshot = String(tpl);
+      app.documentCmsSnapshot = snapshotDocumentCmsSettings(state.settings || {});
 
       // Preserve the admission branding as it exists when this offer is issued.
       // Later CMS changes must not alter an already-issued admission letter.
@@ -4496,6 +4498,7 @@ apiRouter.get('/students/me/id-card', authenticateToken, async (req: Authenticat
       registrarSignatureUrl: String(registrarUser?.signatureUrl || ''),
       rectorSignatureUrl: String(rectorUser?.signatureUrl || ''),
       schoolStampUrl: String(brandingSettings.studentIdCardSchoolStampUrl || ''),
+      documentCmsSnapshot: snapshotDocumentCmsSettings(brandingSettings),
       template: String(brandingSettings.studentIdCardTemplate || ''),
       footer: String(brandingSettings.studentIdCardFooter || ''),
       issuedAt: utcNowIso(),
