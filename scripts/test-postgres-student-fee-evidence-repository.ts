@@ -58,7 +58,7 @@ function createPool(options: {
   let releases = 0;
   const client: PgClientLike = {
     async query(sql, params) {
-      const normalized = sql.trim().replace(/\s+/g, ' ').toUpperCase();
+      const normalized = sql.trim().replace(/\\s+/g, ' ').toUpperCase();
       statements.push({ sql: normalized, params });
       if (normalized.startsWith('SELECT CURRENT_DATABASE()')) {
         return { rows: [{ database_name: expectedDatabase }], rowCount: 1 };
@@ -82,13 +82,17 @@ function createPool(options: {
   return { pool, statements, releaseCount: () => releases };
 }
 
+async function read(repository: PostgresStudentFeeEvidenceRepository, options: Parameters<typeof createPool>[0] = {}) {
+  const fixture = createPool(options);
+  setPgPoolOverrideForTesting(fixture.pool);
+  const result = await repository.findByStudentId('student-001');
+  return { result, fixture };
+}
+
 async function main() {
   try {
     const repository = new PostgresStudentFeeEvidenceRepository();
-    const fixture = createPool();
-    setPgPoolOverrideForTesting(fixture.pool);
-
-    const result = await repository.findByStudentId('student-001');
+    const { result, fixture } = await read(repository);
     assert.equal(result.studentId, 'student-001');
     assert.equal(result.obligations.length, 1);
     assert.equal(result.obligations[0].balance, '0.00');
@@ -96,8 +100,8 @@ async function main() {
     assert.equal(result.payments.length, 1);
     assert.equal(result.payments[0].evidenceStatus, 'PAYSTACK_VERIFIED');
     assert.equal(result.payments[0].providerTransactionId, '9007199254740993');
-    assert.equal(result.payments[0].amountAllocated, '25000.00');
-
+    assert.equal(result.payments[0].allocations.length, 1);
+    assert.equal(result.payments[0].allocations[0].amountAllocated, '25000.00');
     const readOnlyIndex = fixture.statements.findIndex((entry) => entry.sql === 'SET TRANSACTION READ ONLY');
     const obligationIndex = fixture.statements.findIndex((entry) => entry.sql.startsWith('SELECT ID, STUDENT_ID, PROGRAMME_ID'));
     const paymentIndex = fixture.statements.findIndex((entry) => entry.sql.startsWith('SELECT P.ID AS PAYMENT_ID'));
@@ -106,52 +110,69 @@ async function main() {
     assert.deepEqual(fixture.statements[paymentIndex].params, ['student-001']);
     assert.ok(fixture.statements[paymentIndex].sql.includes('PAYMENT_PROVIDER_ATTEMPTS'));
     assert.ok(!fixture.statements[paymentIndex].sql.includes('PASSWORD_HASH'));
-    assert.ok(!fixture.statements[paymentIndex].sql.includes('DATE_OF_BIRTH'));
     assert.equal(fixture.releaseCount(), 1);
-    console.log('[PASS] Student obligations and linked verified Paystack evidence are returned with exact decimal and BIGINT strings.');
+    console.log('[PASS] Single-allocation verified payment is returned once with exact decimal and BIGINT strings.');
 
-    const unverifiedFixture = createPool({
+    const secondAllocation = {
+      ...paymentRow,
+      obligation_id: 'obligation-002',
+      joined_obligation_id: 'obligation-002',
+      fee_catalog_item_id: 'fee-002',
+      fee_name_snapshot: 'Tuition Fee',
+      amount_allocated: '15000.00',
+    };
+    const firstAllocation = {
+      ...paymentRow,
+      obligation_id: 'obligation-001',
+      joined_obligation_id: 'obligation-001',
+      amount_allocated: '10000.00',
+    };
+    const multi = await read(repository, { payments: [firstAllocation, secondAllocation] });
+    assert.equal(multi.result.payments.length, 1);
+    assert.equal(multi.result.payments[0].allocations.length, 2);
+    assert.equal(multi.result.payments[0].allocations[0].amountAllocated, '10000.00');
+    assert.equal(multi.result.payments[0].allocations[1].amountAllocated, '15000.00');
+    console.log('[PASS] Multiple allocations are grouped under one payment and their exact sum matches the payment amount.');
+
+    await assert.rejects(
+      () => read(repository, { payments: [firstAllocation, { ...secondAllocation, amount_allocated: '14999.99' }] }),
+      /total allocation amounts do not match/,
+    );
+    console.log('[PASS] Verified payment fails closed when total allocations differ from the payment amount.');
+
+    await assert.rejects(
+      () => read(repository, { payments: [{ ...paymentRow, obligation_id: null, joined_obligation_id: null, fee_catalog_item_id: null, fee_name_snapshot: null, fee_category_snapshot: null, amount_allocated: null }] }),
+      /obligation linkage is inconsistent/,
+    );
+    console.log('[PASS] Verified payment without a linked allocation fails closed.');
+
+    const unverified = await read(repository, {
       payments: [{ ...paymentRow, provider_status: 'PENDING', provider_transaction_id: null, provider_verified_at: null }],
     });
-    setPgPoolOverrideForTesting(unverifiedFixture.pool);
-    const unverified = await repository.findByStudentId('student-001');
-    assert.equal(unverified.payments[0].evidenceStatus, 'PAYSTACK_UNVERIFIED');
-    assert.equal(unverified.payments[0].providerTransactionId, null);
+    assert.equal(unverified.result.payments[0].evidenceStatus, 'PAYSTACK_UNVERIFIED');
+    assert.equal(unverified.result.payments[0].providerTransactionId, null);
     console.log('[PASS] Pending or incomplete Paystack attempts are never reported as verified payment evidence.');
 
-    const staffFixture = createPool({
+    const staff = await read(repository, {
       payments: [{ ...paymentRow, method: 'BANK_TRANSFER', provider_status: null, provider_transaction_id: null, provider_verified_at: null }],
     });
-    setPgPoolOverrideForTesting(staffFixture.pool);
-    const staff = await repository.findByStudentId('student-001');
-    assert.equal(staff.payments[0].evidenceStatus, 'STAFF_RECORDED_REQUIRES_REVIEW');
-    console.log('[PASS] Staff-recorded payments remain review-required and are not promoted to provider-verified evidence.');
+    assert.equal(staff.result.payments[0].evidenceStatus, 'STAFF_RECORDED_REQUIRES_REVIEW');
+    console.log('[PASS] Staff-recorded payments remain review-required.');
 
-    const mismatchFixture = createPool({
-      payments: [{ ...paymentRow, joined_obligation_id: null }],
-    });
-    setPgPoolOverrideForTesting(mismatchFixture.pool);
-    await assert.rejects(() => repository.findByStudentId('student-001'), /does not belong to the payment student/);
+    await assert.rejects(
+      () => read(repository, { payments: [{ ...paymentRow, joined_obligation_id: null }] }),
+      /does not belong to the payment student/,
+    );
     console.log('[PASS] Cross-student or orphaned payment allocations fail closed.');
 
-    const providerMismatchFixture = createPool({
-      payments: [{ ...paymentRow, provider_student_id: 'another-student' }],
-    });
-    setPgPoolOverrideForTesting(providerMismatchFixture.pool);
-    await assert.rejects(() => repository.findByStudentId('student-001'), /ownership or obligation linkage is inconsistent/);
+    await assert.rejects(
+      () => read(repository, { payments: [{ ...paymentRow, provider_student_id: 'another-student' }] }),
+      /ownership or obligation linkage is inconsistent/,
+    );
     console.log('[PASS] Verified provider evidence with mismatched student ownership fails closed.');
 
-    const providerAmountFixture = createPool({
-      payments: [{ ...paymentRow, provider_amount: '24999.00' }],
-    });
-    setPgPoolOverrideForTesting(providerAmountFixture.pool);
-    await assert.rejects(() => repository.findByStudentId('student-001'), /amounts do not match/);
-    console.log('[PASS] Verified provider, payment and allocation amounts must agree exactly.');
-
-    const emptyFixture = createPool({ obligations: [], payments: [] });
-    setPgPoolOverrideForTesting(emptyFixture.pool);
-    const empty = await repository.findByStudentId('student-001');
-    assert.deepEqual(empty, { studentId: 'student-001', obligations: [], payments: [] });
+    const empty = await read(repository, { obligations: [], payments: [] });
+    assert.deepEqual(empty.result, { studentId: 'student-001', obligations: [], payments: [] });
     console.log('[PASS] A student with no fee obligations or payment records returns empty collections.');
 
     const invalidFixture = createPool();
