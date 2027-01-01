@@ -69,6 +69,11 @@ assert.match(paystackRoutes, /settleVerifiedPostgresPaystackAttempt/);
 assert.match(paystackRoutes, /verifyPaystackTransaction\(reference, config\)/);
 assert.match(paystackRoutes, /closePostgresPaystackAttempt/);
 assert.match(paystackRoutes, /PostgreSQL fee ledger/);
+const verifyRoute = paystackRoutes.slice(
+  paystackRoutes.indexOf("paystackRouter.get('/verify"),
+  paystackRoutes.indexOf("paystackRouter.post('/webhook'")
+);
+assert.doesNotMatch(verifyRoute, /No matching PostgreSQL Paystack attempt/);
 const webhookRoute = paystackRoutes.slice(paystackRoutes.indexOf("paystackRouter.post('/webhook'"));
 assert.match(webhookRoute, /getPostgresPaystackAttempt/);
 assert.match(webhookRoute, /verifyPaystackTransaction\(reference, config\)/);
