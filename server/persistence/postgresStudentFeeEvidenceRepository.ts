@@ -35,6 +35,7 @@ export interface PostgresStudentPaymentAllocationEvidence {
 export interface PostgresStudentPaymentEvidence {
   paymentId: string;
   receiptNumber: string;
+  providerReference: string | null;
   studentId: string;
   amount: string;
   method: string;
@@ -114,6 +115,7 @@ function mapPaymentRows(rows: Row[], studentId: string): PostgresStudentPaymentE
   const amount = decimalText(first.amount, 'payment amount');
   const method = requiredText(first.method, 'payment method');
   const receiptNumber = requiredText(first.receipt_number, 'receipt number');
+  const providerReference = nullableText(first.provider_reference);
   const allocations: PostgresStudentPaymentAllocationEvidence[] = [];
   let allocatedCents = 0n;
 
@@ -171,6 +173,7 @@ function mapPaymentRows(rows: Row[], studentId: string): PostgresStudentPaymentE
   return {
     paymentId,
     receiptNumber,
+    providerReference: evidenceStatus === 'PAYSTACK_VERIFIED' ? requiredText(providerReference, 'provider reference') : null,
     studentId: rowStudentId,
     amount,
     method,
@@ -215,6 +218,7 @@ export class PostgresStudentFeeEvidenceRepository {
                 a.obligation_id, o.id AS joined_obligation_id,
                 a.fee_catalog_item_id, a.fee_name_snapshot,
                 a.fee_category_snapshot, a.amount_allocated::text AS amount_allocated,
+                attempt.provider_reference AS provider_reference,
                 attempt.status AS provider_status,
                 attempt.student_id AS provider_student_id,
                 attempt.obligation_id AS provider_obligation_id,
