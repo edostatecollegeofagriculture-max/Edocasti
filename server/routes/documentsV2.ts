@@ -23,6 +23,15 @@ import {
 
 const documentsV2Router = Router();
 
+function resolveConfiguredSigner(state: Record<string, any>, userIdSetting: string, role: string, fallbackTitle: string) {
+  const configuredId = String(state.settings?.[userIdSetting] || '').trim();
+  const users = Array.isArray(state.users) ? state.users : [];
+  const eligible = (user: any) => user && String(user.role || '').toUpperCase() === role && user.isActive !== false && !user.isLocked && String(user.fullName || '').trim();
+  const selected = configuredId ? users.find((user: any) => String(user.id) === configuredId && eligible(user)) : users.find(eligible);
+  if (!selected) return { userId: '', name: '', title: fallbackTitle, signatureUrl: '' };
+  return { userId: String(selected.id || ''), name: String(selected.fullName || '').trim(), title: String(selected.designation || fallbackTitle).trim(), signatureUrl: String(selected.signatureUrl || '') };
+}
+
 function clientIp(req: AuthenticatedRequest): string {
   const forwarded = req.headers['x-forwarded-for'];
   const raw = Array.isArray(forwarded) ? forwarded[0] : forwarded || req.ip || 'unknown';
@@ -573,14 +582,10 @@ documentsV2Router.post(
             template: brandingSettings.statementOfResultTemplate || '',
             footer: brandingSettings.statementOfResultFooter || '',
             registrar: {
-              name: (state.users || []).find((user: any) => user.role === 'REGISTRAR' && user.isActive !== false)?.fullName || '',
-              title: brandingSettings.statementOfResultRegistrarTitle || '',
-              signatureUrl: brandingSettings.statementOfResultRegistrarSignatureUrl || '',
+              ...resolveConfiguredSigner(state, 'statementOfResultRegistrarUserId', 'REGISTRAR', 'Registrar'),
             },
             examOfficer: {
-              name: (state.users || []).find((user: any) => user.role === 'EXAM_OFFICER' && user.isActive !== false)?.fullName || '',
-              title: brandingSettings.statementOfResultExamOfficerTitle || '',
-              signatureUrl: brandingSettings.statementOfResultExamOfficerSignatureUrl || '',
+              ...resolveConfiguredSigner(state, 'statementOfResultExamOfficerUserId', 'EXAM_OFFICER', 'Examination Officer'),
             },
             schoolStampUrl: brandingSettings.statementOfResultSchoolStampUrl || '',
           }
@@ -589,14 +594,10 @@ documentsV2Router.post(
             template: brandingSettings.transcriptTemplate || '',
             footer: brandingSettings.transcriptFooter || '',
             registrar: {
-              name: brandingSettings.transcriptRegistrarName || '',
-              title: brandingSettings.transcriptRegistrarTitle || '',
-              signatureUrl: brandingSettings.transcriptRegistrarSignatureUrl || '',
+              ...resolveConfiguredSigner(state, 'transcriptRegistrarUserId', 'REGISTRAR', 'Registrar'),
             },
             rector: {
-              name: brandingSettings.transcriptRectorName || '',
-              title: brandingSettings.transcriptRectorTitle || '',
-              signatureUrl: brandingSettings.transcriptRectorSignatureUrl || '',
+              ...resolveConfiguredSigner(state, 'transcriptRectorUserId', 'RECTOR', 'Rector'),
             },
             schoolStampUrl: brandingSettings.transcriptSchoolStampUrl || '',
           }
@@ -604,14 +605,10 @@ documentsV2Router.post(
             template: brandingSettings.finalCertificateTemplate || '',
             footer: brandingSettings.finalCertificateFooter || '',
             registrar: {
-              name: brandingSettings.finalCertificateRegistrarName || '',
-              title: brandingSettings.finalCertificateRegistrarTitle || '',
-              signatureUrl: brandingSettings.finalCertificateRegistrarSignatureUrl || '',
+              ...resolveConfiguredSigner(state, 'finalCertificateRegistrarUserId', 'REGISTRAR', 'Registrar'),
             },
             rector: {
-              name: brandingSettings.finalCertificateRectorName || '',
-              title: brandingSettings.finalCertificateRectorTitle || '',
-              signatureUrl: brandingSettings.finalCertificateRectorSignatureUrl || '',
+              ...resolveConfiguredSigner(state, 'finalCertificateRectorUserId', 'RECTOR', 'Rector'),
             },
             schoolStampUrl: brandingSettings.finalCertificateSchoolStampUrl || '',
           };
@@ -772,14 +769,10 @@ documentsV2Router.post(
           template: settings.transcriptTemplate || '',
           footer: settings.transcriptFooter || '',
           registrar: {
-            name: settings.transcriptRegistrarName || '',
-            title: settings.transcriptRegistrarTitle || '',
-            signatureUrl: settings.transcriptRegistrarSignatureUrl || '',
+            ...resolveConfiguredSigner(state, 'transcriptRegistrarUserId', 'REGISTRAR', 'Registrar'),
           },
           rector: {
-            name: settings.transcriptRectorName || '',
-            title: settings.transcriptRectorTitle || '',
-            signatureUrl: settings.transcriptRectorSignatureUrl || '',
+            ...resolveConfiguredSigner(state, 'transcriptRectorUserId', 'RECTOR', 'Rector'),
           },
           schoolStampUrl: settings.transcriptSchoolStampUrl || '',
         }
@@ -787,14 +780,10 @@ documentsV2Router.post(
           template: settings.finalCertificateTemplate || '',
           footer: settings.finalCertificateFooter || '',
           registrar: {
-            name: settings.finalCertificateRegistrarName || '',
-            title: settings.finalCertificateRegistrarTitle || '',
-            signatureUrl: settings.finalCertificateRegistrarSignatureUrl || '',
+            ...resolveConfiguredSigner(state, 'finalCertificateRegistrarUserId', 'REGISTRAR', 'Registrar'),
           },
           rector: {
-            name: settings.finalCertificateRectorName || '',
-            title: settings.finalCertificateRectorTitle || '',
-            signatureUrl: settings.finalCertificateRectorSignatureUrl || '',
+            ...resolveConfiguredSigner(state, 'finalCertificateRectorUserId', 'RECTOR', 'Rector'),
           },
           schoolStampUrl: settings.finalCertificateSchoolStampUrl || '',
         };
@@ -1039,14 +1028,10 @@ documentsV2Router.post(
         template: settings.resultSlipTemplate || '',
         footer: settings.resultSlipFooter || '',
         registrar: {
-          name: settings.resultSlipRegistrarName || '',
-          title: settings.resultSlipRegistrarTitle || '',
-          signatureUrl: settings.resultSlipRegistrarSignatureUrl || '',
+          ...resolveConfiguredSigner(state, 'resultSlipRegistrarUserId', 'REGISTRAR', 'Registrar'),
         },
         examOfficer: {
-          name: settings.resultSlipExamOfficerName || '',
-          title: settings.resultSlipExamOfficerTitle || '',
-          signatureUrl: settings.resultSlipExamOfficerSignatureUrl || '',
+          ...resolveConfiguredSigner(state, 'resultSlipExamOfficerUserId', 'EXAM_OFFICER', 'Examination Officer'),
         },
         schoolStampUrl: settings.resultSlipSchoolStampUrl || '',
       };
