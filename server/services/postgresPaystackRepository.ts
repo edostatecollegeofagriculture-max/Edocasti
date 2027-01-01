@@ -425,14 +425,14 @@ export interface PostgresPaystackSettlementResult {
 
 function moneyCents(value: unknown, field: string): bigint {
   const raw = String(value ?? '').trim();
-  const match = /^(\\d+)(?:\\.(\\d{1,2}))?$/.exec(raw);
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(raw);
   if (!match) throw new Error(field + ' must be a valid amount with at most two decimal places.');
   return BigInt(match[1]) * 100n + BigInt((match[2] || '').padEnd(2, '0') || '0');
 }
 
 function cleanProviderTransactionId(value: unknown): string {
   const raw = cleanText(value, 'Paystack transaction ID', 19);
-  if (!/^[1-9]\\d{0,18}$/.test(raw)) throw new Error('Paystack transaction ID must be a positive PostgreSQL BIGINT string.');
+  if (!/^[1-9]\d{0,18}$/.test(raw)) throw new Error('Paystack transaction ID must be a positive PostgreSQL BIGINT string.');
   const parsed = BigInt(raw);
   if (parsed > 9223372036854775807n) throw new Error('Paystack transaction ID exceeds PostgreSQL BIGINT range.');
   return raw;
