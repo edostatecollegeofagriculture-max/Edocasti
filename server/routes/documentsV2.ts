@@ -17,6 +17,7 @@ import {
   reassessAndSyncNdGraduation,
 } from '../services/progression';
 import {
+  buildStudentFeeSummary,
   evaluateDocumentPaymentGate,
   reconcileStudentInvoicesAndPayments,
 } from '../services/studentFinance';
