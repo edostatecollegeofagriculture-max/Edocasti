@@ -25,9 +25,9 @@ test('invalid credentials are rejected without opening a browser-native dialog',
   await page.getByRole('textbox', { name: 'Password' }).fill('Incorrect-E2E-Password-123!');
   await page.getByRole('button', { name: 'Sign In' }).last().click();
 
-  await expect(
-    page.getByText(/login was not successful|authentication failed|invalid credentials|account details/i).first()
-  ).toBeVisible();
+  const loginError = page.getByRole('alert');
+  await expect(loginError).toBeVisible();
+  await expect(loginError).toContainText(/login was not successful|authentication failed|invalid credentials|account details/i);
 
   // A failed login must leave the user on the sign-in screen.
   await expect(page.getByRole('heading', { name: 'Portal Sign In' })).toBeVisible();
