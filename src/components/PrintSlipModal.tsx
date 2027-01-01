@@ -1550,7 +1550,7 @@ const printStudentIdCard = () => {
                     ) : (
                       <tr>
                         <td colSpan={7} className="p-4 text-center text-slate-500">
-                          No published course results are included in this document.
+                          {cmsText("statement.noResults", "No published course results are included in this document.")}
                         </td>
                       </tr>
                     )}
@@ -1664,7 +1664,7 @@ const printStudentIdCard = () => {
                     ) : (
                       <tr>
                         <td colSpan={7} className="p-4 text-center text-slate-500">
-                          No published course results recorded yet for this student.
+                          {cmsText("transcript.noResults", "No published course results recorded yet for this student.")}
                         </td>
                       </tr>
                     )}
