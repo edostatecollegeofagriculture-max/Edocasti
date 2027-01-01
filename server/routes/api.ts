@@ -3748,6 +3748,49 @@ apiRouter.delete(
   }
 );
 
+// Frontend never decides payment; it only calls these and reads back state.
+// ============================================================================
+
+// GET authoritative payment status for current user
+apiRouter.get(
+  '/admissions/payment-status',
+  authenticateToken,
+  (req: AuthenticatedRequest, res: Response) => {
+    const state = db.getState();
+    const user = req.user!;
+    const app = (state.applications || []).find((a: any) => a.userId === user.id);
+    const student = (state.students || []).find((s: any) => s.userId === user.id);
+    const payments = (state.payments || []).filter((p: any) =>
+      (app && p.applicationId === app.id) || p.userId === user.id
+    );
+    const appFeePaid = payments.some((p: any) =>
+      String(p.feeType || '').toUpperCase() === 'APPLICATION_FEE' &&
+      String(p.status || '').toUpperCase() === 'PAID' &&
+      String(p.provider || '').toLowerCase() === 'paystack' &&
+      isVerifiedApplicationFeeSource(p.verificationSource) &&
+      Boolean(p.verifiedAt) &&
+      Boolean(p.providerTransactionId)
+    );
+    const acceptanceFeePaid = hasStudentPaidAcceptanceFee(state, student);
+    const safePayments = payments.map((payment: any) => {
+      const safePayment = { ...payment };
+      delete safePayment.credentialHash;
+      delete safePayment.authorizationUrl;
+      delete safePayment.accessCode;
+      return safePayment;
+    });
+    return res.json({
+      success: true,
+      applicationFeePaid: appFeePaid,
+      acceptanceFeePaid,
+      applicationId: app?.id || null,
+      application: app || null,
+      payments: safePayments,
+    });
+  }
+);
+
+
 apiRouter.get(
   '/admissions/:appId',
   authenticateToken,
@@ -9383,48 +9426,6 @@ apiRouter.post(
 
 // ============================================================================
 // SIMULATED PAYMENTS (backend-verified; for local testing)
-// Frontend never decides payment; it only calls these and reads back state.
-// ============================================================================
-
-// GET authoritative payment status for current user
-apiRouter.get(
-  '/admissions/payment-status',
-  authenticateToken,
-  (req: AuthenticatedRequest, res: Response) => {
-    const state = db.getState();
-    const user = req.user!;
-    const app = (state.applications || []).find((a: any) => a.userId === user.id);
-    const student = (state.students || []).find((s: any) => s.userId === user.id);
-    const payments = (state.payments || []).filter((p: any) =>
-      (app && p.applicationId === app.id) || p.userId === user.id
-    );
-    const appFeePaid = payments.some((p: any) =>
-      String(p.feeType || '').toUpperCase() === 'APPLICATION_FEE' &&
-      String(p.status || '').toUpperCase() === 'PAID' &&
-      String(p.provider || '').toLowerCase() === 'paystack' &&
-      isVerifiedApplicationFeeSource(p.verificationSource) &&
-      Boolean(p.verifiedAt) &&
-      Boolean(p.providerTransactionId)
-    );
-    const acceptanceFeePaid = hasStudentPaidAcceptanceFee(state, student);
-    const safePayments = payments.map((payment: any) => {
-      const safePayment = { ...payment };
-      delete safePayment.credentialHash;
-      delete safePayment.authorizationUrl;
-      delete safePayment.accessCode;
-      return safePayment;
-    });
-    return res.json({
-      success: true,
-      applicationFeePaid: appFeePaid,
-      acceptanceFeePaid,
-      applicationId: app?.id || null,
-      application: app || null,
-      payments: safePayments,
-    });
-  }
-);
-
 // Retired application-fee simulation endpoint; no payment can be recorded here.
 apiRouter.post(
   '/admissions/application-fee/simulate',
