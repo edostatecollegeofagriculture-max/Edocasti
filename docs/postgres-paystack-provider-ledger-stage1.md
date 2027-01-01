@@ -171,7 +171,7 @@ The local mode accepts only localhost addresses and does not accept URL query pa
 
 ### Neon mode (separate disposable test branch/database only)
 
-Do not use a production Neon project, production branch, Render `DATABASE_URL`, or the application's runtime connection string. Create a separate Neon test project or disposable test branch with a dedicated database named exactly `edocasti_paystack_test` and a dedicated test role. The test role must be allowed to create tables, indexes, functions, and triggers in the empty test database.
+Do not use a production Neon project, production branch, Render `DATABASE_URL`, or the application's runtime connection string. Create a separate Neon test project, or a fresh disposable branch from an empty test project (never from a production branch), with a dedicated database named exactly `edocasti_paystack_test` and a dedicated test role. The test role must be allowed to create tables, indexes, functions, and triggers in the empty test database.
 
 Set these PowerShell environment variables from the dedicated Neon test connection details:
 
