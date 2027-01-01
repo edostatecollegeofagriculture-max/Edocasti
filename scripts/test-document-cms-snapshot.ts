@@ -13,6 +13,20 @@ const originalSettings: Record<string, unknown> = Object.fromEntries(
 const snapshot = snapshotDocumentCmsSettings(originalSettings);
 
 assert.equal(Object.keys(snapshot).length, DOCUMENT_CMS_SNAPSHOT_KEYS.length);
+const requiredKeysByDocument: Record<string, string[]> = {
+  'Admission Letter': ['admissionLetterTemplate', 'admissionLetterFooter', 'registrarSignatureUrl', 'schoolStampUrl'],
+  'Student ID Card': ['studentIdCardTemplate', 'studentIdCardFooter', 'studentIdCardRegistrarSignatureUrl', 'studentIdCardRectorSignatureUrl', 'studentIdCardSchoolStampUrl'],
+  'Academic Result Slip': ['resultSlipTemplate', 'resultSlipFooter', 'resultSlipRegistrarSignatureUrl', 'resultSlipExamOfficerSignatureUrl', 'resultSlipSchoolStampUrl'],
+  'Paid Statement of Result': ['statementOfResultTemplate', 'statementOfResultFooter', 'statementOfResultRegistrarSignatureUrl', 'statementOfResultExamOfficerSignatureUrl', 'statementOfResultSchoolStampUrl'],
+  'Transcript': ['transcriptTemplate', 'transcriptFooter', 'transcriptRegistrarSignatureUrl', 'transcriptRectorSignatureUrl', 'transcriptSchoolStampUrl'],
+  'Final Certificate': ['finalCertificateTemplate', 'finalCertificateFooter', 'finalCertificateRegistrarSignatureUrl', 'finalCertificateRectorSignatureUrl', 'finalCertificateSchoolStampUrl'],
+  'Payment Receipt': ['paymentReceiptHeading', 'paymentReceiptTemplate', 'paymentReceiptFooter', 'paymentReceiptBursarSignatureUrl', 'paymentReceiptSchoolStampUrl'],
+};
+for (const [documentType, keys] of Object.entries(requiredKeysByDocument)) {
+  for (const key of keys) {
+    assert.ok(DOCUMENT_CMS_SNAPSHOT_KEYS.includes(key as never), `${documentType} snapshot must include ${key}`);
+  }
+}
 for (const key of DOCUMENT_CMS_SNAPSHOT_KEYS) {
   assert.equal(snapshot[key], `ISSUE-TIME:${key}`, `CMS key ${key} must be captured`);
 }
