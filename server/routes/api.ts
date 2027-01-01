@@ -8269,6 +8269,20 @@ apiRouter.delete(
     if (idx === -1) {
       res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Invoice not found.' });
     }
+    const linkedPayments = (db.getState().payments || []).filter((payment: any) =>
+      String(payment.invoiceId || '') === invId ||
+      String(payment.feeItemId || '') === `invoice-${invId}`
+    );
+    const linkedDocuments = (db.getState().issuedDocuments || []).filter((doc: any) =>
+      String(doc.invoiceId || '') === invId
+    );
+    if (linkedPayments.length > 0 || linkedDocuments.length > 0) {
+      res.status(409); return await sendJsonAfterPersistence(res, {
+        success: false,
+        code: 'INVOICE_HAS_HISTORY',
+        message: 'This invoice has payment attempts or issued-document history and cannot be deleted. Preserve the record and use an audited correction if needed.',
+      });
+    }
     invoices.splice(idx, 1);
     db.saveState();
     return await sendJsonAfterPersistence(res, { success: true, message: 'Invoice deleted.' });
@@ -8283,13 +8297,15 @@ apiRouter.delete(
     if (rejectLegacyFinanceMutationOnMysql(res, 'Legacy payment deletion')) return;
     const payId = String(req.params.payId || '');
     const payments = db.getState().payments || [];
-    const idx = payments.findIndex((p: any) => p.id === payId);
-    if (idx === -1) {
+    const payment = payments.find((p: any) => String(p.id) === payId);
+    if (!payment) {
       res.status(404); return await sendJsonAfterPersistence(res, { success: false, message: 'Payment not found.' });
     }
-    payments.splice(idx, 1);
-    db.saveState();
-    return await sendJsonAfterPersistence(res, { success: true, message: 'Payment record deleted.' });
+    res.status(409); return await sendJsonAfterPersistence(res, {
+      success: false,
+      code: 'PAYMENT_HISTORY_IMMUTABLE',
+      message: 'Payment attempts and verified transaction records cannot be deleted. Preserve the audit trail and use an approved correction workflow.',
+    });
   }
 );
 
