@@ -515,6 +515,13 @@ export async function settleVerifiedPostgresPaystackAttempt(
       throw conflict('Verified Paystack details do not exactly match the stored checkout attempt.');
     }
 
+    if (
+      attemptRow.provider_transaction_id != null &&
+      String(attemptRow.provider_transaction_id) !== providerTransactionId
+    ) {
+      throw conflict('This Paystack attempt already carries different provider transaction evidence.');
+    }
+
     if (attempt.status === 'VERIFIED') {
       if (attempt.providerTransactionId !== providerTransactionId || !attempt.paymentId) {
         throw conflict('This Paystack attempt was already settled with different provider evidence.');
@@ -678,7 +685,7 @@ export async function settleVerifiedPostgresPaystackAttempt(
   } catch (error: any) {
     await client.query('ROLLBACK').catch(() => {});
     if (error?.code === '23505') {
-      throw conflict('This Paystack transaction or payment reference has already been settled.');
+      throw conflict('A unique payment or provider transaction constraint prevented settlement.');
     }
     throw error;
   } finally {
