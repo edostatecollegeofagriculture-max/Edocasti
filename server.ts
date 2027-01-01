@@ -15,12 +15,19 @@ import { publicSettingsGuard } from './server/publicApiGuard';
 import { publicRequestRateLimit } from './server/requestRateLimit';
 import paystackRouter from './server/routes/paystack';
 import studentClearanceRouter from './server/routes/studentClearance';
+import {
+  completePaystackTestMockCheckout,
+  getPaystackTestMockCheckout,
+  isPaystackTestMockEnabled,
+  validatePaystackTestMockEnvironment,
+} from './server/services/paystackTestMock';
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1';
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
 async function startServer() {
+  validatePaystackTestMockEnvironment();
   const productionConfig = validateProductionEnvironment();
   if (process.env.EDOCASTI_READ_ONLY_DATA !== 'true') {
     if (db.getDatabaseAdapter() === 'postgres') await runPendingMigrations();
@@ -176,6 +183,42 @@ async function startServer() {
       timestamp: utcNowIso(),
     });
   });
+
+  if (isPaystackTestMockEnabled()) {
+    app.get('/__e2e/paystack/checkout', (req: Request, res: Response) => {
+      const reference = String(req.query.reference || '');
+      const attempt = getPaystackTestMockCheckout(reference);
+      if (!attempt) return res.status(404).send('Test checkout not found.');
+      const safeReference = reference.replace(/[&<>"']/g, (char) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+      })[char] || char);
+      const safeEmail = attempt.email.replace(/[&<>"']/g, (char) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+      })[char] || char);
+      return res.type('html').send(`<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Paystack Test Checkout</title></head>
+<body style="font-family:Arial,sans-serif;background:#f1f5f9;padding:32px;color:#0f172a">
+<main style="max-width:480px;margin:40px auto;background:white;padding:28px;border-radius:16px">
+<h1>Paystack Test Checkout (Mock)</h1>
+<p>This isolated test provider does not charge money and is not a real Paystack page.</p>
+<p><strong>Email:</strong> ${safeEmail}</p>
+<p><strong>Amount:</strong> NGN ${(attempt.amountKobo / 100).toLocaleString('en-NG')}</p>
+<p><strong>Reference:</strong> ${safeReference}</p>
+<form method="post" action="/__e2e/paystack/checkout/complete">
+<input type="hidden" name="reference" value="${safeReference}">
+<button type="submit" style="padding:12px 18px;background:#065f46;color:white;border:0;border-radius:8px;font-weight:bold">Complete test payment</button>
+</form>
+</main></body></html>`);
+    });
+    app.post('/__e2e/paystack/checkout/complete', (req: Request, res: Response) => {
+      const reference = String(req.body?.reference || '');
+      if (!completePaystackTestMockCheckout(reference)) {
+        return res.status(404).send('Test checkout not found.');
+      }
+      return res.redirect(303, `/?reference=${encodeURIComponent(reference)}`);
+    });
+  }
 
   app.use('/api/v1/paystack', paystackRouter);
   app.use('/api/v1/student/clearance', studentClearanceRouter);
