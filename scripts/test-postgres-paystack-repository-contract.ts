@@ -17,6 +17,7 @@ const runner = fs.readFileSync(
 
 for (const method of [
   'createOrReusePostgresPaystackAttempt',
+  'getPostgresPaystackAttempt',
   'updatePostgresPaystackAttemptCheckout',
   'closePostgresPaystackAttempt',
 ]) {
