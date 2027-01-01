@@ -62,6 +62,18 @@ test('fresh applicant can register, sign in again, and retain the session after 
   await expect(page.getByRole('button', { name: 'Admissions', exact: true }).first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Student Portal', exact: true })).toHaveCount(0);
 
+  const authenticatedProfile = await page.evaluate(async () => {
+    const token = localStorage.getItem('edocasti_token');
+    const response = await fetch('/api/v1/auth/me', {
+      headers: { Authorization: `Bearer ${token || ''}` },
+    });
+    return { status: response.status, body: await response.json() };
+  });
+  expect(authenticatedProfile.status).toBe(200);
+  expect(authenticatedProfile.body.success).toBe(true);
+  expect(authenticatedProfile.body.user.role).toBe('APPLICANT');
+  expect(authenticatedProfile.body.user.email).toBe(testEmail);
+
   // Sign out, then prove the newly-created applicant can authenticate normally.
   await page.getByTitle('Logout from portal').click();
   await expect(page.getByRole('button', { name: 'Sign In' }).first()).toBeVisible();
@@ -78,4 +90,15 @@ test('fresh applicant can register, sign in again, and retain the session after 
   await expect(page.getByText('E2E TEST APPLICANT', { exact: true })).toBeVisible();
   await expect(page.getByText('APPLICANT', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Student Portal', exact: true })).toHaveCount(0);
+
+  const reloadedProfile = await page.evaluate(async () => {
+    const token = localStorage.getItem('edocasti_token');
+    const response = await fetch('/api/v1/auth/me', {
+      headers: { Authorization: `Bearer ${token || ''}` },
+    });
+    return { status: response.status, body: await response.json() };
+  });
+  expect(reloadedProfile.status).toBe(200);
+  expect(reloadedProfile.body.success).toBe(true);
+  expect(reloadedProfile.body.user.role).toBe('APPLICANT');
 });
