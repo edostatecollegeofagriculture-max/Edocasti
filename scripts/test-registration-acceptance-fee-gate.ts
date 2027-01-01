@@ -69,7 +69,15 @@ test('empty student ID fails closed', () => {
 test('administrative acceptance reset overrides stale legacy paid flags', () => {
   const state: Record<string, any> = {
     students: [],
-    invoices: [],
+    invoices: [{
+      id: 'inv-acc-legacy',
+      studentId,
+      title: 'Admission Acceptance Fee',
+      amount: 50000,
+      amountPaid: 50000,
+      status: 'PAID',
+    }],
+    payments: [],
     studentFeeObligations: [{
       id: 'obligation-1',
       studentId,
@@ -77,7 +85,7 @@ test('administrative acceptance reset overrides stale legacy paid flags', () => 
       amountDue: 50000,
       amountPaid: 0,
       balance: 50000,
-      status: 'UNPAID',
+      status: 'PAID',
       lastPaymentAt: '2026-12-10T10:00:00Z',
     }],
     feeStatusCorrections: [{
@@ -92,17 +100,34 @@ test('administrative acceptance reset overrides stale legacy paid flags', () => 
     acceptanceFeePaid: true,
     acceptancePaidAt: '2026-12-10T10:00:00Z',
   };
-  assert.equal(hasStudentPaidAcceptanceFee(state, student), false);
-  student.acceptanceFeePaid = true;
+  assert.equal(hasStudentPaidAcceptanceFee(state, student), false,
+    'legacy invoice status, obligation status and stale student flags are not proof of payment');
+
   student.acceptancePaidAt = '2026-12-19T10:00:00Z';
-  assert.equal(hasStudentPaidAcceptanceFee(state, student), true);
-  state.studentFeeObligations[0].lastPaymentAt = '2026-12-19T10:00:00Z';
-  state.studentFeeObligations[0].amountPaid = 10000;
-  state.studentFeeObligations[0].balance = 40000;
-  state.studentFeeObligations[0].status = 'PARTIALLY_PAID';
-  student.acceptanceFeePaid = false;
-  student.acceptancePaidAt = '';
-  assert.equal(hasStudentPaidAcceptanceFee(state, student), false);
+  assert.equal(hasStudentPaidAcceptanceFee(state, student), false,
+    'a later legacy flag without a verified provider transaction must not unlock access');
+
+  state.payments.push({
+    id: 'verified-acceptance-payment',
+    reference: 'EDOCASTI-PSK-ACCEPTANCE-1',
+    provider: 'Paystack',
+    providerTransactionId: '987654',
+    status: 'VERIFIED',
+    verifiedAt: '2026-12-19T10:00:00Z',
+    studentId,
+    feeItemId: 'obligation-obligation-1',
+    amount: 10000,
+  });
+  assert.equal(hasStudentPaidAcceptanceFee(state, student), false,
+    'a partial verified payment must not unlock the full acceptance fee');
+
+  state.payments[0].amount = 50000;
+  assert.equal(hasStudentPaidAcceptanceFee(state, student), true,
+    'a full verified provider payment after the administrative reset may unlock the fee');
+
+  state.payments[0].providerTransactionId = '';
+  assert.equal(hasStudentPaidAcceptanceFee(state, student), false,
+    'a VERIFIED label without a provider transaction ID is not sufficient evidence');
 });
 
 
@@ -111,6 +136,10 @@ test('administrative acceptance reset overrides stale legacy paid flags', () => 
 const apiSource = fs.readFileSync('server/routes/api.ts', 'utf8');
 const mysqlSource = fs.readFileSync('server/services/mysqlFeeRepository.ts', 'utf8');
 assert.ok(apiSource.replace(/\r\n/g, '\n').includes('evaluateMysqlAcceptanceFeeEligibility(\n        obligations,\n        String(student.id)'));
+assert.match(apiSource, /status !== 'UNPAID'[\s\S]{0,300}PAYMENT_VERIFICATION_REQUIRED/,
+  'Super Admin corrections may reopen a fee but cannot declare it paid');
+assert.match(apiSource, /const acceptanceFeePaid = hasStudentPaidAcceptanceFee\(state, student\)/,
+  'Admissions payment status must use verified acceptance-fee evidence');
 assert.ok(mysqlSource.includes('WHERE o.student_id=?'));
 console.log('[PASS] registration route calls the tested helper with the authenticated student ID');
 console.log('[PASS] MySQL obligation query is scoped by student ID');
