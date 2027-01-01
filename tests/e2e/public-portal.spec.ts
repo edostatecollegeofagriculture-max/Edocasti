@@ -18,6 +18,12 @@ test('public portal loads and the sign-in dialog is usable', async ({ page, requ
 });
 
 test('invalid credentials are rejected without opening a browser-native dialog', async ({ page }) => {
+  let nativeDialogSeen = false;
+  page.on('dialog', async (dialog) => {
+    nativeDialogSeen = true;
+    await dialog.dismiss();
+  });
+
   await page.goto('/');
   await page.getByRole('button', { name: 'Sign In' }).first().click();
 
@@ -27,8 +33,9 @@ test('invalid credentials are rejected without opening a browser-native dialog',
 
   const loginError = page.getByRole('alert');
   await expect(loginError).toBeVisible();
-  await expect(loginError).toContainText(/login was not successful|authentication failed|invalid credentials|account details/i);
+  await expect(loginError).toContainText(/invalid email or password|login was not successful|authentication failed|invalid credentials|account details/i);
 
   // A failed login must leave the user on the sign-in screen.
   await expect(page.getByRole('heading', { name: 'Portal Sign In' })).toBeVisible();
+  expect(nativeDialogSeen).toBe(false);
 });
