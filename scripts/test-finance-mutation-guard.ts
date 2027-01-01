@@ -79,7 +79,14 @@ assert.equal(
 
 // Payment history is immutable; invoice deletion is blocked whenever payment history exists.
 assert.equal(
-  check('DELETE', '/api/v1/finance/payments/pay-1'),
+  check('DELETE', '/api/v1/finance/payments/pay-1', {}, {
+    invoices: [],
+    payments: [{ id: 'pay-1', status: 'VERIFIED', providerTransactionId: 'provider-tx-1' }],
+  })?.code,
+  'PAYMENT_HISTORY_IMMUTABLE'
+);
+assert.equal(
+  check('DELETE', '/api/v1/finance/payments/missing', {}, { invoices: [], payments: [] }),
   null
 );
 assert.equal(
