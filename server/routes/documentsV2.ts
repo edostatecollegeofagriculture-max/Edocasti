@@ -67,7 +67,19 @@ documentsV2Router.get(
         });
       return {
         ...doc,
-        paymentStatus: inv ? inv.status || 'UNPAID' : 'UNPAID',
+        paymentStatus: (() => {
+          if (!inv) return 'UNPAID';
+          const student = (state.students || []).find((item: any) => String(item.id) === String(doc.studentId));
+          if (!student) return 'UNPAID';
+          const feeSummary = buildStudentFeeSummary(state, student);
+          const feeItem = feeSummary.items.find((item) =>
+            String(item.invoiceId || '') === String(inv.id) ||
+            String(item.sourceId || '') === String(inv.id)
+          );
+          return feeItem?.status === 'PAID' || feeItem?.status === 'WAIVED'
+            ? 'PAID'
+            : feeItem?.status === 'PARTIAL' ? 'PARTIAL' : 'UNPAID';
+        })(),
         resultsSnapshot: publishedResults,
       };
     });
@@ -818,7 +830,7 @@ documentsV2Router.post(
     const docNumber = `${prefix}/EDOCASTI/${year}/${String(issuedList.length + 1).padStart(4, '0')}`;
     const cgpaVal = Number(student.cgpa || 0);
     const acceptancePaid = hasStudentPaidAcceptanceFee(state, student);
-    const isInvPaid = inv.status === 'PAID';
+    const isInvPaid = gate.documentFeeStatus === 'PAID';
     const snapshotFeeAmount = Number(inv.amount);
     const snapshotCatalogItemId = inv.feeCatalogItemId || catalogResolution.feeCatalogItemId;
     const snapshotFeeCode = inv.feeCodeSnapshot || catalogResolution.feeCode;
