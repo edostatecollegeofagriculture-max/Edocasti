@@ -241,6 +241,7 @@ const DOCUMENT_TEXT_DEFAULTS: Record<string, string> = {
   "statement.reference": "Reference:",
   "receipt.paymentBreakdown": "Payment Breakdown",
   "receipt.transactionVerification": "Transaction Verification",
+  "receipt.authorisedSignatory": "Authorised Signatory",
   "shared.officialSeal": "OFFICIAL SEAL",
   "shared.stampLocation": "IGUORIAKHI",
   "resultSlip.points": "Points",
