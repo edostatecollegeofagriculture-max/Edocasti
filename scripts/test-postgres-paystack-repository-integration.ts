@@ -938,7 +938,7 @@ async function main(): Promise<void> {
 
   resetRepositoryPoolOverride?.();
   resetRepositoryPoolOverride = null;
-  console.log(`RESULT: isolated PostgreSQL Paystack repository integration tests passed (${target} target).`);
+  console.log(`RESULT: isolated PostgreSQL Paystack repository and mocked HTTP route integration tests passed (${target} target).`);
 }
 
 main()
