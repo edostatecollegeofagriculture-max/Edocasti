@@ -136,7 +136,7 @@ It has intentionally strict connection guards:
 - Applies migrations 001, 002, and 017 only after those checks pass.
 - Does not add migration 017 to the application migration allowlist and is not part of `test:all`.
 
-The integration test covers creation and exact idempotent reuse, lookup, mismatched request rejection, student ownership and balance checks, duplicate references, HTTPS checkout URL protection, transaction rollback when audit insertion fails, concurrent identical requests, BIGINT precision, attempt closure rules, and audit immutability.
+The integration test covers creation and exact idempotent reuse, lookup, mismatched request rejection, student ownership and balance checks, duplicate references, HTTPS checkout URL protection, transaction rollback when audit insertion fails, concurrent identical requests, BIGINT precision, attempt closure rules, database-level duplicate provider-transaction/payment-link rejection, and audit immutability.
 
 ### Run requirements
 
