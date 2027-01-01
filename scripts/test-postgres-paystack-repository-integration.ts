@@ -650,7 +650,7 @@ async function main(): Promise<void> {
   const routeEmail = 'route-student@example.invalid';
   const webhookEmail = 'webhook-student@example.invalid';
 
-  await pool.query(\`INSERT INTO student_fee_obligations
+  await pool.query(`INSERT INTO student_fee_obligations
       (id, student_id, programme_id, session, level, fee_catalog_item_id,
        fee_name_snapshot, fee_category_snapshot, fee_type_snapshot,
        allocation_priority_snapshot, amount_due, amount_paid, balance, status,
@@ -661,7 +661,7 @@ async function main(): Promise<void> {
        2750, 0, 2750, 'UNPAID', NULL, 'ADMISSION', NOW()),
       ($3, $4, 'integration-programme', '2026/2027', 'ND1', 'integration-fee',
        'Webhook integration fee', 'COMPULSORY', 'ONE_TIME', 100,
-       1900, 0, 1900, 'UNPAID', NULL, 'ADMISSION', NOW())\`,
+       1900, 0, 1900, 'UNPAID', NULL, 'ADMISSION', NOW())`,
     ['integration-route-obligation-001', routeStudentId, 'integration-webhook-obligation-001', webhookStudentId]
   );
 
@@ -680,12 +680,10 @@ async function main(): Promise<void> {
   };
 
   const { db } = await import('../server/db.ts');
-  const originalDbDescriptors = new Map(
-    ['getDatabaseAdapter', 'getState', 'flushPendingWrites'].map((key) => [
-      key,
-      Object.getOwnPropertyDescriptor(db, key),
-    ])
-  );
+  const originalDbDescriptors = new Map<string, PropertyDescriptor | undefined>();
+  for (const key of ['getDatabaseAdapter', 'getState', 'flushPendingWrites']) {
+    originalDbDescriptors.set(key, Object.getOwnPropertyDescriptor(db, key));
+  }
   Object.defineProperty(db, 'getDatabaseAdapter', { configurable: true, value: () => 'postgres' });
   Object.defineProperty(db, 'getState', { configurable: true, value: () => routeState });
   Object.defineProperty(db, 'flushPendingWrites', { configurable: true, value: async () => undefined });
@@ -714,8 +712,8 @@ async function main(): Promise<void> {
         status: true,
         message: 'Authorization URL created',
         data: {
-          authorization_url: \`https://checkout.paystack.com/\${encodeURIComponent(String(body.reference))}\`,
-          access_code: \`route-access-\${providerInitializeCalls}\`,
+          authorization_url: `https://checkout.paystack.com/${encodeURIComponent(String(body.reference))}`,
+          access_code: `route-access-${providerInitializeCalls}`,
           reference: String(body.reference),
         },
       }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -752,15 +750,15 @@ async function main(): Promise<void> {
       verify: (request: any, _response, buffer) => { request.rawBody = Buffer.from(buffer); },
     }));
     app.use('/api/v1/paystack', paystackRouter);
-    httpServer = await new Promise((resolve, reject) => {
+    httpServer = await new Promise<import('node:http').Server>((resolve, reject) => {
       const server = app.listen(0, '127.0.0.1', () => resolve(server));
       server.once('error', reject);
     });
     const address = httpServer.address();
     assert.ok(address && typeof address !== 'string');
-    const baseUrl = \`http://127.0.0.1:\${address.port}\`;
+    const baseUrl = `http://127.0.0.1:${address.port}`;
     const request = async (path: string, init: RequestInit = {}) => {
-      const response = await originalFetch(\`\${baseUrl}\${path}\`, init);
+      const response = await originalFetch(`${baseUrl}${path}`, init);
       return { status: response.status, body: await response.json() as Record<string, any> };
     };
     const tokenFor = (userId: string) => jwt.sign({ sub: userId }, JWT_SECRET, { algorithm: 'HS256' });
@@ -768,7 +766,7 @@ async function main(): Promise<void> {
     const webhookStudentToken = tokenFor(webhookUserId);
     const otherToken = tokenFor(otherUserId);
     const studentHeaders = (token: string, idempotencyKey?: string) => ({
-      Authorization: \`Bearer \${token}\`,
+      Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
       ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
     });
@@ -829,7 +827,7 @@ async function main(): Promise<void> {
     assert.equal(secondPending.status, 409);
     console.log('[PASS] HTTP checkout initializes once, reuses the same pending checkout, and rejects a second open checkout.');
 
-    const wrongOwnerVerify = await request(\`/api/v1/paystack/verify/\${encodeURIComponent(routeReference)}\`, {
+    const wrongOwnerVerify = await request(`/api/v1/paystack/verify/${encodeURIComponent(routeReference)}`, {
       method: 'GET',
       headers: studentHeaders(otherToken),
     });
@@ -837,7 +835,7 @@ async function main(): Promise<void> {
 
     const routeTransaction = providerTransactions.get(routeReference)!;
     routeTransaction.amount += 1;
-    const mismatchedEvidence = await request(\`/api/v1/paystack/verify/\${encodeURIComponent(routeReference)}\`, {
+    const mismatchedEvidence = await request(`/api/v1/paystack/verify/${encodeURIComponent(routeReference)}`, {
       method: 'GET',
       headers: studentHeaders(studentToken),
     });
@@ -852,7 +850,7 @@ async function main(): Promise<void> {
     assert.equal(Number(unchangedBalance.rows[0]?.balance), 2750);
 
     routeTransaction.amount -= 1;
-    const verified = await request(\`/api/v1/paystack/verify/\${encodeURIComponent(routeReference)}\`, {
+    const verified = await request(`/api/v1/paystack/verify/${encodeURIComponent(routeReference)}`, {
       method: 'GET',
       headers: studentHeaders(studentToken),
     });
@@ -861,7 +859,7 @@ async function main(): Promise<void> {
     assert.equal(verified.body.paymentRecorded, true);
     const settledAttempt = await repository.getPostgresPaystackAttempt(routeReference);
     assert.equal(settledAttempt?.status, 'VERIFIED');
-    const verifyReplay = await request(\`/api/v1/paystack/verify/\${encodeURIComponent(routeReference)}\`, {
+    const verifyReplay = await request(`/api/v1/paystack/verify/${encodeURIComponent(routeReference)}`, {
       method: 'GET',
       headers: studentHeaders(studentToken),
     });
@@ -882,10 +880,10 @@ async function main(): Promise<void> {
     }));
     const timestamp = String(Math.floor(Date.now() / 1000));
     const webhookDigest = crypto.createHmac('sha512', process.env.PAYSTACK_WEBHOOK_SECRET!)
-      .update(\`\${timestamp}.\`)
+      .update(`${timestamp}.`)
       .update(webhookBody)
       .digest('hex');
-    const webhookSignature = \`t=\${timestamp},v1=sha512:\${webhookDigest}\`;
+    const webhookSignature = `t=${timestamp},v1=sha512:${webhookDigest}`;
 
     const invalidWebhook = await request('/api/v1/paystack/webhook', {
       method: 'POST',
