@@ -23,6 +23,7 @@ export interface User {
   phone?: string;
   photoUrl?: string;
   signatureUrl?: string;
+  designation?: string;
   isActive?: boolean;
   isLocked?: boolean;
   schoolId?: string;
