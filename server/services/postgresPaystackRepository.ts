@@ -205,6 +205,16 @@ export async function createOrReusePostgresPaystackAttempt(
     if (!row || String(row.student_id) !== params.studentId) {
       throw conflict('The fee obligation does not belong to this student.');
     }
+
+    // A concurrent request with the same idempotency key may have committed
+    // while this transaction waited for the obligation row lock.
+    const concurrentWinner = await findByIdempotencyKey(client, params.idempotencyKey, true);
+    if (concurrentWinner) {
+      assertSameRequest(concurrentWinner, params);
+      await client.query('COMMIT');
+      return { attempt: concurrentWinner, reused: true };
+    }
+
     const balance = Number(row.balance);
     if (!Number.isFinite(balance) || Math.round(balance * 100) !== Math.round(params.amount * 100)) {
       throw conflict('The Paystack amount no longer matches the outstanding fee obligation balance.');
