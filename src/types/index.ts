@@ -22,6 +22,7 @@ export interface User {
   role: UserRole;
   phone?: string;
   photoUrl?: string;
+  signatureUrl?: string;
   isActive?: boolean;
   isLocked?: boolean;
   schoolId?: string;
