@@ -313,6 +313,169 @@ async function main(): Promise<void> {
   assert.equal(concurrentCount.rows[0]?.count, 1);
   console.log('[PASS] Concurrent identical requests create exactly one attempt; the other request reuses it.');
 
+  // Build isolated fixtures for atomic settlement tests. Each fixture uses a
+  // distinct student so the one-time fee uniqueness rule remains meaningful.
+  async function createSettlementFixture(suffix: string) {
+    const fixtureStudentId = 'integration-settle-student-' + suffix;
+    const fixtureObligationId = 'integration-settle-obligation-' + suffix;
+    const fixtureReference = 'EDOCASTI-PG-SETTLE-' + suffix.toUpperCase();
+    const fixtureIdempotencyKey = 'pg-integration-settle-' + suffix;
+    await pool.query(
+      `INSERT INTO student_fee_obligations
+        (id, student_id, programme_id, session, level, fee_catalog_item_id,
+         fee_name_snapshot, fee_category_snapshot, fee_type_snapshot,
+         allocation_priority_snapshot, amount_due, amount_paid, balance, status,
+         due_date, source, generated_at)
+       VALUES ($1, $2, 'integration-programme', '2026/2027', 'ND1', 'integration-fee',
+         'Integration fee', 'COMPULSORY', 'ONE_TIME', 100,
+         7500, 0, 7500, 'UNPAID', NULL, 'ADMISSION', NOW())`,
+      [fixtureObligationId, fixtureStudentId]
+    );
+    const fixtureInput = {
+      reference: fixtureReference,
+      idempotencyKey: fixtureIdempotencyKey,
+      studentId: fixtureStudentId,
+      actorUserId,
+      obligationId: fixtureObligationId,
+      amount: 7500,
+      email: 'student@example.invalid',
+      mode: 'test' as const,
+      ipAddress: '127.0.0.1',
+    };
+    await repository.createOrReusePostgresPaystackAttempt(fixtureInput);
+    return { studentId: fixtureStudentId, obligationId: fixtureObligationId, reference: fixtureReference };
+  }
+
+  const settlementFixture = await createSettlementFixture('success');
+  const settlementInput = {
+    reference: settlementFixture.reference,
+    studentId: settlementFixture.studentId,
+    providerTransactionId: '7001001',
+    amount: 7500,
+    currency: 'NGN' as const,
+    email: 'student@example.invalid',
+    mode: 'test' as const,
+    verifiedAt: new Date('2027-01-01T12:00:00.000Z'),
+    ipAddress: '127.0.0.1',
+  };
+  await expectConflict(
+    () => repository.settleVerifiedPostgresPaystackAttempt({ ...settlementInput, amount: 7499 }),
+    'verified amount mismatch'
+  );
+  await expectConflict(
+    () => repository.settleVerifiedPostgresPaystackAttempt({ ...settlementInput, mode: 'live' }),
+    'verified mode mismatch'
+  );
+  await expectConflict(
+    () => repository.settleVerifiedPostgresPaystackAttempt({ ...settlementInput, email: 'other@example.invalid' }),
+    'verified email mismatch'
+  );
+  await expectConflict(
+    () => repository.settleVerifiedPostgresPaystackAttempt({ ...settlementInput, currency: 'USD' as any }),
+    'verified currency mismatch'
+  );
+
+  const concurrentSettlements = await Promise.all([
+    repository.settleVerifiedPostgresPaystackAttempt(settlementInput),
+    repository.settleVerifiedPostgresPaystackAttempt(settlementInput),
+  ]);
+  assert.equal(concurrentSettlements.filter((result: any) => result.alreadyProcessed === false).length, 1);
+  assert.equal(concurrentSettlements.filter((result: any) => result.alreadyProcessed === true).length, 1);
+  assert.equal(concurrentSettlements[0].payment.id, concurrentSettlements[1].payment.id);
+  assert.equal(concurrentSettlements[0].allocations.length, 1);
+  assert.equal(concurrentSettlements[0].allocations[0].amountAllocated, 7500);
+  const settledRows = await pool.query(
+    `SELECT a.status, a.provider_transaction_id::text AS provider_transaction_id,
+            a.payment_id, o.amount_paid::text AS amount_paid,
+            o.balance::text AS balance, o.status AS obligation_status,
+            (SELECT COUNT(*)::int FROM student_payments p WHERE p.id = a.payment_id) AS payment_count,
+            (SELECT COUNT(*)::int FROM student_payment_allocations x WHERE x.payment_id = a.payment_id) AS allocation_count
+       FROM payment_provider_attempts a
+       INNER JOIN student_fee_obligations o ON o.id = a.obligation_id
+      WHERE a.provider_reference = $1`,
+    [settlementFixture.reference]
+  );
+  assert.equal(settledRows.rows[0]?.status, 'VERIFIED');
+  assert.equal(settledRows.rows[0]?.provider_transaction_id, '7001001');
+  assert.equal(settledRows.rows[0]?.amount_paid, '7500.00');
+  assert.equal(settledRows.rows[0]?.balance, '0.00');
+  assert.equal(settledRows.rows[0]?.obligation_status, 'PAID');
+  assert.equal(settledRows.rows[0]?.payment_count, 1);
+  assert.equal(settledRows.rows[0]?.allocation_count, 1);
+  await expectConflict(
+    () => repository.settleVerifiedPostgresPaystackAttempt({
+      ...settlementInput,
+      providerTransactionId: '7001002',
+    }),
+    'verified attempt replay with different provider transaction ID'
+  );
+  console.log('[PASS] Atomic settlement allocates once; concurrent retries return the same payment and conflicting replay evidence is rejected.');
+
+  const rollbackFixture = await createSettlementFixture('rollback');
+  await pool.query(`
+    CREATE FUNCTION integration_reject_paystack_settlement_audit() RETURNS trigger
+    LANGUAGE plpgsql AS $
+    BEGIN
+      IF NEW.action = 'PAYSTACK_PAYMENT_SETTLED' THEN
+        RAISE EXCEPTION 'intentional settlement rollback test';
+      END IF;
+      RETURN NEW;
+    END;
+    $;
+    CREATE TRIGGER integration_reject_paystack_settlement_audit
+      BEFORE INSERT ON fee_audit_logs
+      FOR EACH ROW EXECUTE FUNCTION integration_reject_paystack_settlement_audit();
+  `);
+  await assert.rejects(
+    () => repository.settleVerifiedPostgresPaystackAttempt({
+      ...settlementInput,
+      reference: rollbackFixture.reference,
+      studentId: rollbackFixture.studentId,
+      providerTransactionId: '7001003',
+    }),
+    /intentional settlement rollback test/
+  );
+  await pool.query('DROP TRIGGER integration_reject_paystack_settlement_audit ON fee_audit_logs');
+  await pool.query('DROP FUNCTION integration_reject_paystack_settlement_audit()');
+  const rollbackState = await pool.query(
+    `SELECT a.status, o.balance::text AS balance,
+            (SELECT COUNT(*)::int FROM student_payments p
+              WHERE p.idempotency_key = 'PAYSTACK:' || a.provider_reference) AS payment_count,
+            (SELECT COUNT(*)::int FROM student_payment_allocations x
+              JOIN student_payments p ON p.id = x.payment_id
+              WHERE p.idempotency_key = 'PAYSTACK:' || a.provider_reference) AS allocation_count
+       FROM payment_provider_attempts a
+       JOIN student_fee_obligations o ON o.id = a.obligation_id
+      WHERE a.provider_reference = $1`,
+    [rollbackFixture.reference]
+  );
+  assert.equal(rollbackState.rows[0]?.status, 'PENDING');
+  assert.equal(rollbackState.rows[0]?.balance, '7500.00');
+  assert.equal(rollbackState.rows[0]?.payment_count, 0);
+  assert.equal(rollbackState.rows[0]?.allocation_count, 0);
+  console.log('[PASS] Settlement audit failure rolls back payment, allocation, balance and attempt updates together.');
+
+  const duplicateTransactionFixture = await createSettlementFixture('duplicate-tx');
+  await expectConflict(
+    () => repository.settleVerifiedPostgresPaystackAttempt({
+      ...settlementInput,
+      reference: duplicateTransactionFixture.reference,
+      studentId: duplicateTransactionFixture.studentId,
+      providerTransactionId: settlementInput.providerTransactionId,
+    }),
+    'duplicate provider transaction ID across attempts'
+  );
+  const duplicateTransactionState = await pool.query(
+    `SELECT a.status, o.balance::text AS balance
+       FROM payment_provider_attempts a
+       JOIN student_fee_obligations o ON o.id = a.obligation_id
+      WHERE a.provider_reference = $1`,
+    [duplicateTransactionFixture.reference]
+  );
+  assert.equal(duplicateTransactionState.rows[0]?.status, 'PENDING');
+  assert.equal(duplicateTransactionState.rows[0]?.balance, '7500.00');
+  console.log('[PASS] Duplicate Paystack transaction IDs cannot settle a second attempt or change its fee balance.');
+
   // Verify node-postgres BIGINT values remain exact strings above Number.MAX_SAFE_INTEGER.
   const largeTransactionId = '9007199254740993';
   await pool.query(
