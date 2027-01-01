@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { evaluateCourseResults } from '../server/academicResultEvaluation';
+import { evaluateCourseResults } from '../server/services/progression';
 
 const result = (status: string, totalScore: number, session = '2025/2026') => ({
   status, totalScore, session, semester: 'First', grade: totalScore >= 40 ? 'D' : 'F',
