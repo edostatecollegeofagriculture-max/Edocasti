@@ -52,7 +52,8 @@
     "test:e2e": "playwright test",
     "test:e2e:paystack-mock": "playwright test --config=playwright.paystack-mock.config.ts",
     "test:paystack-test-mock": "tsx scripts/test-paystack-test-mock.ts",
-    "test:postgres-paystack-repository-contract": "tsx scripts/test-postgres-paystack-repository-contract.ts"
+    "test:postgres-paystack-repository-contract": "tsx scripts/test-postgres-paystack-repository-contract.ts",
+    "test:postgres-paystack-repository-integration": "tsx scripts/test-postgres-paystack-repository-integration.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
