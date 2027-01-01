@@ -59,7 +59,7 @@ assert.match(repository, /const match = \/\^\(\\d\+\)\(\?:\\\.\(\\d\{1,2\}\)\)\?
 assert.match(repository, /if \(!\/\^\[1-9\]\\d\{0,18\}\$\/\.test\(raw\)\)/);
 assert.match(repository, /9223372036854775807n/);
 assert.match(repository, /findByIdempotencyKey\(client, params\.idempotencyKey, false\)/);
-assert.match(repository, /SELECT id FROM payment_provider_attempts[\\s\\S]*?obligation_id = \\$1 AND status = 'PENDING'[\\s\\S]*?FOR UPDATE/);
+assert.match(repository, /SELECT id FROM payment_provider_attempts[\s\S]*?obligation_id = \$1 AND status = 'PENDING'[\s\S]*?FOR UPDATE/);
 assert.doesNotMatch(repository, /retryClient/);
 
 assert.match(paystackService, /createIdempotentPaystackReference/);
