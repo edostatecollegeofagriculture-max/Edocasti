@@ -210,6 +210,16 @@ export async function createOrReusePostgresPaystackAttempt(
       throw conflict('The Paystack amount no longer matches the outstanding fee obligation balance.');
     }
 
+    const duplicateReference = await client.query(
+      `SELECT id FROM payment_provider_attempts
+        WHERE provider = 'PAYSTACK' AND provider_reference = $1
+        FOR UPDATE`,
+      [params.reference]
+    );
+    if (duplicateReference.rows.length > 0) {
+      throw conflict('This Paystack reference is already assigned to another checkout attempt.');
+    }
+
     const openAttempt = await client.query(
       `SELECT id FROM payment_provider_attempts
         WHERE provider = 'PAYSTACK' AND obligation_id = $1 AND status = 'PENDING'
