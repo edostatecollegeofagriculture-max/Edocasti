@@ -95,6 +95,18 @@ export interface InstitutionSettings {
   minOLevelCredits?: number;
   admissionLetterTemplate?: string;
   admissionLetterFooter?: string;
+  admissionLetterRegistrarUserId?: string;
+  studentIdCardRegistrarUserId?: string;
+  studentIdCardRectorUserId?: string;
+  resultSlipRegistrarUserId?: string;
+  resultSlipExamOfficerUserId?: string;
+  statementOfResultRegistrarUserId?: string;
+  statementOfResultExamOfficerUserId?: string;
+  transcriptRegistrarUserId?: string;
+  transcriptRectorUserId?: string;
+  finalCertificateRegistrarUserId?: string;
+  finalCertificateRectorUserId?: string;
+  paymentReceiptBursarUserId?: string;
   notAdmittedDefaultReason?: string;
   logoUrl?: string;
   /** Global application background logo opacity, stored as a 0–1 value. */
