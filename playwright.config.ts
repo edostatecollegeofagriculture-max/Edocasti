@@ -39,6 +39,7 @@ export default defineConfig({
           EDOCASTI_DATA_FILE: './data/e2e-browser.sqlite',
           EDOCASTI_SEED_DEMO_DATA: 'false',
           EDOCASTI_PAYSTACK_TEST_MOCK: '',
+          PAYSTACK_ENABLED: 'false',
           PAYSTACK_SECRET_KEY: '',
           PAYSTACK_PUBLIC_KEY: '',
         },
