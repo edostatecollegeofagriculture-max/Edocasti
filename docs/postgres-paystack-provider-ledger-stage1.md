@@ -218,3 +218,20 @@ The Stage 3 opt-in disposable PostgreSQL/Neon integration harness now also tests
 ### Stage 4 boundaries
 
 This is repository-level settlement only. It does not change Paystack initialize/verify/webhook routes, does not call Paystack, does not wire PostgreSQL clearance or document-release gates, does not update document-request state, and does not enable PostgreSQL in `server/productionReadiness.ts`. It does not change MySQL/SQLite behavior, add migration 017 to the automatic migration allowlist, apply SQL to any database, or authorize production deployment. The migration continues to be applied only by the opt-in integration harness to its exact empty disposable database.
+
+## Stage 5 — PostgreSQL Paystack route integration (guarded)
+
+The Paystack routes now have a dedicated PostgreSQL adapter branch for student fee-obligation checkout and server-side verification:
+
+- Checkout requires an authenticated STUDENT, an owned PostgreSQL fee obligation, a valid student email, and an Idempotency-Key.
+- The provider reference is stable for the student + idempotency key, so a retry can find and reuse the same attempt.
+- Attempt creation and audit are persisted through the PostgreSQL provider-attempt repository before the provider checkout is initialized.
+- Paystack checkout details are persisted only after the provider returns a valid HTTPS checkout URL.
+- Student verification calls Paystack's server-to-server verification endpoint, validates success/reference/amount/currency/customer email/mode, and then passes normalized evidence to the atomic PostgreSQL settlement repository.
+- The signed webhook path independently re-verifies the transaction with Paystack before settlement; webhook payload fields are not trusted as settlement evidence.
+- Failed/abandoned status changes from an authenticated student verification are recorded through the PostgreSQL attempt repository.
+- A second pending attempt for the same fee obligation is rejected under the obligation row lock, even if a different idempotency key is supplied. This avoids creating multiple concurrent external checkouts for one outstanding balance.
+
+### Stage 5 boundaries
+
+This route path is adapter-gated to EDOCASTI_DATABASE_ADAPTER=postgres; existing MySQL and SQLite/JSON branches are retained. It is not enabled by production readiness: server/productionReadiness.ts still rejects PostgreSQL as the production application adapter. Migration 017 remains outside the automatic migration allowlist and is not applied by this change. No live Paystack transaction, production database, clearance gate, document-release gate, or full application-on-Neon end-to-end test is claimed. The new PostgreSQL route path must pass local lint, the complete existing test suite, and the isolated Neon repository integration suite before further stages are considered.
