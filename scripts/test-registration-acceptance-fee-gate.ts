@@ -121,6 +121,20 @@ test('administrative acceptance reset overrides stale legacy paid flags', () => 
   assert.equal(hasStudentPaidAcceptanceFee(state, student), false,
     'a partial verified payment must not unlock the full acceptance fee');
 
+  state.payments.push({
+    id: 'duplicate-transaction-record',
+    reference: 'DUPLICATE-REF',
+    provider: 'Paystack',
+    providerTransactionId: '987654',
+    status: 'VERIFIED',
+    verifiedAt: '2026-12-19T10:00:00Z',
+    studentId,
+    feeItemId: 'obligation-obligation-1',
+    amount: 40000,
+  });
+  assert.equal(hasStudentPaidAcceptanceFee(state, student), false,
+    'duplicate records for one provider transaction must not be counted twice');
+
   state.payments[0].amount = 50000;
   assert.equal(hasStudentPaidAcceptanceFee(state, student), true,
     'a full verified provider payment after the administrative reset may unlock the fee');
