@@ -4399,10 +4399,12 @@ apiRouter.get('/students/me/id-card', authenticateToken, async (req: Authenticat
 
   const configuredRegistrarId = String(state.settings?.studentIdCardRegistrarUserId || '');
   const configuredRectorId = String(state.settings?.studentIdCardRectorUserId || '');
-  const registrarUser = (state.users || []).find((u: any) => u.id === configuredRegistrarId && u.role === 'REGISTRAR' && u.isActive !== false && !u.isLocked) ||
-    (state.users || []).find((u: any) => u.role === 'REGISTRAR' && u.isActive !== false && !u.isLocked);
-  const rectorUser = (state.users || []).find((u: any) => u.id === configuredRectorId && u.role === 'RECTOR' && u.isActive !== false && !u.isLocked) ||
-    (state.users || []).find((u: any) => u.role === 'RECTOR' && u.isActive !== false && !u.isLocked);
+  const registrarUser = configuredRegistrarId
+    ? (state.users || []).find((u: any) => u.id === configuredRegistrarId && u.role === 'REGISTRAR' && u.isActive !== false && !u.isLocked)
+    : (state.users || []).find((u: any) => u.role === 'REGISTRAR' && u.isActive !== false && !u.isLocked);
+  const rectorUser = configuredRectorId
+    ? (state.users || []).find((u: any) => u.id === configuredRectorId && u.role === 'RECTOR' && u.isActive !== false && !u.isLocked)
+    : (state.users || []).find((u: any) => u.role === 'RECTOR' && u.isActive !== false && !u.isLocked);
   const registrarDisplayName = String(registrarUser?.fullName || '');
   const rectorDisplayName = String(rectorUser?.fullName || '');
   const brandingSnapshotKey = [String(student.id), String(student.matricNumber || '')].join('|');
