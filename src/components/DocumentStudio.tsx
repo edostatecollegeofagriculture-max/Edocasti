@@ -257,6 +257,11 @@ export const DocumentStudio: React.FC = () => {
       paymentReference: previewFields.paymentReference,
     },
   };
+  if (selectedDocument.id === 'admission-letter') {
+    const admissionSigner = eligibleUsers.find((item) => item.id === readValue('admissionLetterRegistrarUserId') && item.role === 'REGISTRAR' && item.isActive !== false && !item.isLocked);
+    previewData.admissionLetterRegistrarNameSnapshot = admissionSigner?.fullName || '';
+    previewData.admissionLetterRegistrarTitleSnapshot = admissionSigner?.designation || 'Registrar';
+  }
   const handleImageUpload = async (key: string, file?: File) => {
     if (!file) return;
     try {
