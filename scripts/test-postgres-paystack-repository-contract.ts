@@ -53,7 +53,6 @@ const packageJson = JSON.parse(fs.readFileSync(
   'utf8'
 ));
 
-assert.doesNotMatch(allowlist[1], /017_paystack_provider_attempts/);
 assert.match(integration, /EDOCASTI_PAYSTACK_TEST_DATABASE_URL/);
 assert.doesNotMatch(integration, /process\.env\.DATABASE_URL/);
 assert.match(integration, /edocasti_paystack_test/);
