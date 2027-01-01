@@ -61,7 +61,12 @@ export async function withPostgresTransaction<T>(
     throw error;
   } finally {
     transactionActive = false;
-    client.release();
+    try {
+      client.release();
+    } catch {
+      // A release error must not turn a committed operation into an apparent
+      // failure, which could cause callers to retry an already-committed write.
+    }
   }
 }
 
