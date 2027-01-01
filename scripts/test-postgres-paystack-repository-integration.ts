@@ -292,7 +292,7 @@ async function main(): Promise<void> {
   );
   console.log('[PASS] Attempt lifecycle audit events exist and audit rows reject mutation.');
 
-  resetRepositoryPoolOverride();
+  resetRepositoryPoolOverride?.();
   resetRepositoryPoolOverride = null;
   console.log('RESULT: isolated PostgreSQL Paystack repository integration tests passed.');
 }
