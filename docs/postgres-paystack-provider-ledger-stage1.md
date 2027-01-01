@@ -99,3 +99,26 @@ Use the provider transaction ID as a string when comparing values returned by no
 - Changing MySQL or SQLite behaviour.
 - Applying SQL to any database.
 - Enabling production Paystack or changing the production database adapter.
+
+## Stage 2 implementation — repository foundation
+
+The dedicated module `server/services/postgresPaystackRepository.ts` now implements the PostgreSQL-only attempt repository foundation:
+
+- Create or reuse a PENDING attempt using the provider-scoped idempotency key.
+- Require an exact match of reference, student, obligation, amount, email, and mode before reusing.
+- Lock and validate the obligation's student ownership and current balance before inserting.
+- Resolve uniqueness races by re-reading the winning idempotency record and reapplying exact-match checks.
+- Read an attempt by provider reference.
+- Persist an HTTPS checkout URL without replacing a different URL already stored.
+- Close only PENDING attempts as FAILED or ABANDONED; repeated closure to the same status is idempotent.
+- Write attempt lifecycle events to the append-only fee audit log.
+- Preserve PostgreSQL BIGINT provider transaction IDs as strings when mapping rows.
+
+A static repository-contract test is included in `scripts/test-postgres-paystack-repository-contract.ts` and is part of `npm run test:all`.
+
+### Stage 2 boundaries
+
+This is repository foundation only. It does not call Paystack, verify provider responses, settle a payment, change an obligation balance, insert payment allocations, modify clearance/document gates, change route dispatch, or enable PostgreSQL production readiness. Migration 017 remains outside the automatic migration allowlist and has not been applied.
+
+The contract test is static and does not replace an isolated PostgreSQL integration test. Before this repository is used by routes, run it against a disposable PostgreSQL database with migration 017 applied there, and add transaction/race tests for duplicate idempotency keys, duplicate references, ownership mismatch, checkout URL immutability, and closed-attempt behavior.
+
