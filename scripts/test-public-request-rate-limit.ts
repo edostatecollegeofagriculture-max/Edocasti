@@ -7,6 +7,8 @@ assert.equal(resolvePublicRateLimitPolicy('GET', '/api/v1/auth/login'), null);
 assert.equal(resolvePublicRateLimitPolicy('POST', '/api/v1/paystack/initialize')?.limit, 5);
 assert.equal(resolvePublicRateLimitPolicy('GET', '/api/v1/paystack/verify/EDOCASTI-PSK-1234-abcd')?.limit, 20);
 assert.equal(resolvePublicRateLimitPolicy('GET', '/api/v1/paystack/verify/EDOCASTI-PSK-1234-abcd/')?.limit, 20);
+assert.equal(resolvePublicRateLimitPolicy('POST', '/api/v1/admissions/application-fee/paystack/initialize')?.limit, 5);
+assert.equal(resolvePublicRateLimitPolicy('POST', '/api/v1/admissions/application-fee/paystack/verify')?.limit, 20);
 
 const buckets = new Map<string, { count: number; resetAt: number }>();
 const first = consumeRateLimit(buckets, 'login:127.0.0.1', 1000, 2, 60000);
