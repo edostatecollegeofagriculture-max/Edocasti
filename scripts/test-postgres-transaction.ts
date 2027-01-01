@@ -13,7 +13,7 @@ const expectedDatabase = 'edocasti_repository_contract_test';
 const originalExpectedDatabase = process.env.EDOCASTI_EXPECTED_DATABASE_NAME;
 process.env.EDOCASTI_EXPECTED_DATABASE_NAME = expectedDatabase;
 
-function createPool(options: { failRollback?: boolean } = {}) {
+function createPool(options: { failRollback?: boolean; failRelease?: boolean } = {}) {
   const calls: string[] = [];
   let released = false;
 
@@ -31,6 +31,7 @@ function createPool(options: { failRollback?: boolean } = {}) {
     },
     release() {
       released = true;
+      if (options.failRelease) throw new Error('simulated release failure');
     },
   };
 
@@ -125,6 +126,13 @@ async function main() {
     );
     assert.ok(commitFailure.calls.includes('ROLLBACK'));
     console.log('[PASS] Commit failure attempts rollback and does not report success.');
+
+    const releaseFailure = createPool({ failRelease: true });
+    setPgPoolOverrideForTesting(releaseFailure.pool);
+    const committedDespiteReleaseError = await withPostgresTransaction(async () => 'committed');
+    assert.equal(committedDespiteReleaseError, 'committed');
+    assert.equal(releaseFailure.wasReleased(), true);
+    console.log('[PASS] Connection-release errors do not turn a committed operation into an apparent failure.');
 
     console.log('RESULT: PostgreSQL transaction-boundary tests passed (mocked connection; no database connection or SQL execution).');
   } finally {
