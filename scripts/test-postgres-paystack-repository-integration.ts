@@ -641,12 +641,15 @@ async function main(): Promise<void> {
   process.env.PAYSTACK_SECRET_KEY = 'sk_test_routeintegration1234567890';
   process.env.PAYSTACK_MODE = 'test';
   process.env.PAYSTACK_WEBHOOK_SECRET = 'whsec_routeintegration_test_secret';
+  process.env.EDOCASTI_PAYMENT_SIMULATION = 'false';
 
   const routeStudentId = 'integration-route-student-001';
   const routeUserId = 'integration-route-user-001';
   const webhookStudentId = 'integration-webhook-student-001';
   const webhookUserId = 'integration-webhook-user-001';
-  const otherUserId = 'integration-route-other-user';
+  const nonStudentUserId = 'integration-route-bursar-user';
+  const otherStudentId = 'integration-route-other-student';
+  const otherStudentUserId = 'integration-route-other-student-user';
   const routeEmail = 'route-student@example.invalid';
   const webhookEmail = 'webhook-student@example.invalid';
 
@@ -669,11 +672,13 @@ async function main(): Promise<void> {
     users: [
       { id: routeUserId, role: 'STUDENT', email: routeEmail, isActive: true, isLocked: false },
       { id: webhookUserId, role: 'STUDENT', email: webhookEmail, isActive: true, isLocked: false },
-      { id: otherUserId, role: 'BURSAR', email: 'bursar@example.invalid', isActive: true, isLocked: false },
+      { id: nonStudentUserId, role: 'BURSAR', email: 'bursar@example.invalid', isActive: true, isLocked: false },
+      { id: otherStudentUserId, role: 'STUDENT', email: 'other-student@example.invalid', isActive: true, isLocked: false },
     ],
     students: [
       { id: routeStudentId, userId: routeUserId },
       { id: webhookStudentId, userId: webhookUserId },
+      { id: otherStudentId, userId: otherStudentUserId },
     ],
     payments: [],
     settings: {},
@@ -764,7 +769,8 @@ async function main(): Promise<void> {
     const tokenFor = (userId: string) => jwt.sign({ sub: userId }, JWT_SECRET, { algorithm: 'HS256' });
     const studentToken = tokenFor(routeUserId);
     const webhookStudentToken = tokenFor(webhookUserId);
-    const otherToken = tokenFor(otherUserId);
+    const nonStudentToken = tokenFor(nonStudentUserId);
+    const otherStudentToken = tokenFor(otherStudentUserId);
     const studentHeaders = (token: string, idempotencyKey?: string) => ({
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
@@ -779,7 +785,7 @@ async function main(): Promise<void> {
     assert.equal(unauthenticated.status, 401);
     const nonStudent = await request('/api/v1/paystack/initialize', {
       method: 'POST',
-      headers: studentHeaders(otherToken, 'route-nonstudent-key-01'),
+      headers: studentHeaders(nonStudentToken, 'route-nonstudent-key-01'),
       body: JSON.stringify({ obligationId: 'integration-route-obligation-001' }),
     });
     assert.equal(nonStudent.status, 403);
@@ -829,7 +835,7 @@ async function main(): Promise<void> {
 
     const wrongOwnerVerify = await request(`/api/v1/paystack/verify/${encodeURIComponent(routeReference)}`, {
       method: 'GET',
-      headers: studentHeaders(otherToken),
+      headers: studentHeaders(otherStudentToken),
     });
     assert.equal(wrongOwnerVerify.status, 404);
 
@@ -888,7 +894,7 @@ async function main(): Promise<void> {
     const invalidWebhook = await request('/api/v1/paystack/webhook', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Paystack-Signature': 'invalid' },
-      body: webhookBody,
+      body: webhookBody.toString('utf8'),
     });
     assert.equal(invalidWebhook.status, 401);
     const webhookProcessed = await request('/api/v1/paystack/webhook', {
@@ -926,6 +932,7 @@ async function main(): Promise<void> {
       'PAYSTACK_SECRET_KEY',
       'PAYSTACK_MODE',
       'PAYSTACK_WEBHOOK_SECRET',
+      'EDOCASTI_PAYMENT_SIMULATION',
     ]) delete process.env[key];
   }
 
