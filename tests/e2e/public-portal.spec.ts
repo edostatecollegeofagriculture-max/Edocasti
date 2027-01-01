@@ -156,7 +156,7 @@ test('new applicant must pass the server-verified application-fee gate before th
 
   const emailInput = page.getByLabel('Email Address');
   const testEmail = await emailInput.inputValue();
-  expect(testEmail).toMatch(/^test\\.applicant\\.\\d+@example\\.com$/);
+  expect(testEmail).toMatch(/^test\.applicant\.\d+@example\.com$/);
 
   await page.getByPlaceholder('e.g. Omoregie Osaretin David').fill('E2E PAYMENT GATE APPLICANT');
   await page.getByRole('textbox', { name: 'Password' }).fill('TestApplicant123!');
