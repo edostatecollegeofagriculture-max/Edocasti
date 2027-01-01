@@ -147,6 +147,12 @@ const DOCUMENT_FIELD_DEFAULTS: Record<string, string> = {
   transcriptHeading: 'Official Academic Transcript',
   finalCertificateHeading: 'Final Graduation Certificate',
   paymentReceiptHeading: 'Official Payment Receipt',
+  paymentReceiptTemplate: 'Payment received from {{payerName}} for {{feeDescription}}. Amount paid: {{amount}}. Receipt reference: {{receiptNumber}}. Payment reference: {{paymentReference}}.',
+  paymentReceiptFooter: 'This is a computer-generated payment receipt. Keep it for your records and quote the receipt reference for payment enquiries.',
+  resultSlipTemplate: 'This result slip presents the approved academic results for {{fullName}} ({{matricNumber}}) for {{semester}} semester, {{session}} session.',
+  statementOfResultTemplate: 'This statement confirms the academic results and standing recorded for {{fullName}} ({{matricNumber}}) in the {{session}} academic session.',
+  transcriptTemplate: 'This transcript records the academic programme and published course results completed by {{fullName}} ({{matricNumber}}) at {{schoolName}}.',
+  finalCertificateTemplate: 'having completed the prescribed course of study, practical field requirements, and passed all approved examinations in {{schoolName}}, is hereby awarded the qualification in {{programmeName}}.',
   studentIdCardTemplate: 'Name: {{fullName}}\nMatriculation Number: {{matricNumber}}\nProgramme: {{programmeName}}\nDepartment: {{departmentName}}\n\nThis card is the official property of {{schoolName}}. If found, please return it to the College Registrar.',
 };
 
