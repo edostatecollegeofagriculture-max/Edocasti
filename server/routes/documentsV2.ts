@@ -23,13 +23,13 @@ import {
 
 const documentsV2Router = Router();
 
-function resolveConfiguredSigner(state: Record<string, any>, userIdSetting: string, role: string, fallbackTitle: string) {
+function resolveConfiguredSigner(state: Record<string, any>, userIdSetting: string, role: string, _fallbackTitle: string) {
   const configuredId = String(state.settings?.[userIdSetting] || '').trim();
   const users = Array.isArray(state.users) ? state.users : [];
   const eligible = (user: any) => user && String(user.role || '').toUpperCase() === role && user.isActive !== false && !user.isLocked && String(user.fullName || '').trim();
   const selected = configuredId ? users.find((user: any) => String(user.id) === configuredId && eligible(user)) : users.find(eligible);
-  if (!selected) return { userId: '', name: '', title: fallbackTitle, signatureUrl: '' };
-  return { userId: String(selected.id || ''), name: String(selected.fullName || '').trim(), title: String(selected.designation || fallbackTitle).trim(), signatureUrl: String(selected.signatureUrl || '') };
+  if (!selected) return { userId: '', name: '', title: '', signatureUrl: '' };
+  return { userId: String(selected.id || ''), name: String(selected.fullName || '').trim(), title: String(selected.designation || '').trim(), signatureUrl: String(selected.signatureUrl || '') };
 }
 
 function clientIp(req: AuthenticatedRequest): string {
