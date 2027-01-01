@@ -298,14 +298,11 @@ function getStudentVerifiedAcceptance(
     const directPaid = verifiedPayments
       .filter((p) => p.invoiceId === inv.id && recordOccurredAfterCorrection(p, acceptanceCorrection))
       .reduce((s, p) => s + normalizeMoney(p.amount), 0);
-    return sum + (directPaid > 0 ? directPaid : !acceptanceCorrection && inv.status === 'PAID' ? normalizeMoney(inv.amountPaid || inv.amount) : 0);
+    return sum + directPaid;
   }, 0);
 
   const acceptanceAmount = Math.max(resolvedAcceptanceAmount, verifiedSum, accInvVerifiedPaid);
   let paidAmount = Math.max(verifiedSum, accInvVerifiedPaid);
-  if (!acceptanceCorrection && student.acceptanceFeePaid) {
-    paidAmount = Math.max(paidAmount, acceptanceAmount);
-  }
   paidAmount = Math.min(acceptanceAmount, paidAmount);
 
   return {
@@ -433,16 +430,23 @@ export function reconcileStudentInvoicesAndPayments(
       .reduce((s, w) => s + normalizeMoney(w.amount), 0);
     const settled = Math.min(normalizeMoney(inv.amount), normalizeMoney(effectivePaid + waiverSum));
 
-    if (effectivePaid > normalizeMoney(inv.amountPaid)) {
+    if (normalizeMoney(inv.amountPaid) !== effectivePaid) {
       inv.amountPaid = effectivePaid;
       changed = true;
     }
-    if (settled >= normalizeMoney(inv.amount) && inv.status !== 'PAID' && normalizeMoney(inv.amount) > 0) {
-      inv.status = 'PAID';
-      inv.reconciledAt = utcNowIso();
-      inv.reconciledBy = 'Authoritative Payment Reconciliation';
+    const nextInvoiceStatus = normalizeMoney(inv.amount) > 0 && settled >= normalizeMoney(inv.amount)
+      ? 'PAID'
+      : effectivePaid + waiverSum > 0
+        ? 'PARTIAL'
+        : 'UNPAID';
+    if (String(inv.status || '').toUpperCase() !== nextInvoiceStatus) {
+      inv.status = nextInvoiceStatus;
       changed = true;
-      notes.push(`Invoice ${inv.invoiceNumber || inv.id} reconciled to PAID from verified records.`);
+      if (nextInvoiceStatus === 'PAID') {
+        inv.reconciledAt = utcNowIso();
+        inv.reconciledBy = 'Authoritative Payment Reconciliation';
+        notes.push(`Invoice ${inv.invoiceNumber || inv.id} reconciled to PAID from verified records or approved waivers.`);
+      }
     }
   }
 
@@ -567,22 +571,26 @@ export function reconcileStudentInvoicesAndPayments(
 
     inv.includesAcceptance = bundleIncludesAcceptance;
 
-    if (totalVerifiedTowardInv > normalizeMoney(inv.amountPaid)) {
+    if (normalizeMoney(inv.amountPaid) !== totalVerifiedTowardInv) {
       inv.amountPaid = totalVerifiedTowardInv;
       changed = true;
     }
-    if (invAmount > 0 && totalSettledTowardInv >= invAmount && inv.status !== 'PAID') {
-      inv.status = 'PAID';
-      inv.reconciledAt = utcNowIso();
-      inv.reconciledBy = 'Authoritative Payment Reconciliation';
-      inv.reconciledNotes = bundleIncludesAcceptance
-        ? `Reconciled ₦${schoolFeeVerifiedPaid.toLocaleString('en-NG')} verified school fee payment(s) + ₦${separateAcceptanceCredit.toLocaleString('en-NG')} verified acceptance fee${invWaivers > 0 ? ` + ₦${invWaivers.toLocaleString('en-NG')} waiver` : ''}.`
-        : `Reconciled ₦${schoolFeeVerifiedPaid.toLocaleString('en-NG')} verified payment(s)${invWaivers > 0 ? ` + ₦${invWaivers.toLocaleString('en-NG')} waiver` : ''}.`;
+    const nextInvoiceStatus = invAmount > 0 && totalSettledTowardInv >= invAmount
+      ? 'PAID'
+      : totalSettledTowardInv > 0
+        ? 'PARTIAL'
+        : 'UNPAID';
+    if (String(inv.status || '').toUpperCase() !== nextInvoiceStatus) {
+      inv.status = nextInvoiceStatus;
       changed = true;
-      notes.push(`Consolidated invoice ${inv.invoiceNumber || inv.id}: ${inv.reconciledNotes}`);
-    } else if (totalSettledTowardInv > 0 && totalSettledTowardInv < invAmount && inv.status === 'UNPAID') {
-      inv.status = 'PARTIAL';
-      changed = true;
+      if (nextInvoiceStatus === 'PAID') {
+        inv.reconciledAt = utcNowIso();
+        inv.reconciledBy = 'Authoritative Payment Reconciliation';
+        inv.reconciledNotes = bundleIncludesAcceptance
+          ? `Reconciled ₦${schoolFeeVerifiedPaid.toLocaleString('en-NG')} verified school fee payment(s) + ₦${separateAcceptanceCredit.toLocaleString('en-NG')} verified acceptance fee${invWaivers > 0 ? ` + ₦${invWaivers.toLocaleString('en-NG')} waiver` : ''}.`
+          : `Reconciled ₦${schoolFeeVerifiedPaid.toLocaleString('en-NG')} verified payment(s)${invWaivers > 0 ? ` + ₦${invWaivers.toLocaleString('en-NG')} waiver` : ''}.`;
+        notes.push(`Consolidated invoice ${inv.invoiceNumber || inv.id}: ${inv.reconciledNotes}`);
+      }
     }
   }
 
@@ -814,9 +822,6 @@ export function buildStudentFeeSummary(
       : normalizeMoney(inv.amountPaid);
     const netPaidFromInv = Math.max(0, normalizeMoney(reconciledTotalPaid - acceptancePaidPortion));
     let paid = Math.max(netPaidFromInv, directVerifiedPaid);
-    if (!invoiceCorrection && inv.status === 'PAID') {
-      paid = Math.max(paid, netAmountDue);
-    }
     paid = Math.min(netAmountDue, paid);
 
     items.push({
@@ -860,9 +865,6 @@ export function buildStudentFeeSummary(
     let paid = invoiceCorrection
       ? paymentsSum
       : Math.max(normalizeMoney(inv.amountPaid), paymentsSum);
-    if (!invoiceCorrection && inv.status === 'PAID') {
-      paid = Math.max(paid, amountDue);
-    }
     paid = Math.min(amountDue, paid);
 
     const docType = inferDocumentTypeFromInvoice(inv);
