@@ -73,7 +73,7 @@ async function main() {
     ]);
     assert.equal(success.wasReleased(), true);
     assert.ok(escapedTransaction);
-    await assert.rejects(
+    assert.throws(
       () => escapedTransaction!.query('SELECT 1'),
       /transaction context is no longer active/,
     );
