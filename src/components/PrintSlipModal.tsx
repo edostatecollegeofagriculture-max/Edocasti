@@ -932,7 +932,7 @@ const printStudentIdCard = () => {
                   <div><span className="text-slate-500">Email:</span><p className="font-bold">{data.email || '—'}</p></div>
                   <div><span className="text-slate-500">{cmsText("admissionLetter.stateLga", "State / LGA:")}</span><p className="font-bold">{data.stateOfOrigin || '—'} / {data.lga || '—'}</p></div>
                   <div className="col-span-2"><span className="text-slate-500">Residential Address:</span><p className="font-bold">{data.residentialAddress || '—'}</p></div>
-                  <div className="col-span-2"><span className="text-slate-500">{cmsText("resultSlip.programme", "Programme:")}</span><p className="font-bold">{admissionProgramme}</p></div>
+                  <div className="col-span-2"><span className="text-slate-500">Programme:</span><p className="font-bold">{admissionProgramme}</p></div>
                 </div>
                 {renderPassportBox('Applicant Photo')}
               </div>
