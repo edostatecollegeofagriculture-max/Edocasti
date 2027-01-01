@@ -150,7 +150,6 @@ const DOCUMENT_FIELD_DEFAULTS: Record<string, string> = {
 };
 
 const DOCUMENT_TEXT_DEFAULTS: Record<string, string> = {
-  "admissionLetter.applicantName": "Applicant Name",
   "admissionLetter.applicationReference": "Admission Reference:",
   "admissionLetter.programme": "Admitted Programme:",
   "admissionLetter.matricNumber": "Provisional Matriculation Number:",
@@ -159,7 +158,6 @@ const DOCUMENT_TEXT_DEFAULTS: Record<string, string> = {
   "admissionLetter.conditions": "Conditions of Admission:",
   "resultSlip.studentName": "Student Name:",
   "resultSlip.matricNumber": "Matriculation No:",
-  "resultSlip.programme": "Programme:",
   "resultSlip.level": "Study Level:",
   "resultSlip.clearance": "Clearance Status:",
   "resultSlip.totalCredits": "Total Credit Units:",
@@ -235,7 +233,9 @@ const DOCUMENT_TEXT_DEFAULTS: Record<string, string> = {
   "resultSlip.points": "Points",
   "resultSlip.approvalCaption": "Approved by Examination Office & Senate",
   "statement.issued": "Issued:",
-  "certificate.awardedOn": "Awarded on"
+  "certificate.awardedOn": "Awarded on",
+  "statement.noResults": "No published course results are included in this document.",
+  "transcript.noResults": "No published course results are included in this transcript."
 };
 
 const DOCUMENT_SETTING_KEYS = Array.from(new Set([
