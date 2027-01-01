@@ -122,3 +122,33 @@ This is repository foundation only. It does not call Paystack, verify provider r
 
 The contract test is static and does not replace an isolated PostgreSQL integration test. Before this repository is used by routes, run it against a disposable PostgreSQL database with migration 017 applied there, and add transaction/race tests for duplicate idempotency keys, duplicate references, ownership mismatch, checkout URL immutability, and closed-attempt behavior.
 
+## Stage 3 — isolated PostgreSQL integration harness
+
+An opt-in integration test is available at `scripts/test-postgres-paystack-repository-integration.ts`.
+
+It has intentionally strict connection guards:
+
+- Reads only `EDOCASTI_PAYSTACK_TEST_DATABASE_URL`; it never falls back to `DATABASE_URL`.
+- Accepts only `localhost`, `127.0.0.1`, or `::1`.
+- Requires the database name to be exactly `edocasti_paystack_test`.
+- Refuses a database containing any existing public base tables.
+- Uses a direct local PostgreSQL pool and the repository's test-only pool override.
+- Applies migrations 001, 002, and 017 only after those checks pass.
+- Does not add migration 017 to the application migration allowlist and is not part of `test:all`.
+
+The integration test covers creation and exact idempotent reuse, lookup, mismatched request rejection, student ownership and balance checks, duplicate references, HTTPS checkout URL protection, transaction rollback when audit insertion fails, concurrent identical requests, BIGINT precision, attempt closure rules, and audit immutability.
+
+### Run requirements
+
+Create a brand-new, disposable PostgreSQL database on the developer's own machine named exactly `edocasti_paystack_test`. Do not point this test at Neon, Render, production, TelaHosting, or any shared database. Supply its local connection string through `EDOCASTI_PAYSTACK_TEST_DATABASE_URL` only for the test process, then run:
+
+```powershell
+$env:EDOCASTI_PAYSTACK_TEST_DATABASE_URL = "postgresql://LOCAL_USER:LOCAL_PASSWORD@localhost:5432/edocasti_paystack_test"
+npm run test:postgres-paystack-repository-integration
+Remove-Item Env:EDOCASTI_PAYSTACK_TEST_DATABASE_URL
+```
+
+Replace the placeholders with the local PostgreSQL credentials. Do not paste the connection string or password into chat or commit it to a file. The test deliberately leaves its fixture schema/data in the disposable database and refuses to run again against a non-empty database; drop and recreate only that disposable test database before a fresh run.
+
+This integration harness does not verify Paystack with the network, settle a payment, modify real fee records, test production TLS, or enable application routes. Migration 017 remains unapplied everywhere except the exact local disposable database when this opt-in test is deliberately run.
+
