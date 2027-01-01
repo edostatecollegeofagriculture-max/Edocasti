@@ -9,6 +9,7 @@ import {
   type AuthenticatedRequest,
 } from '../auth';
 import { db, utcNowIso } from '../db';
+import { snapshotDocumentCmsSettings } from '../../shared/documentCmsSnapshot';
 import { buildStudentFeeSummary, isConsolidatedGroupingInvoice } from '../services/studentFinance';
 import { applyVerifiedPaymentToLedger } from '../services/paymentSettlement';
 import { isPaymentProviderAdapterSupported, isSimulationPaymentEnabled } from '../services/paymentProviderMode';
@@ -70,6 +71,8 @@ function publicPaymentReceipt(payment: Record<string, any>) {
     providerReference: payment.providerReference || payment.reference,
     providerTransactionId: payment.providerTransactionId || null,
     receiptNumber: payment.receiptNumber || null,
+    receiptCmsSnapshot: payment.receiptCmsSnapshot || null,
+    documentCmsSnapshot: payment.documentCmsSnapshot || null,
     status: payment.status,
     paidAt: payment.paidAt || null,
     verifiedAt: payment.verifiedAt || null,
@@ -217,6 +220,26 @@ async function settleVerifiedPayment(
             const error: any = new Error(result.message);
             error.code = 'PAYSTACK_SETTLEMENT_REJECTED';
             throw error;
+          }
+
+          payment.documentCmsSnapshot = snapshotDocumentCmsSettings(state.settings || {});
+          if (!payment.receiptCmsSnapshot) {
+            const receiptSettings = state.settings || {};
+            const bursarId = String(receiptSettings.paymentReceiptBursarUserId || '');
+            const bursar = bursarId
+              ? (state.users || []).find((item: any) => item.id === bursarId && String(item.role || '').toUpperCase() === 'BURSAR' && item.isActive !== false && item.active !== false && !item.isLocked)
+              : (state.users || []).find((item: any) => String(item.role || '').toUpperCase() === 'BURSAR' && item.isActive !== false && item.active !== false && !item.isLocked);
+            payment.receiptCmsSnapshot = {
+              paymentReceiptHeading: String(receiptSettings.paymentReceiptHeading || ''),
+              paymentReceiptTemplate: String(receiptSettings.paymentReceiptTemplate || ''),
+              paymentReceiptFooter: String(receiptSettings.paymentReceiptFooter || ''),
+              paymentReceiptBursarUserId: String(bursar?.id || ''),
+              paymentReceiptBursarName: String(bursar?.fullName || ''),
+              paymentReceiptBursarTitle: String(bursar?.designation || ''),
+              paymentReceiptBursarSignatureUrl: String(bursar?.signatureUrl || ''),
+              paymentReceiptSchoolStampUrl: String(receiptSettings.paymentReceiptSchoolStampUrl || ''),
+              documentCmsSnapshot: payment.documentCmsSnapshot,
+            };
           }
 
           if (feeItem?.sourceType === 'OBLIGATION') {
