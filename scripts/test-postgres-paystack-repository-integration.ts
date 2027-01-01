@@ -900,7 +900,7 @@ async function main(): Promise<void> {
     const webhookProcessed = await request('/api/v1/paystack/webhook', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Paystack-Signature': webhookSignature },
-      body: webhookBody,
+      body: webhookBody.toString('utf8'),
     });
     assert.equal(webhookProcessed.status, 200, JSON.stringify(webhookProcessed.body));
     assert.equal(webhookProcessed.body.processed, true);
@@ -909,7 +909,7 @@ async function main(): Promise<void> {
     const webhookReplay = await request('/api/v1/paystack/webhook', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Paystack-Signature': webhookSignature },
-      body: webhookBody,
+      body: webhookBody.toString('utf8'),
     });
     assert.equal(webhookReplay.status, 200);
     assert.equal(webhookReplay.body.alreadyProcessed, true);
