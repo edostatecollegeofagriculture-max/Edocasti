@@ -33,6 +33,8 @@ export default defineConfig({
       PAYSTACK_ENABLED: 'false',
       PAYSTACK_SECRET_KEY: '',
       PAYSTACK_PUBLIC_KEY: '',
+      // Browser tests do not use Vite HMR; avoid the shared default socket port.
+      DISABLE_HMR: 'true',
     },
   },
 });
