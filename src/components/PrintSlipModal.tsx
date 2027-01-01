@@ -891,7 +891,7 @@ const printStudentIdCard = () => {
           <>
           {/* Institution Official Letterhead */}
           <div className="border-b-2 border-emerald-800 pb-4 text-center relative" data-studio-section="letterhead">
-            <SchoolLogo size={68} className="mx-auto mb-2 shadow-xs" />
+            <SchoolLogo size={68} className="mx-auto mb-2 shadow-xs" settingsOverride={settings} />
             <h1 className="text-xl font-black uppercase text-emerald-900 tracking-wide">
               {institutionName}
             </h1>
@@ -904,7 +904,7 @@ const printStudentIdCard = () => {
             <div className="text-[10px] text-slate-500 mt-1 flex flex-wrap justify-center gap-3">
               <span>Email: {settings?.contactEmail || 'info@edocasti.edu.ng'}</span>
               <span>•</span>
-              <span>Web: www.edocasti.edu.ng</span>
+              <span>Web: {settings?.websiteUrl || 'www.edocasti.edu.ng'}</span>
               <span>•</span>
               <span>Phone: {settings?.contactPhone || '+234 800 336 2278'}</span>
             </div>
