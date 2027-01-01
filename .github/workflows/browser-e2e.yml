@@ -32,6 +32,8 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Type-check application and test code
         run: npm run lint
+      - name: Verify historical document CMS snapshots
+        run: npm run test:document-cms-snapshot
       - name: Verify Paystack mock isolation
         run: npm run test:paystack-test-mock
       - name: Run browser smoke tests against isolated SQLite
