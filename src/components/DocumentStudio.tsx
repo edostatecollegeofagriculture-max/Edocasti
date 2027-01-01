@@ -146,7 +146,7 @@ const DOCUMENT_FIELD_DEFAULTS: Record<string, string> = {
   statementOfResultHeading: 'Official Statement of Result',
   transcriptHeading: 'Official Academic Transcript',
   finalCertificateHeading: 'Final Graduation Certificate',
-  admissionLetterTemplate: 'Congratulations! Following your successful screening for the {{session}} academic session, you are hereby offered Provisional Admission into {{programmeName}} ({{certificationLevel}}) in the Department of {{departmentName}}, {{schoolName}} at Edo State College of Agriculture, Science and Technology, Iguoriakhi. Your Matriculation Number is {{matricNumber}}.',
+  admissionLetterTemplate: 'Congratulations! Following your successful screening for the {{session}} academic session, you are hereby offered Provisional Admission into {{programmeName}} ({{certificationLevel}}) in the Department of {{departmentName}}, {{schoolName}} at {{schoolName}}. Your Matriculation Number is {{matricNumber}}.',
   paymentReceiptHeading: 'Official Payment Receipt',
   paymentReceiptTemplate: 'Payment received from {{payerName}} for {{feeDescription}}. Amount paid: {{amount}}. Receipt reference: {{receiptNumber}}. Payment reference: {{paymentReference}}.',
   paymentReceiptFooter: 'This is a computer-generated payment receipt. Keep it for your records and quote the receipt reference for payment enquiries.',
