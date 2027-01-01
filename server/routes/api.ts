@@ -9381,6 +9381,7 @@ apiRouter.post(
           paymentReceiptBursarTitle: String(bursar?.designation || ''),
           paymentReceiptBursarSignatureUrl: String(bursar?.signatureUrl || ''),
           paymentReceiptSchoolStampUrl: String(receiptSettings.paymentReceiptSchoolStampUrl || ''),
+          documentCmsSnapshot: snapshotDocumentCmsSettings(receiptSettings),
         };
       }
 
