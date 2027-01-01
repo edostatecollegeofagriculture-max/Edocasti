@@ -26,7 +26,7 @@ const documentsV2Router = Router();
 function resolveConfiguredSigner(state: Record<string, any>, userIdSetting: string, role: string) {
   const configuredId = String(state.settings?.[userIdSetting] || '').trim();
   const users = Array.isArray(state.users) ? state.users : [];
-  const eligible = (user: any) => user && String(user.role || '').toUpperCase() === role && user.isActive !== false && !user.isLocked && String(user.fullName || '').trim();
+  const eligible = (user: any) => user && String(user.role || '').toUpperCase() === role && user.isActive !== false && user.active !== false && !user.isLocked && String(user.fullName || '').trim();
   const selected = configuredId ? users.find((user: any) => String(user.id) === configuredId && eligible(user)) : users.find(eligible);
   if (!selected) return { userId: '', name: '', title: '', signatureUrl: '' };
   return { userId: String(selected.id || ''), name: String(selected.fullName || '').trim(), title: String(selected.designation || '').trim(), signatureUrl: String(selected.signatureUrl || '') };
