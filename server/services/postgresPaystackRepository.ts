@@ -13,6 +13,7 @@ export interface CreatePostgresPaystackAttemptParams {
   reference: string;
   idempotencyKey: string;
   studentId: string;
+  actorUserId: string;
   obligationId: string;
   amount: number;
   email: string;
@@ -167,6 +168,7 @@ export async function createOrReusePostgresPaystackAttempt(
     reference: cleanText(input.reference, 'Paystack reference', 128),
     idempotencyKey: cleanText(input.idempotencyKey, 'Idempotency key', 128),
     studentId: cleanText(input.studentId, 'Student ID', 191),
+    actorUserId: cleanText(input.actorUserId, 'Actor user ID', 191),
     obligationId: cleanText(input.obligationId, 'Obligation ID', 191),
     amount: cleanAmount(input.amount),
     email: cleanText(input.email, 'Email', 254).toLowerCase(),
@@ -229,7 +231,7 @@ export async function createOrReusePostgresPaystackAttempt(
     );
     await audit(
       client,
-      params.studentId,
+      params.actorUserId,
       'PAYSTACK_ATTEMPT_CREATED',
       params.reference,
       {
