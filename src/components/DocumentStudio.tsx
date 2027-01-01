@@ -124,11 +124,16 @@ const SAMPLE_FIELDS: Record<string, string> = {
   paymentReference: 'SAMPLE-PAYMENT-REFERENCE',
   payerName: 'Amina E. Student',
 };
-const SHARED_LETTERHEAD_KEYS = ['institutionName', 'shortName', 'motto', 'address', 'contactEmail', 'contactPhone', 'logoUrl'];
+const SHARED_LETTERHEAD_KEYS = ['institutionName', 'shortName', 'motto', 'address', 'contactEmail', 'contactPhone', 'websiteUrl', 'logoUrl'];
 // Keep editor values aligned with the same renderer fallbacks used in issued-document previews.
 const SHARED_LETTERHEAD_DEFAULTS: Record<string, string> = {
   institutionName: 'Edo State College of Agriculture, Science and Technology, Iguoriakhi',
   shortName: 'EDOCASTI',
+  motto: 'Knowledge, Innovation & Food Security',
+  address: 'Iguoriakhi Main Campus, Edo State, Nigeria',
+  contactEmail: 'info@edocasti.edu.ng',
+  contactPhone: '+234 800 336 2278',
+  websiteUrl: 'www.edocasti.edu.ng',
 };
 const DOCUMENT_SETTING_KEYS = Array.from(new Set([
   ...SHARED_LETTERHEAD_KEYS,
@@ -406,6 +411,7 @@ export const DocumentStudio: React.FC = () => {
               ['address', 'Address'],
               ['contactEmail', 'Contact email'],
               ['contactPhone', 'Contact phone'],
+              ['websiteUrl', 'Website'],
             ] as const).map(([key, label]) => (
               <label key={key} className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
                 {label}
