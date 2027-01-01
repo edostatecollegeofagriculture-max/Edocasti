@@ -74,6 +74,9 @@ async function main() {
     });
     const idQuery = fixture.statements.find((entry) => entry.sql.startsWith('SELECT S.ID,'));
     assert.ok(idQuery);
+    const readOnlyIndex = fixture.statements.findIndex((entry) => entry.sql === 'SET TRANSACTION READ ONLY');
+    const selectIndex = fixture.statements.findIndex((entry) => entry.sql.startsWith('SELECT S.ID,'));
+    assert.ok(readOnlyIndex >= 0 && readOnlyIndex < selectIndex);
     assert.deepEqual(idQuery.params, ['student-001']);
     assert.ok(!idQuery.sql.includes('PASSWORD_HASH'));
     assert.ok(!idQuery.sql.includes('DATE_OF_BIRTH'));
@@ -90,6 +93,7 @@ async function main() {
     assert.equal(byMatric?.id, 'student-001');
     const matricQuery = matricFixture.statements.find((entry) => entry.sql.startsWith('SELECT S.ID,'));
     assert.deepEqual(matricQuery?.params, ['ECA/ND/2025/001']);
+    assert.ok(matricFixture.statements.some((entry) => entry.sql === 'SET TRANSACTION READ ONLY'));
     assert.equal(matricFixture.releaseCount(), 1);
     console.log('[PASS] Student lookup by matric number uses a bound parameter and releases its connection.');
 
