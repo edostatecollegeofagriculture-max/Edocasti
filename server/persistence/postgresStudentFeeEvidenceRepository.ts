@@ -97,7 +97,7 @@ function mapObligation(row: Row): PostgresStudentFeeObligation {
 }
 
 function decimalCents(value: string, field: string): bigint {
-  const match = /^(0|[1-9]\\d*)(?:\\.(\\d{1,2}))?$/.exec(value);
+  const match = /^(0|[1-9]\d*)(?:\.(\d{1,2}))?$/.exec(value);
   if (!match) throw new Error(`[EDOCASTI] PostgreSQL fee evidence row has an invalid ${field}.`);
   return BigInt(match[1]) * 100n + BigInt((match[2] ?? '').padEnd(2, '0') || '0');
 }
