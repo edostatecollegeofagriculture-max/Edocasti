@@ -374,7 +374,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
   const [waiverBusy, setWaiverBusy] = useState(false);
   const [feeStatusForm, setFeeStatusForm] = useState({
     feeItemId: '',
-    status: 'PAID' as 'PAID' | 'UNPAID',
+    status: 'UNPAID' as 'UNPAID',
     reason: '',
   });
   const [feeStatusBusy, setFeeStatusBusy] = useState(false);
@@ -6224,16 +6224,9 @@ const assignmentResult = await api.getFeeWorkflowAssignments();
                               </td>
                               <td className="p-3 text-right whitespace-nowrap space-x-1">
                                 {inv.status !== 'PAID' && (
-                                  <button
-                                    onClick={async () => {
-                                      await api.updateInvoice(inv.id, { status: 'PAID', amountPaid: inv.amount });
-                                      notify('Invoice marked as PAID.');
-                                      loadData();
-                                    }}
-                                    className="px-2 py-1 bg-emerald-800 text-white rounded text-[10px] font-bold cursor-pointer"
-                                  >
-                                    Mark Paid
-                                  </button>
+                                  <span className="text-[10px] text-slate-500">
+                                    Awaiting verified payment
+                                  </span>
                                 )}
                                 {renderDeleteButton(`inv-${inv.id}`, async () => {
                                   await api.deleteInvoice(inv.id);
@@ -6543,12 +6536,11 @@ const assignmentResult = await api.getFeeWorkflowAssignments();
                               onChange={(e) =>
                                 setFeeStatusForm((prev) => ({
                                   ...prev,
-                                  status: e.target.value as 'PAID' | 'UNPAID',
+                                  status: 'UNPAID',
                                 }))
                               }
                               className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
                             >
-                              <option value="PAID">PAID</option>
                               <option value="UNPAID">UNPAID - Reset full configured balance</option>
                             </select>
                           </div>
