@@ -231,7 +231,8 @@ const DOCUMENT_TEXT_DEFAULTS: Record<string, string> = {
   "receipt.paymentBreakdown": "Payment Breakdown",
   "receipt.transactionVerification": "Transaction Verification",
   "shared.officialSeal": "OFFICIAL SEAL",
-  "shared.stampLocation": "IGUORIAKHI"
+  "shared.stampLocation": "IGUORIAKHI",
+  "resultSlip.points": "Points"
 };
 
 const DOCUMENT_SETTING_KEYS = Array.from(new Set([
