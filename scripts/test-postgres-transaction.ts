@@ -55,7 +55,9 @@ async function main() {
     const success = createPool();
     setPgPoolOverrideForTesting(success.pool);
 
+    let escapedTransaction: import('../server/persistence/postgresTransaction').PostgresRepositoryTransaction | null = null;
     const value = await withPostgresTransaction(async (transaction) => {
+      escapedTransaction = transaction;
       assert.equal(transaction.adapter, 'postgres');
       const result = await transaction.query('SELECT 42 AS answer');
       assert.deepEqual(result.rows, []);
@@ -70,7 +72,12 @@ async function main() {
       'COMMIT',
     ]);
     assert.equal(success.wasReleased(), true);
-    console.log('[PASS] PostgreSQL transaction uses one identity-verified connection and commits before returning.');
+    assert.ok(escapedTransaction);
+    await assert.rejects(
+      () => escapedTransaction!.query('SELECT 1'),
+      /transaction context is no longer active/,
+    );
+    console.log('[PASS] PostgreSQL transaction commits, releases its connection and invalidates escaped transaction contexts.');
 
     const failed = createPool();
     setPgPoolOverrideForTesting(failed.pool);
