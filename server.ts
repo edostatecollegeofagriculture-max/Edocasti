@@ -216,7 +216,7 @@ async function startServer() {
       if (!completePaystackTestMockCheckout(reference)) {
         return res.status(404).send('Test checkout not found.');
       }
-      return res.redirect(303, `/?reference=${encodeURIComponent(reference)}`);
+      return res.redirect(303, `/?portal=admissions&reference=${encodeURIComponent(reference)}`);
     });
   }
 
