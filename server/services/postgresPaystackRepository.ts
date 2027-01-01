@@ -389,3 +389,299 @@ export async function closePostgresPaystackAttempt(
     client.release();
   }
 }
+
+
+export interface SettleVerifiedPostgresPaystackAttemptParams {
+  reference: string;
+  studentId: string;
+  providerTransactionId: string;
+  amount: number;
+  currency: 'NGN';
+  email: string;
+  mode: 'test' | 'live';
+  verifiedAt: Date | string;
+  ipAddress?: string | null;
+}
+
+export interface PostgresPaystackSettlementResult {
+  alreadyProcessed: boolean;
+  payment: {
+    id: string;
+    receiptNumber: string;
+    studentId: string;
+    amount: number;
+    method: 'PAYSTACK';
+    recordedBy: string;
+    recordedAt: string;
+  };
+  allocations: Array<{
+    obligationId: string;
+    feeCatalogItemId: string;
+    feeNameSnapshot: string;
+    feeCategorySnapshot: string;
+    amountAllocated: number;
+  }>;
+}
+
+function moneyCents(value: unknown, field: string): bigint {
+  const raw = String(value ?? '').trim();
+  const match = /^(\\d+)(?:\\.(\\d{1,2}))?$/.exec(raw);
+  if (!match) throw new Error(field + ' must be a valid amount with at most two decimal places.');
+  return BigInt(match[1]) * 100n + BigInt((match[2] || '').padEnd(2, '0') || '0');
+}
+
+function cleanProviderTransactionId(value: unknown): string {
+  const raw = cleanText(value, 'Paystack transaction ID', 19);
+  if (!/^[1-9]\\d{0,18}$/.test(raw)) throw new Error('Paystack transaction ID must be a positive PostgreSQL BIGINT string.');
+  const parsed = BigInt(raw);
+  if (parsed > 9223372036854775807n) throw new Error('Paystack transaction ID exceeds PostgreSQL BIGINT range.');
+  return raw;
+}
+
+function mapSettlementPayment(row: Record<string, any>, allocationRows: Record<string, any>[]): PostgresPaystackSettlementResult {
+  return {
+    alreadyProcessed: true,
+    payment: {
+      id: String(row.id),
+      receiptNumber: String(row.receipt_number),
+      studentId: String(row.student_id),
+      amount: Number(row.amount),
+      method: 'PAYSTACK',
+      recordedBy: String(row.recorded_by),
+      recordedAt: row.recorded_at instanceof Date ? row.recorded_at.toISOString() : String(row.recorded_at),
+    },
+    allocations: allocationRows.map((allocation) => ({
+      obligationId: String(allocation.obligation_id),
+      feeCatalogItemId: String(allocation.fee_catalog_item_id),
+      feeNameSnapshot: String(allocation.fee_name_snapshot),
+      feeCategorySnapshot: String(allocation.fee_category_snapshot),
+      amountAllocated: Number(allocation.amount_allocated),
+    })),
+  };
+}
+
+/**
+ * Settles only a server-verified Paystack response. The caller must perform
+ * Paystack's server-to-server verification and compare the provider response
+ * before invoking this repository method. All ledger writes are atomic.
+ */
+export async function settleVerifiedPostgresPaystackAttempt(
+  input: SettleVerifiedPostgresPaystackAttemptParams
+): Promise<PostgresPaystackSettlementResult> {
+  const reference = cleanText(input.reference, 'Paystack reference', 128);
+  const studentId = cleanText(input.studentId, 'Student ID', 191);
+  const providerTransactionId = cleanProviderTransactionId(input.providerTransactionId);
+  const amountCents = moneyCents(input.amount, 'Verified Paystack amount');
+  const email = cleanText(input.email, 'Verified Paystack email', 254).toLowerCase();
+  if (input.currency !== 'NGN') throw conflict('Verified Paystack currency does not match NGN.');
+  if (input.mode !== 'test' && input.mode !== 'live') throw conflict('Verified Paystack mode is invalid.');
+  if (amountCents <= 0n) throw conflict('Verified Paystack amount must be positive.');
+  const verifiedAt = input.verifiedAt instanceof Date ? new Date(input.verifiedAt) : new Date(input.verifiedAt);
+  if (!Number.isFinite(verifiedAt.getTime())) throw new Error('Verified Paystack timestamp is invalid.');
+  const verifiedAtIso = verifiedAt.toISOString();
+
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+
+  try {
+    await client.query('BEGIN');
+    const attemptResult = await client.query(
+      `SELECT * FROM payment_provider_attempts
+        WHERE provider = 'PAYSTACK' AND provider_reference = $1
+        FOR UPDATE`,
+      [reference]
+    );
+    const attemptRow = attemptResult.rows[0];
+    if (!attemptRow) {
+      throw Object.assign(new Error('No matching Paystack payment attempt was found.'), {
+        statusCode: 404,
+        code: 'PAYSTACK_ATTEMPT_NOT_FOUND',
+      });
+    }
+    const attempt = mapAttempt(attemptRow);
+    if (attempt.studentId !== studentId) {
+      throw Object.assign(new Error('This Paystack attempt does not belong to the authenticated student.'), {
+        statusCode: 403,
+        code: 'PAYSTACK_ATTEMPT_FORBIDDEN',
+      });
+    }
+    if (
+      attempt.reference !== reference ||
+      attempt.currency !== input.currency ||
+      attempt.mode !== input.mode ||
+      attempt.email.toLowerCase() !== email ||
+      moneyCents(attemptRow.amount, 'Stored Paystack amount') !== amountCents
+    ) {
+      throw conflict('Verified Paystack details do not exactly match the stored checkout attempt.');
+    }
+
+    if (attempt.status === 'VERIFIED') {
+      if (attempt.providerTransactionId !== providerTransactionId || !attempt.paymentId) {
+        throw conflict('This Paystack attempt was already settled with different provider evidence.');
+      }
+      const paymentResult = await client.query(
+        `SELECT id, receipt_number, student_id, amount, method, recorded_by, recorded_at
+           FROM student_payments WHERE id = $1`,
+        [attempt.paymentId]
+      );
+      if (!paymentResult.rows[0]) throw new Error('Verified Paystack attempt has no linked payment record.');
+      const allocationResult = await client.query(
+        `SELECT obligation_id, fee_catalog_item_id, fee_name_snapshot,
+                fee_category_snapshot, amount_allocated
+           FROM student_payment_allocations WHERE payment_id = $1 ORDER BY id`,
+        [attempt.paymentId]
+      );
+      const existing = mapSettlementPayment(paymentResult.rows[0], allocationResult.rows);
+      await client.query('COMMIT');
+      return existing;
+    }
+    if (attempt.status !== 'PENDING') {
+      throw conflict('This Paystack payment attempt is not eligible for settlement.');
+    }
+
+    const obligationResult = await client.query(
+      `SELECT id, student_id, fee_catalog_item_id, fee_name_snapshot,
+              fee_category_snapshot, amount_due::text AS amount_due,
+              amount_paid::text AS amount_paid, balance::text AS balance,
+              status, session
+         FROM student_fee_obligations
+        WHERE id = $1
+        FOR UPDATE`,
+      [attempt.obligationId]
+    );
+    const obligation = obligationResult.rows[0];
+    if (!obligation || String(obligation.student_id) !== studentId) {
+      throw conflict('The fee obligation could not be reconciled to this student.');
+    }
+    if (moneyCents(obligation.balance, 'Outstanding fee balance') !== amountCents) {
+      throw conflict('The outstanding fee balance changed after checkout. Manual reconciliation is required.');
+    }
+    if (!['UNPAID', 'PARTIALLY_PAID'].includes(String(obligation.status))) {
+      throw conflict('The fee obligation is not in a payable state.');
+    }
+    if (moneyCents(obligation.amount_paid, 'Previously paid amount') + amountCents > moneyCents(obligation.amount_due, 'Fee amount due')) {
+      throw conflict('Settlement would exceed the fee obligation amount due.');
+    }
+
+    const paymentId = crypto.randomUUID();
+    const receiptNumber = 'EDO-PAY-' + verifiedAt.toISOString().slice(0, 10).replace(/-/g, '') + '-' + crypto.randomUUID().slice(0, 8).toUpperCase();
+    const idempotencyKey = 'PAYSTACK:' + reference;
+    const recordedBy = 'system:paystack';
+    const paymentResult = await client.query(
+      `INSERT INTO student_payments
+        (id, receipt_number, idempotency_key, student_id, amount, method,
+         recorded_by, recorded_at, notes, session)
+       VALUES ($1, $2, $3, $4, $5::numeric, 'PAYSTACK', $6, $7,
+               $8, $9)
+       RETURNING id, receipt_number, student_id, amount, method, recorded_by, recorded_at`,
+      [
+        paymentId,
+        receiptNumber,
+        idempotencyKey,
+        studentId,
+        String(attemptRow.amount),
+        recordedBy,
+        verifiedAtIso,
+        'Paystack reference ' + reference,
+        obligation.session == null ? null : String(obligation.session),
+      ]
+    );
+
+    const obligationUpdate = await client.query(
+      `UPDATE student_fee_obligations
+          SET amount_paid = amount_paid + $2::numeric,
+              balance = 0,
+              status = 'PAID'
+        WHERE id = $1 AND student_id = $3 AND balance = $2::numeric
+        RETURNING id`,
+      [attempt.obligationId, String(attemptRow.amount), studentId]
+    );
+    if (obligationUpdate.rowCount !== 1) {
+      throw conflict('The fee obligation changed while settlement was being recorded.');
+    }
+
+    const allocationId = crypto.randomUUID();
+    await client.query(
+      `INSERT INTO student_payment_allocations
+        (id, payment_id, obligation_id, fee_catalog_item_id,
+         fee_name_snapshot, fee_category_snapshot, amount_allocated)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::numeric)`,
+      [
+        allocationId,
+        paymentId,
+        attempt.obligationId,
+        String(obligation.fee_catalog_item_id),
+        String(obligation.fee_name_snapshot),
+        String(obligation.fee_category_snapshot),
+        String(attemptRow.amount),
+      ]
+    );
+
+    const attemptUpdate = await client.query(
+      `UPDATE payment_provider_attempts
+          SET status = 'VERIFIED',
+              provider_transaction_id = $2::bigint,
+              payment_id = $3,
+              verified_at = $4
+        WHERE id = $1 AND status = 'PENDING'
+        RETURNING id`,
+      [attempt.id, providerTransactionId, paymentId, verifiedAtIso]
+    );
+    if (attemptUpdate.rowCount !== 1) {
+      throw conflict('The Paystack attempt changed while settlement was being recorded.');
+    }
+
+    await client.query(
+      `INSERT INTO fee_audit_logs
+        (id, actor_user_id, action, resource_type, resource_id, details, ip_address)
+       VALUES ($1, $2, 'PAYSTACK_PAYMENT_SETTLED', 'STUDENT_PAYMENT', $3, $4::jsonb, $5)`,
+      [
+        crypto.randomUUID(),
+        recordedBy,
+        paymentId,
+        JSON.stringify({
+          reference,
+          providerTransactionId,
+          studentId,
+          obligationId: attempt.obligationId,
+          amount: Number(attemptRow.amount),
+          currency: 'NGN',
+          receiptNumber,
+        }),
+        input.ipAddress?.trim() || null,
+      ]
+    );
+
+    await client.query('COMMIT');
+    const paymentRow = paymentResult.rows[0];
+    return {
+      alreadyProcessed: false,
+      payment: {
+        id: String(paymentRow.id),
+        receiptNumber: String(paymentRow.receipt_number),
+        studentId: String(paymentRow.student_id),
+        amount: Number(paymentRow.amount),
+        method: 'PAYSTACK',
+        recordedBy: String(paymentRow.recorded_by),
+        recordedAt: paymentRow.recorded_at instanceof Date
+          ? paymentRow.recorded_at.toISOString()
+          : String(paymentRow.recorded_at),
+      },
+      allocations: [{
+        obligationId: attempt.obligationId,
+        feeCatalogItemId: String(obligation.fee_catalog_item_id),
+        feeNameSnapshot: String(obligation.fee_name_snapshot),
+        feeCategorySnapshot: String(obligation.fee_category_snapshot),
+        amountAllocated: Number(attemptRow.amount),
+      }],
+    };
+  } catch (error: any) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (error?.code === '23505') {
+      throw conflict('This Paystack transaction or payment reference has already been settled.');
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
