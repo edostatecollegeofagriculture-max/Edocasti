@@ -234,7 +234,8 @@ const DOCUMENT_TEXT_DEFAULTS: Record<string, string> = {
   "shared.stampLocation": "IGUORIAKHI",
   "resultSlip.points": "Points",
   "resultSlip.approvalCaption": "Approved by Examination Office & Senate",
-  "statement.issued": "Issued:"
+  "statement.issued": "Issued:",
+  "certificate.awardedOn": "Awarded on"
 };
 
 const DOCUMENT_SETTING_KEYS = Array.from(new Set([
