@@ -30,13 +30,20 @@ export async function withPostgresTransaction<T>(
   }
 
   let transactionStarted = false;
+  let transactionActive = false;
   try {
     await client.query('BEGIN');
     transactionStarted = true;
+    transactionActive = true;
 
     const transaction: PostgresRepositoryTransaction = {
       adapter: 'postgres',
-      query: (sql, params) => client.query(sql, params),
+      query: (sql, params) => {
+        if (!transactionActive) {
+          throw new Error('[EDOCASTI] PostgreSQL transaction context is no longer active.');
+        }
+        return client.query(sql, params);
+      },
     };
 
     const result = await operation(transaction);
@@ -53,6 +60,7 @@ export async function withPostgresTransaction<T>(
     }
     throw error;
   } finally {
+    transactionActive = false;
     client.release();
   }
 }
