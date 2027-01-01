@@ -974,7 +974,7 @@ const printStudentIdCard = () => {
               </div>
 
               <div className="text-center py-2">
-                <h2 className="text-lg font-bold text-slate-900 uppercase underline tracking-wide">
+                <h2 className="text-lg font-bold text-slate-900 uppercase underline tracking-wide" data-studio-section="heading">
                   {settings?.admissionLetterHeading || 'Provisional Offer of Admission'} ({admissionSession})
                 </h2>
               </div>
@@ -1072,7 +1072,7 @@ const printStudentIdCard = () => {
           {type === 'COURSE_REGISTRATION' && (
             <div className="mt-6 space-y-4 text-slate-800 text-sm">
               <div className="text-center py-1">
-                <h2 className="text-base font-bold text-slate-900 uppercase underline">
+                <h2 className="text-base font-bold text-slate-900 uppercase underline" data-studio-section="heading">
                   Official Course Registration &amp; Examination Clearance Slip
                 </h2>
                 <p className="text-xs text-slate-600">{data.session || currentSession} | {data.semester || settings?.currentSemester}</p>
@@ -1477,7 +1477,7 @@ const printStudentIdCard = () => {
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
                   Office of the College Registrar
                 </p>
-                <h2 className="text-xl font-black text-slate-900 uppercase mt-1">
+                <h2 className="text-xl font-black text-slate-900 uppercase mt-1" data-studio-section="heading">
                   {settings?.statementOfResultHeading || 'Official Statement of Result'}
                 </h2>
                 <p className="text-xs font-mono text-slate-600 mt-1">
@@ -1589,7 +1589,7 @@ const printStudentIdCard = () => {
                   <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
                     Office of the Registrar • Academic Records Division
                   </span>
-                  <h2 className="text-xl font-black text-slate-900 uppercase mt-0.5">
+                  <h2 className="text-xl font-black text-slate-900 uppercase mt-0.5" data-studio-section="heading">
                     {settings?.transcriptHeading || 'Official Academic Transcript'}
                   </h2>
                   <p className="text-xs font-mono text-slate-600">
@@ -1712,7 +1712,7 @@ const printStudentIdCard = () => {
                 <p className="text-xs font-bold uppercase tracking-[0.2em] text-emerald-800">
                   By Authority of the Academic Board
                 </p>
-                <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight uppercase">
+                <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight uppercase" data-studio-section="heading">
                   {settings?.finalCertificateHeading || 'Final Graduation Certificate'}
                 </h2>
                 <p className="text-xs text-slate-600">This is to certify that</p>
