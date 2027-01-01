@@ -128,13 +128,13 @@ const makeEmptySitting = (sittingType: 'FIRST' | 'SECOND', includeDefaultCore = 
 });
 
 export const AdmissionsPortal: React.FC<Props> = ({
-  const { showConfirm } = useAppDialog();
   onOpenPrintModal,
   onGoToStudentWorkspace,
   onOpenLoginModal,
   initialSection,
   forceApplicantView = false,
 }) => {
+  const { showConfirm } = useAppDialog();
   const { user, settings, pageContent, updateSessionUser, actAsUser } = useAuth();
 
   const [schools, setSchools] = useState<School[]>([]);
@@ -1419,7 +1419,7 @@ const countCredits = (s1: OLevelSitting, s2?: OLevelSitting | null) => {
   }, []);
 
   const handleRevertToSubmitted = async (app: AdmissionApplication) => {
-    if (!(await showConfirm(`Revert ${app.applicationNumber} back to Submitted for editing/testing?`)) return;
+    if (!(await showConfirm(`Revert ${app.applicationNumber} back to Submitted for editing/testing?`))) return;
     try {
       const res = await api.revertApplicationToSubmitted(app.id);
       if (res.success) {
