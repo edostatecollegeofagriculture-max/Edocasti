@@ -506,7 +506,7 @@ export const DocumentStudio: React.FC = () => {
             <div className="grid grid-cols-1 gap-2">
               {Object.entries(DOCUMENT_TEXT_DEFAULTS).filter(([key]) => key.startsWith(({ 'admission-letter':'admissionLetter','result-slip':'resultSlip','statement-of-result':'statement','transcript':'transcript','final-certificate':'certificate','payment-receipt':'receipt','student-id-card':'studentIdCard' } as Record<string,string>)[selectedDocument.id] + '.')).map(([key, fallback]) => (
                 <label key={key} className="block text-xs font-semibold text-slate-600 dark:text-slate-300">{key.split('.').slice(1).join(' ').replace(/[A-Z]/g, (letter) => ' ' + letter).replace(/^./, (letter) => letter.toUpperCase())}
-                  <input value={readValue(`documentText:${key}`) || fallback} onChange={(event) => setValue(`documentText:${key}`, event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-800" maxLength={500} />
+                  <input value={readValue(`documentText:${key}`)} onChange={(event) => setValue(`documentText:${key}`, event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-800" maxLength={500} />
                 </label>
               ))}
             </div>
