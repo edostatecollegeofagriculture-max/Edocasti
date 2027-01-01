@@ -18,6 +18,14 @@ const runner = fs.readFileSync(
   path.resolve(process.cwd(), 'server/services/migrations.ts'),
   'utf8'
 );
+const paystackRoutes = fs.readFileSync(
+  path.resolve(process.cwd(), 'server/routes/paystack.ts'),
+  'utf8'
+);
+const paystackService = fs.readFileSync(
+  path.resolve(process.cwd(), 'server/services/paystack.ts'),
+  'utf8'
+);
 
 for (const method of [
   'createOrReusePostgresPaystackAttempt',
@@ -53,6 +61,14 @@ assert.match(repository, /9223372036854775807n/);
 assert.match(repository, /findByIdempotencyKey\(client, params\.idempotencyKey, false\)/);
 assert.match(repository, /SELECT id FROM payment_provider_attempts[\\s\\S]*?obligation_id = \\$1 AND status = 'PENDING'[\\s\\S]*?FOR UPDATE/);
 assert.doesNotMatch(repository, /retryClient/);
+
+assert.match(paystackService, /createIdempotentPaystackReference/);
+assert.match(paystackRoutes, /createOrReusePostgresPaystackAttempt/);
+assert.match(paystackRoutes, /db\.getDatabaseAdapter\(\) === 'postgres'/);
+assert.match(paystackRoutes, /settleVerifiedPostgresPaystackAttempt/);
+assert.match(paystackRoutes, /verifyPaystackTransaction\(reference, config\)/);
+assert.match(paystackRoutes, /closePostgresPaystackAttempt/);
+assert.match(paystackRoutes, /PostgreSQL fee ledger/);
 assert.doesNotMatch(repository, /mysqlFeeRepository|db\.getState\(\)|student_payments\s*\)/);
 
 assert.match(migration, /CREATE TABLE payment_provider_attempts/i);
