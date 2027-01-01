@@ -337,7 +337,20 @@ export const DocumentStudio: React.FC = () => {
         {assigned ? (
           <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2 text-xs">
             <div className="font-semibold">{assigned.fullName}</div>
-            <div className="text-slate-500">{assigned.designation || signer.label}</div>
+            <label className="mt-2 block font-semibold">Official designation
+              <input key={assigned.id + String(assigned.designation || '')} defaultValue={assigned.designation || signer.label} onBlur={async (event) => {
+                const designation = event.currentTarget.value.trim();
+                if (!designation || designation === String(assigned.designation || signer.label)) return;
+                try {
+                  const response = await api.updateUser(assigned.id, { designation });
+                  if (!response.success) throw new Error('Designation could not be saved.');
+                  await loadEligibleUsers();
+                  setNotice({ type: 'success', text: 'The designation was saved to the user account.' });
+                } catch (error) {
+                  setNotice({ type: 'error', text: error instanceof Error ? error.message : 'Could not save designation.' });
+                }
+              }} className="mt-1 w-full rounded border border-slate-300 bg-white p-2 dark:border-slate-700 dark:bg-slate-900" maxLength={200} />
+            </label>
             {assigned.signatureUrl ? <img src={assigned.signatureUrl} alt={signer.label + ' user signature'} className="mt-2 h-14 max-w-full object-contain rounded border border-slate-200 p-1" /> : <p className="mt-2 text-amber-700">No signature is registered on this user account.</p>}
             <label className="mt-2 block text-xs font-semibold">Update this user's signature
               <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { void uploadSignature(event.target.files?.[0]); event.currentTarget.value = ''; }} className="mt-1 block w-full text-xs" />
