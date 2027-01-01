@@ -30,6 +30,7 @@ const DOCUMENTS: DocumentDefinition[] = [
     label: 'Admission Letter',
     description: 'Admission decision letter and official admission wording.',
     bodyKey: 'admissionLetterTemplate',
+    headingKey: 'admissionLetterHeading',
     footerKey: 'admissionLetterFooter',
     stampKey: 'schoolStampUrl',
     signers: [{ label: 'Registrar', role: 'REGISTRAR', userIdKey: 'admissionLetterRegistrarUserId', imageKey: 'registrarSignatureUrl' }],
@@ -53,6 +54,7 @@ const DOCUMENTS: DocumentDefinition[] = [
     label: 'Academic Result Slip',
     description: 'Academic result presentation and approval signatories.',
     bodyKey: 'resultSlipTemplate',
+    headingKey: 'resultSlipHeading',
     footerKey: 'resultSlipFooter',
     stampKey: 'resultSlipSchoolStampUrl',
     signers: [
@@ -65,6 +67,7 @@ const DOCUMENTS: DocumentDefinition[] = [
     label: 'Paid Statement of Result',
     description: 'The separately issued, payment-gated statement of result.',
     bodyKey: 'statementOfResultTemplate',
+    headingKey: 'statementOfResultHeading',
     footerKey: 'statementOfResultFooter',
     stampKey: 'statementOfResultSchoolStampUrl',
     signers: [
@@ -77,6 +80,7 @@ const DOCUMENTS: DocumentDefinition[] = [
     label: 'Academic Transcript',
     description: 'Transcript wording, footer, Registrar and Rector branding.',
     bodyKey: 'transcriptTemplate',
+    headingKey: 'transcriptHeading',
     footerKey: 'transcriptFooter',
     stampKey: 'transcriptSchoolStampUrl',
     signers: [
@@ -89,6 +93,7 @@ const DOCUMENTS: DocumentDefinition[] = [
     label: 'Final Certificate',
     description: 'Certificate wording, award footer and official signatories.',
     bodyKey: 'finalCertificateTemplate',
+    headingKey: 'finalCertificateHeading',
     footerKey: 'finalCertificateFooter',
     stampKey: 'finalCertificateSchoolStampUrl',
     signers: [
@@ -135,6 +140,14 @@ const SHARED_LETTERHEAD_DEFAULTS: Record<string, string> = {
   contactPhone: '+234 800 336 2278',
   websiteUrl: 'www.edocasti.edu.ng',
 };
+const DOCUMENT_FIELD_DEFAULTS: Record<string, string> = {
+  admissionLetterHeading: 'Provisional Offer of Admission',
+  resultSlipHeading: 'Official Statement of Academic Results',
+  statementOfResultHeading: 'Official Statement of Result',
+  transcriptHeading: 'Official Academic Transcript',
+  finalCertificateHeading: 'Final Graduation Certificate',
+  paymentReceiptHeading: 'Official Payment Receipt',
+};
 const DOCUMENT_SETTING_KEYS = Array.from(new Set([
   ...SHARED_LETTERHEAD_KEYS,
   ...DOCUMENTS.flatMap((doc) => [
@@ -176,7 +189,7 @@ export const DocumentStudio: React.FC = () => {
     if (!settings) return;
     const next: Record<string, string> = {};
     DOCUMENT_SETTING_KEYS.forEach((key) => {
-      next[key] = String((settings as unknown as Record<string, unknown>)[key] || SHARED_LETTERHEAD_DEFAULTS[key] || '');
+      next[key] = String((settings as unknown as Record<string, unknown>)[key] || SHARED_LETTERHEAD_DEFAULTS[key] || DOCUMENT_FIELD_DEFAULTS[key] || '');
     });
     setDraft(next);
   }, [settings]);
