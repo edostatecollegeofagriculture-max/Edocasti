@@ -128,11 +128,11 @@ An opt-in integration test is available at `scripts/test-postgres-paystack-repos
 
 It has intentionally strict connection guards:
 
-- Reads only `EDOCASTI_PAYSTACK_TEST_DATABASE_URL`; it never falls back to `DATABASE_URL`.
-- Accepts only `localhost`, `127.0.0.1`, or `::1`.
-- Requires the database name to be exactly `edocasti_paystack_test`.
-- Refuses a database containing any existing public base tables.
-- Uses a direct local PostgreSQL pool and the repository's test-only pool override.
+- Defaults to local mode and reads only `EDOCASTI_PAYSTACK_TEST_DATABASE_URL`; it never falls back to `DATABASE_URL`.
+- Local mode accepts only `localhost`, `127.0.0.1`, or `::1`.
+- The separately opt-in Neon mode reads only `EDOCASTI_PAYSTACK_NEON_TEST_DATABASE_URL`, requires an exact `.neon.tech` endpoint hostname, explicit disposable-test acknowledgement, exact database and role checks, and TLS certificate verification.
+- Both modes require the database name to be exactly `edocasti_paystack_test` and refuse a database containing any existing public base tables.
+- Uses a dedicated PostgreSQL pool and the repository's test-only pool override.
 - Applies migrations 001, 002, and 017 only after those checks pass.
 - Does not add migration 017 to the application migration allowlist and is not part of `test:all`.
 
@@ -188,7 +188,7 @@ Then run:
 npm run test:postgres-paystack-repository-integration
 ```
 
-Neon mode requires a `.neon.tech` hostname that exactly matches the separately supplied expected hostname, the exact database and role, an explicit remote-test acknowledgement, and a TLS-required URL. It removes the URL's `sslmode` query parameter before constructing the pool and enables certificate verification (`rejectUnauthorized: true`). It never reads or falls back to `DATABASE_URL`.
+Neon mode requires a `.neon.tech` hostname that exactly matches the separately supplied expected hostname, the exact database and role, an explicit remote-test acknowledgement, and a TLS-required URL. It removes the URL's `sslmode` and optional `channel_binding` query parameters before constructing the pool and enables certificate verification (`rejectUnauthorized: true`). It never reads or falls back to `DATABASE_URL`.
 
 Both modes verify the connected database identity and refuse to continue if the `public` schema already contains any base tables. The test applies migrations 001, 002, and 017 to that empty disposable database and leaves its test schema/data in place. A rerun therefore refuses; recreate only the disposable test database/branch before rerunning. Never point this harness at a database containing application data.
 
