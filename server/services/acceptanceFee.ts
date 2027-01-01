@@ -48,6 +48,7 @@ export function hasStudentPaidAcceptanceFee(state: Record<string, any>, student?
   const latestCorrection = corrections
     .filter((entry: any) =>
       String(entry.studentId) === studentId &&
+      String(entry.status || '').toUpperCase() === 'UNPAID' &&
       (
         String(entry.feeItemId) === `acceptance-${studentId}` ||
         (state.studentFeeObligations || []).some((ob: any) =>
@@ -60,7 +61,7 @@ export function hasStudentPaidAcceptanceFee(state: Record<string, any>, student?
     .sort((left: any, right: any) =>
       Date.parse(String(right.correctedAt || '')) - Date.parse(String(left.correctedAt || ''))
     )[0];
-  const resetAt = latestCorrection && String(latestCorrection.status || '').toUpperCase() === 'UNPAID'
+  const resetAt = latestCorrection
     ? Date.parse(String(latestCorrection.correctedAt || ''))
     : 0;
 
