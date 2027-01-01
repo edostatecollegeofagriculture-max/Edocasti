@@ -9362,7 +9362,7 @@ apiRouter.get(
       p.verificationSource === 'PAYSTACK_SERVER_API' &&
       Boolean(p.verifiedAt)
     );
-    const acceptanceFeePaid = Boolean(student && student.acceptanceFeePaid === true);
+    const acceptanceFeePaid = hasStudentPaidAcceptanceFee(state, student);
     const safePayments = payments.map((payment: any) => {
       const safePayment = { ...payment };
       delete safePayment.credentialHash;
