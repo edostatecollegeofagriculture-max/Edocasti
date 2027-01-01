@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { getPgClient } from '../neon';
 import { db } from '../db';
+import { postgresStudentFeeEvidenceRepository, type PostgresStudentFeeEvidence } from '../persistence/postgresStudentFeeEvidenceRepository';
 
 import {
   getStudentFeesPg,
@@ -48,7 +49,7 @@ export interface VerifiedClearancePayment {
   amount: number;
   verifiedAt: string;
   providerTransactionId: string | null;
-  source: 'STATE_PAYMENTS' | 'MYSQL_RELATIONAL_LEDGER';
+  source: 'STATE_PAYMENTS' | 'MYSQL_RELATIONAL_LEDGER' | 'POSTGRES_RELATIONAL_LEDGER';
 }
 
 export interface StudentClearanceEvaluation {
@@ -499,12 +500,6 @@ async function resolveRelationalAcceptanceFee(
           'ACCEPTANCE_FEE_INVALID_AMOUNT',
           409
         );
-      } {
-        throw new ClearanceError(
-          'The acceptance-fee catalog, schedule and obligation amounts do not match.',
-          'ACCEPTANCE_FEE_AMOUNT_MISMATCH',
-          409
-        );
       }
       return {
         feeCatalogItemId: String(row.catalog_id),
@@ -541,6 +536,50 @@ export async function resolveAcceptanceFeeForStudent(
   return resolveRelationalAcceptanceFee(student);
 }
 
+export function findPostgresVerifiedAcceptancePayment(
+  evidence: PostgresStudentFeeEvidence,
+  student: Record<string, any>,
+  resolution: AcceptanceFeeResolution,
+  reset: Record<string, any> | null
+): VerifiedClearancePayment | null {
+  if (String(evidence.studentId) !== String(student.id)) return null;
+  const matches = evidence.payments.filter((payment) => {
+    if (payment.studentId !== String(student.id) ||
+        payment.evidenceStatus !== 'PAYSTACK_VERIFIED' ||
+        payment.method.toUpperCase() !== 'PAYSTACK' ||
+        !payment.providerReference ||
+        !payment.providerTransactionId ||
+        !payment.verifiedAt ||
+        Math.abs(money(payment.amount) - resolution.obligationAmountDue) > 0.001 ||
+        !paymentOccurredAfterReset({ verifiedAt: payment.verifiedAt }, reset)) {
+      return false;
+    }
+    return payment.allocations.some((allocation) =>
+      allocation.obligationId === resolution.obligationId &&
+      allocation.feeCatalogItemId === resolution.feeCatalogItemId &&
+      Math.abs(money(allocation.amountAllocated) - resolution.obligationAmountDue) <= 0.001
+    );
+  });
+  if (matches.length > 1) {
+    throw new ClearanceError(
+      'Multiple verified PostgreSQL acceptance-fee payments require reconciliation.',
+      'ACCEPTANCE_FEE_PAYMENT_AMBIGUOUS',
+      409
+    );
+  }
+  const payment = matches[0];
+  if (!payment) return null;
+  return {
+    reference: payment.providerReference!,
+    provider: 'Paystack',
+    status: 'VERIFIED',
+    amount: money(payment.amount),
+    verifiedAt: payment.verifiedAt!,
+    providerTransactionId: payment.providerTransactionId,
+    source: 'POSTGRES_RELATIONAL_LEDGER',
+  };
+}
+
 async function findVerifiedPayment(
   state: Record<string, any>,
   student: Record<string, any>,
@@ -561,6 +600,11 @@ async function findVerifiedPayment(
       providerTransactionId: text(legacyPayment.providerTransactionId),
       source: 'STATE_PAYMENTS',
     };
+  }
+  if (adapter === 'postgres') {
+    const evidence = await postgresStudentFeeEvidenceRepository.findByStudentId(String(student.id));
+    const reset = latestAcceptanceReset(state, student, resolution.obligationId);
+    return findPostgresVerifiedAcceptancePayment(evidence, student, resolution, reset);
   }
   if (adapter === 'mysql') {
     const history = await getStudentPaymentHistoryPg(String(student.id));
