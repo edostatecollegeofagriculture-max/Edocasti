@@ -1332,7 +1332,7 @@ const printStudentIdCard = () => {
                         ? (paymentReceiptCms.paymentReceiptBursarSignatureUrl || undefined)
                         : undefined,
                       paymentReceiptCms?.paymentReceiptBursarName || '',
-                      paymentReceiptCms?.paymentReceiptBursarName || 'Festus Ojo (FCA)',
+                      paymentReceiptCms?.paymentReceiptBursarName || '',
                       paymentReceiptCms?.paymentReceiptBursarTitle || ''
                     )}
                     <div className="text-[10px] text-slate-500 mt-2 uppercase tracking-wider">
@@ -1525,10 +1525,10 @@ const printStudentIdCard = () => {
                 <table className="w-full text-xs text-left">
                   <thead className="bg-slate-800 text-white uppercase text-[11px]">
                     <tr>
-                      <th className="p-2.5">{cmsText("transcript.sessionSemester", "Session / Semester")}</th>
+                      <th className="p-2.5">{cmsText("statement.sessionSemester", "Session / Semester")}</th>
                       <th className="p-2.5">{cmsText("statement.code", "Code")}</th>
                       <th className="p-2.5">{cmsText("statement.courseTitle", "Course Title")}</th>
-                      <th className="p-2.5 text-center">{cmsText("transcript.units", "Units")}</th>
+                      <th className="p-2.5 text-center">{cmsText("statement.units", "Units")}</th>
                       <th className="p-2.5 text-center">{cmsText("statement.score", "Score")}</th>
                       <th className="p-2.5 text-center">{cmsText("statement.grade", "Grade")}</th>
                       <th className="p-2.5 text-center">{cmsText("statement.points", "GP")}</th>
