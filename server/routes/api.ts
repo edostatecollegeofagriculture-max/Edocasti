@@ -6933,13 +6933,19 @@ apiRouter.get('/documents/my-documents', authenticateToken, (req: AuthenticatedR
 
   const acceptancePaid = hasStudentPaidAcceptanceFee(state, student);
   const acceptanceAmount = student.acceptanceFeeAmount || resolveAcceptanceFeeAmount(state, student);
+  const feeSummary = buildStudentFeeSummary(state, student);
   const issuedDocs: any[] = [];
   for (const doc of state.issuedDocuments || []) {
     if (doc.studentId !== student.id) continue;
-    const inv = (state.invoices || []).find((i: any) => i.id === doc.invoiceId);
-    const payStatus = inv ? inv.status || 'UNPAID' : 'UNPAID';
+    const feeItem = feeSummary.items.find((item) => item.invoiceId === doc.invoiceId);
+    const hasSettledFee = Boolean(
+      feeItem &&
+      feeItem.balanceRemaining <= 0 &&
+      (feeItem.amountPaid > 0 || feeItem.amountWaived > 0)
+    );
+    const payStatus = feeItem?.status || 'UNPAID';
     const reqAcc = doc.type === 'FINAL_CERTIFICATE';
-    const isUnlocked = payStatus === 'PAID' && (!reqAcc || acceptancePaid);
+    const isUnlocked = hasSettledFee && (!reqAcc || acceptancePaid);
     let publishedResults: any[] | null = null;
     if (isUnlocked) {
       publishedResults = (state.results || [])
