@@ -30,8 +30,6 @@ interface Props {
 export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, settings: currentSettings, studioPreview = false, onStudioSectionSelect }) => {
   const { showAlert } = useAppDialog();
   const docRef = useRef<HTMLDivElement | null>(null);
-  const documentText = React.useMemo(() => { try { return JSON.parse(String((settings as any)?.documentStudioTextJson || '{}')) as Record<string, string>; } catch { return {}; } }, [settings]);
-  const cmsText = (key: string, fallback: string) => String(documentText[key] ?? fallback);
   const [resultSlipSnapshot, setResultSlipSnapshot] = React.useState<any>(null);
   const isCurrentCmsPreview = data?.__currentCmsPreview === true;
   const documentCmsSnapshot =
@@ -46,6 +44,8 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
       : currentSettings,
     [currentSettings, documentCmsSnapshot, isCurrentCmsPreview]
   );
+  const documentText = React.useMemo(() => { try { return JSON.parse(String((settings as any)?.documentStudioTextJson || '{}')) as Record<string, string>; } catch { return {}; } }, [settings]);
+  const cmsText = (key: string, fallback: string) => String(documentText[key] ?? fallback);
   const [resultSlipSnapshotLoading, setResultSlipSnapshotLoading] = React.useState(false);
   const pendingResultSlipAction = useRef<'print' | 'download' | null>(null);
   const handleDownloadRef = useRef<(() => void) | null>(null);
