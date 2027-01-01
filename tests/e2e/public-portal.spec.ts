@@ -148,3 +148,32 @@ test('Super Admin can open Document Studio and inspect templates without saving 
   await expect(page.getByRole('button', { name: 'Save template' })).toBeVisible();
   await expect(page.getByText(/sample preview/i)).toBeVisible();
 });
+
+test('new applicant must pass the server-verified application-fee gate before the form opens', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Sign In' }).first().click();
+  await page.getByRole('button', { name: /Create Fresh Test Applicant/i }).click();
+
+  const emailInput = page.getByLabel('Email Address');
+  const testEmail = await emailInput.inputValue();
+  expect(testEmail).toMatch(/^test\\.applicant\\.\\d+@example\\.com$/);
+
+  await page.getByPlaceholder('e.g. Omoregie Osaretin David').fill('E2E PAYMENT GATE APPLICANT');
+  await page.getByRole('textbox', { name: 'Password' }).fill('TestApplicant123!');
+  await page.getByRole('button', { name: 'Create Account & Proceed' }).click();
+
+  await expect(page.getByText('E2E PAYMENT GATE APPLICANT', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Admissions', exact: true }).first().click();
+
+  const startApplication = page.getByRole('button', { name: 'Start Online Application Form', exact: true });
+  await expect(startApplication).toBeVisible();
+  await startApplication.click();
+
+  await expect(page.getByRole('heading', { name: 'Application Form Fee Payment', exact: true })).toBeVisible();
+  await expect(page.getByText(/application form unlocks only after the server verifies the transaction/i)).toBeVisible();
+  await expect(page.getByRole('button', { name: /Continue to Secure Paystack Checkout/i })).toBeVisible();
+
+  // No application wizard or submission is available before provider verification.
+  await expect(page.getByText(/Online Application Wizard/i)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Submit Application' })).toHaveCount(0);
+});
