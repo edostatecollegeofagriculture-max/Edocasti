@@ -293,6 +293,10 @@ async function main(): Promise<void> {
   assert.equal(rolledBack.rows[0]?.count, 0);
   console.log('[PASS] Audit failure rolls back the attempt insert atomically.');
 
+  // Retire the first attempt so the concurrent-create test can exercise a new key
+  // against the same obligation without violating the one-open-checkout rule.
+  await repository.closePostgresPaystackAttempt(reference, 'ABANDONED', actorUserId, '127.0.0.1');
+
   // Two independent pooled connections race on the same reference/idempotency key.
   const concurrentInput = {
     ...input,
