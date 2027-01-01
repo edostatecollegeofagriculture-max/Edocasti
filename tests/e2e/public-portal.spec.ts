@@ -39,3 +39,43 @@ test('invalid credentials are rejected without opening a browser-native dialog',
   await expect(page.getByRole('heading', { name: 'Portal Sign In' })).toBeVisible();
   expect(nativeDialogSeen).toBe(false);
 });
+
+test('fresh applicant can register, sign in again, and retain the session after reload', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Sign In' }).first().click();
+
+  await page.getByRole('button', { name: /Create Fresh Test Applicant/i }).click();
+  await expect(page.getByRole('heading', { name: 'Create Applicant Account' })).toBeVisible();
+
+  const emailInput = page.getByLabel('Email Address');
+  await expect(emailInput).toBeVisible();
+  const testEmail = await emailInput.inputValue();
+  expect(testEmail).toMatch(/^test\.applicant\.\d+@example\.com$/);
+
+  await page.getByPlaceholder('e.g. Omoregie Osaretin David').fill('E2E TEST APPLICANT');
+  await page.getByRole('textbox', { name: 'Password' }).fill('TestApplicant123!');
+  await page.getByRole('button', { name: 'Create Account & Proceed' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Create Applicant Account' })).toHaveCount(0);
+  await expect(page.getByText('E2E TEST APPLICANT', { exact: true })).toBeVisible();
+  await expect(page.getByText('APPLICANT', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Admissions', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Student Portal', exact: true })).toHaveCount(0);
+
+  // Sign out, then prove the newly-created applicant can authenticate normally.
+  await page.getByTitle('Logout from portal').click();
+  await expect(page.getByRole('button', { name: 'Sign In' }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Sign In' }).first().click();
+  await page.getByLabel('Email Address or Username').fill(testEmail);
+  await page.getByRole('textbox', { name: 'Password' }).fill('TestApplicant123!');
+  await page.getByRole('button', { name: 'Secure Sign In' }).click();
+
+  await expect(page.getByText('E2E TEST APPLICANT', { exact: true })).toBeVisible();
+  await expect(page.getByText('APPLICANT', { exact: true })).toBeVisible();
+
+  // The authenticated session must survive a full browser reload.
+  await page.reload();
+  await expect(page.getByText('E2E TEST APPLICANT', { exact: true })).toBeVisible();
+  await expect(page.getByText('APPLICANT', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Student Portal', exact: true })).toHaveCount(0);
+});
