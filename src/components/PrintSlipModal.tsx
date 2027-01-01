@@ -1055,12 +1055,12 @@ const printStudentIdCard = () => {
               )}
               <div className="pt-4 flex flex-wrap justify-between items-end gap-4 border-t border-slate-200 mt-6">
                 {renderOfficialSignature(
-                  (typeof data.admissionLetterRegistrarSignatureSnapshot === 'string' ? (data.admissionLetterRegistrarSignatureSnapshot || undefined) : settings?.registrarSignatureUrl),
+                  (typeof data.admissionLetterRegistrarSignatureSnapshot === 'string' ? (data.admissionLetterRegistrarSignatureSnapshot || undefined) : undefined),
                   'Registrar',
                   (typeof data.admissionLetterRegistrarNameSnapshot === 'string' && data.admissionLetterRegistrarNameSnapshot.trim()
                     ? data.admissionLetterRegistrarNameSnapshot.trim()
-                    : 'Registrar'),
-                  (typeof data.admissionLetterRegistrarTitleSnapshot === 'string' && data.admissionLetterRegistrarTitleSnapshot.trim() ? data.admissionLetterRegistrarTitleSnapshot.trim() : `Registrar, ${shortName}`)
+                    : ''),
+                  (typeof data.admissionLetterRegistrarTitleSnapshot === 'string' && data.admissionLetterRegistrarTitleSnapshot.trim() ? data.admissionLetterRegistrarTitleSnapshot.trim() : '')
                 )}
                 {renderOfficialStamp(
                   typeof data.admissionLetterSchoolStampSnapshot === 'string'
@@ -1330,10 +1330,10 @@ const printStudentIdCard = () => {
                     {renderOfficialSignature(
                       paymentReceiptCms
                         ? (paymentReceiptCms.paymentReceiptBursarSignatureUrl || undefined)
-                        : settings?.bursarSignatureUrl,
+                        : undefined,
+                      paymentReceiptCms?.paymentReceiptBursarName || '',
                       paymentReceiptCms?.paymentReceiptBursarName || 'Festus Ojo (FCA)',
-                      paymentReceiptCms?.paymentReceiptBursarName || 'Festus Ojo (FCA)',
-                      paymentReceiptCms?.paymentReceiptBursarTitle || 'Bursar / Chief Finance Officer'
+                      paymentReceiptCms?.paymentReceiptBursarTitle || ''
                     )}
                     <div className="text-[10px] text-slate-500 mt-2 uppercase tracking-wider">
                       Authorised Signatory
@@ -1454,14 +1454,14 @@ const printStudentIdCard = () => {
                 {renderOfficialSignature(
                   resultSlipSnapshot?.examOfficer?.signatureUrl || settings?.resultSlipExamOfficerSignatureUrl,
                   '',
-                  resultSlipSnapshot?.examOfficer?.name || settings?.resultSlipExamOfficerName || 'Examination Officer',
-                  resultSlipSnapshot?.examOfficer?.title || settings?.resultSlipExamOfficerTitle || 'Academic Results Authority'
+                  resultSlipSnapshot?.examOfficer?.name || settings?.resultSlipExamOfficerName || '',
+                  resultSlipSnapshot?.examOfficer?.title || settings?.resultSlipExamOfficerTitle || ''
                 )}
                 {renderOfficialSignature(
                   resultSlipSnapshot?.registrar?.signatureUrl || settings?.resultSlipRegistrarSignatureUrl,
                   '',
-                  resultSlipSnapshot?.registrar?.name || settings?.resultSlipRegistrarName || 'College Registrar',
-                  resultSlipSnapshot?.registrar?.title || settings?.resultSlipRegistrarTitle || 'Registrar'
+                  resultSlipSnapshot?.registrar?.name || settings?.resultSlipRegistrarName || '',
+                  resultSlipSnapshot?.registrar?.title || settings?.resultSlipRegistrarTitle || ''
                 )}
                 {renderSnapshotStamp(resultSlipSnapshot, settings?.resultSlipSchoolStampUrl)}
                 {(resultSlipSnapshot?.footer || settings?.resultSlipFooter) && (
@@ -1681,9 +1681,9 @@ const printStudentIdCard = () => {
               <div className="pt-4 flex flex-wrap justify-between items-end gap-4 border-t border-slate-200">
                 {renderOfficialSignature(
                   isCurrentCmsPreview ? settings?.transcriptRegistrarSignatureUrl : (transcriptBranding ? transcriptBranding.registrar?.signatureUrl : (settings?.transcriptRegistrarSignatureUrl || settings?.registrarSignatureUrl)),
-                  'Barr. I. Edokpayi',
-                  isCurrentCmsPreview ? (settings?.transcriptRegistrarName || '') : (transcriptBranding?.registrar?.name || settings?.transcriptRegistrarName || 'Barr. Itohan Edokpayi'),
-                  isCurrentCmsPreview ? (settings?.transcriptRegistrarTitle || '') : (transcriptBranding?.registrar?.title || settings?.transcriptRegistrarTitle || 'College Registrar')
+                  '',
+                  isCurrentCmsPreview ? (settings?.transcriptRegistrarName || '') : (transcriptBranding?.registrar?.name || settings?.transcriptRegistrarName || ''),
+                  isCurrentCmsPreview ? (settings?.transcriptRegistrarTitle || '') : (transcriptBranding?.registrar?.title || settings?.transcriptRegistrarTitle || '')
                 )}
                 {renderSnapshotStamp(
                   isCurrentCmsPreview ? { schoolStampUrl: settings?.transcriptSchoolStampUrl } : transcriptBranding,
@@ -1691,9 +1691,9 @@ const printStudentIdCard = () => {
                 )}
                 {renderOfficialSignature(
                   isCurrentCmsPreview ? settings?.transcriptRectorSignatureUrl : (transcriptBranding ? transcriptBranding.rector?.signatureUrl : (settings?.transcriptRectorSignatureUrl || settings?.rectorSignatureUrl)),
-                  'Prof. P. O. Aghimien',
-                  isCurrentCmsPreview ? (settings?.transcriptRectorName || '') : (transcriptBranding?.rector?.name || settings?.transcriptRectorName || 'Prof. Patrick O. Aghimien'),
-                  isCurrentCmsPreview ? (settings?.transcriptRectorTitle || '') : (transcriptBranding?.rector?.title || settings?.transcriptRectorTitle || 'Rector / Provost')
+                  '',
+                  isCurrentCmsPreview ? (settings?.transcriptRectorName || '') : (transcriptBranding?.rector?.name || settings?.transcriptRectorName || ''),
+                  isCurrentCmsPreview ? (settings?.transcriptRectorTitle || '') : (transcriptBranding?.rector?.title || settings?.transcriptRectorTitle || '')
                 )}
               </div>
             </div>
@@ -1750,9 +1750,9 @@ const printStudentIdCard = () => {
               <div className="pt-6 flex flex-wrap justify-between items-end gap-4 border-t border-slate-300">
                 {renderOfficialSignature(
                   isCurrentCmsPreview ? settings?.finalCertificateRectorSignatureUrl : (certificateBranding ? certificateBranding.rector?.signatureUrl : (settings?.finalCertificateRectorSignatureUrl || settings?.rectorSignatureUrl)),
-                  'Prof. P. O. Aghimien',
-                  isCurrentCmsPreview ? (settings?.finalCertificateRectorName || '') : (certificateBranding?.rector?.name || settings?.finalCertificateRectorName || 'Prof. Patrick O. Aghimien'),
-                  isCurrentCmsPreview ? (settings?.finalCertificateRectorTitle || '') : (certificateBranding?.rector?.title || settings?.finalCertificateRectorTitle || 'Rector / Provost')
+                  '',
+                  isCurrentCmsPreview ? (settings?.finalCertificateRectorName || '') : (certificateBranding?.rector?.name || settings?.finalCertificateRectorName || ''),
+                  isCurrentCmsPreview ? (settings?.finalCertificateRectorTitle || '') : (certificateBranding?.rector?.title || settings?.finalCertificateRectorTitle || '')
                 )}
                 {renderSnapshotStamp(
                   isCurrentCmsPreview ? { schoolStampUrl: settings?.finalCertificateSchoolStampUrl } : certificateBranding,
@@ -1760,9 +1760,9 @@ const printStudentIdCard = () => {
                 )}
                 {renderOfficialSignature(
                   isCurrentCmsPreview ? settings?.finalCertificateRegistrarSignatureUrl : (certificateBranding ? certificateBranding.registrar?.signatureUrl : (settings?.finalCertificateRegistrarSignatureUrl || settings?.registrarSignatureUrl)),
-                  'Barr. I. Edokpayi',
-                  isCurrentCmsPreview ? (settings?.finalCertificateRegistrarName || '') : (certificateBranding?.registrar?.name || settings?.finalCertificateRegistrarName || 'Barr. Itohan Edokpayi'),
-                  isCurrentCmsPreview ? (settings?.finalCertificateRegistrarTitle || '') : (certificateBranding?.registrar?.title || settings?.finalCertificateRegistrarTitle || 'College Registrar')
+                  '',
+                  isCurrentCmsPreview ? (settings?.finalCertificateRegistrarName || '') : (certificateBranding?.registrar?.name || settings?.finalCertificateRegistrarName || ''),
+                  isCurrentCmsPreview ? (settings?.finalCertificateRegistrarTitle || '') : (certificateBranding?.registrar?.title || settings?.finalCertificateRegistrarTitle || '')
                 )}
               </div>
             </div>
