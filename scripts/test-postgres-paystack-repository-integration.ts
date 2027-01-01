@@ -281,14 +281,14 @@ async function main(): Promise<void> {
   // Prove a failure in the audit write rolls back the preceding attempt insert.
   await pool.query(`
     CREATE FUNCTION integration_reject_paystack_audit() RETURNS trigger
-    LANGUAGE plpgsql AS $
+    LANGUAGE plpgsql AS $integration$
     BEGIN
       IF NEW.action = 'PAYSTACK_ATTEMPT_CREATED' THEN
         RAISE EXCEPTION 'intentional integration rollback test';
       END IF;
       RETURN NEW;
     END;
-    $;
+    $integration$;
     CREATE TRIGGER integration_reject_paystack_audit
       BEFORE INSERT ON fee_audit_logs
       FOR EACH ROW EXECUTE FUNCTION integration_reject_paystack_audit();
