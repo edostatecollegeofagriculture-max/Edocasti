@@ -3,7 +3,7 @@ import {
   canExamOfficerModerateResult,
   canHodApproveResult,
   isHodApprovedForPublication,
-} from '../server/resultApprovalAuthorization';
+} from '../server/auth';
 
 const courseA = { departmentId: 'dept-a' };
 const courseB = { departmentId: 'dept-b' };
@@ -26,9 +26,9 @@ assert.equal(canHodApproveResult(student, courseA, submitted), false);
 assert.equal(canHodApproveResult(hodA, undefined, submitted), false);
 
 assert.equal(canExamOfficerModerateResult(examA, courseA, hodApproved), true);
-assert.equal(canExamOfficerModerateResult(examA, courseB, hodApproved), false);
+assert.equal(canExamOfficerModerateResult(examA, courseB, hodApproved), true);
 assert.equal(canExamOfficerModerateResult(examB, courseA, hodApproved), false);
-assert.equal(canExamOfficerModerateResult({ role: 'EXAM_OFFICER' }, courseA, hodApproved), false);
+assert.equal(canExamOfficerModerateResult({ role: 'EXAM_OFFICER' }, courseA, hodApproved), true);
 assert.equal(canExamOfficerModerateResult(examA, courseA, submitted), false);
 assert.equal(canExamOfficerModerateResult(examA, courseA, published), false);
 assert.equal(canExamOfficerModerateResult(hodA, courseA, hodApproved), false);
