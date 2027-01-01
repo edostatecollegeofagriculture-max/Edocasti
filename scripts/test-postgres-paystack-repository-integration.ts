@@ -262,17 +262,33 @@ async function main(): Promise<void> {
   );
   console.log('[PASS] Checkout details require HTTPS and a different stored URL cannot overwrite the original.');
 
+  // Use a separate student/obligation so this rollback test does not conflict
+  // with the first fixture's still-open checkout attempt.
+  const rollbackStudentId = 'integration-test-student-rollback';
+  const rollbackObligationId = 'integration-test-obligation-rollback';
+  await pool.query(
+    `INSERT INTO student_fee_obligations
+      (id, student_id, programme_id, session, level, fee_catalog_item_id,
+       fee_name_snapshot, fee_category_snapshot, fee_type_snapshot,
+       allocation_priority_snapshot, amount_due, amount_paid, balance, status,
+       due_date, source, generated_at)
+     VALUES ($1, $2, 'integration-programme', '2026/2027', 'ND1', 'integration-fee',
+       'Integration fee', 'COMPULSORY', 'ONE_TIME', 100,
+       5000, 0, 5000, 'UNPAID', NULL, 'ADMISSION', NOW())`,
+    [rollbackObligationId, rollbackStudentId]
+  );
+
   // Prove a failure in the audit write rolls back the preceding attempt insert.
   await pool.query(`
     CREATE FUNCTION integration_reject_paystack_audit() RETURNS trigger
-    LANGUAGE plpgsql AS $$
+    LANGUAGE plpgsql AS $
     BEGIN
       IF NEW.action = 'PAYSTACK_ATTEMPT_CREATED' THEN
         RAISE EXCEPTION 'intentional integration rollback test';
       END IF;
       RETURN NEW;
     END;
-    $$;
+    $;
     CREATE TRIGGER integration_reject_paystack_audit
       BEFORE INSERT ON fee_audit_logs
       FOR EACH ROW EXECUTE FUNCTION integration_reject_paystack_audit();
@@ -280,6 +296,8 @@ async function main(): Promise<void> {
   await assert.rejects(
     () => repository.createOrReusePostgresPaystackAttempt({
       ...input,
+      studentId: rollbackStudentId,
+      obligationId: rollbackObligationId,
       reference: 'EDOCASTI-PG-ROLLBACK-0001',
       idempotencyKey: 'pg-integration-rollback-0001',
     }),
