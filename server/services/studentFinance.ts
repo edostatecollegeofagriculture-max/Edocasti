@@ -1013,14 +1013,6 @@ const paidItems = items.filter((item) => item.balanceRemaining <= 0);
   const compulsoryItems = items.filter((i) => i.isCompulsory);
   const totalOutstandingCompulsory = sumBy(compulsoryItems, (i) => i.balanceRemaining);
   const acceptanceItem = items.find((i) => i.sourceType === 'ACCEPTANCE');
-  const acceptanceCorrection = acceptanceItem
-  ? feeStatusCorrections.find(
-      (entry: any) =>
-        String(entry.studentId) === String(student.id) &&
-        String(entry.feeItemId) === String(acceptanceItem.id)
-    )
-  : undefined;
-
 const acceptanceFeePaid = Boolean(
   acceptanceItem &&
   acceptanceItem.amountDue > 0 &&
