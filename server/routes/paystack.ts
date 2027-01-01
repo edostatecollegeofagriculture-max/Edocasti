@@ -831,8 +831,17 @@ const feeItem = feeItemId
         ? 'A local simulated payment attempt was created. Completion is handled by the EDOCASTI backend and is not a Paystack transaction.'
         : undefined,
     });
-  } catch (error) {
+  } catch (error: any) {
     if (stateRef && stateBefore) restoreApplicationState(stateRef, stateBefore);
+    const statusCode = Number(error?.statusCode);
+    if (statusCode === 409) {
+      return res.status(409).json({
+        success: false,
+        code: String(error?.code || 'PAYSTACK_ATTEMPT_CONFLICT'),
+        message: String(error?.message || 'The Paystack checkout conflicts with an existing attempt.'),
+        paymentRecorded: false,
+      });
+    }
     console.error('[EDOCASTI] Payment initialization failed:', error instanceof Error ? error.message : 'Unknown error');
     return res.status(503).json({
       success: false,
