@@ -23,7 +23,7 @@ import {
 
 const documentsV2Router = Router();
 
-function resolveConfiguredSigner(state: Record<string, any>, userIdSetting: string, role: string, _fallbackTitle: string) {
+function resolveConfiguredSigner(state: Record<string, any>, userIdSetting: string, role: string) {
   const configuredId = String(state.settings?.[userIdSetting] || '').trim();
   const users = Array.isArray(state.users) ? state.users : [];
   const eligible = (user: any) => user && String(user.role || '').toUpperCase() === role && user.isActive !== false && !user.isLocked && String(user.fullName || '').trim();
@@ -582,10 +582,10 @@ documentsV2Router.post(
             template: brandingSettings.statementOfResultTemplate || '',
             footer: brandingSettings.statementOfResultFooter || '',
             registrar: {
-              ...resolveConfiguredSigner(state, 'statementOfResultRegistrarUserId', 'REGISTRAR', 'Registrar'),
+              ...resolveConfiguredSigner(state, 'statementOfResultRegistrarUserId', 'REGISTRAR'),
             },
             examOfficer: {
-              ...resolveConfiguredSigner(state, 'statementOfResultExamOfficerUserId', 'EXAM_OFFICER', 'Examination Officer'),
+              ...resolveConfiguredSigner(state, 'statementOfResultExamOfficerUserId', 'EXAM_OFFICER'),
             },
             schoolStampUrl: brandingSettings.statementOfResultSchoolStampUrl || '',
           }
@@ -594,10 +594,10 @@ documentsV2Router.post(
             template: brandingSettings.transcriptTemplate || '',
             footer: brandingSettings.transcriptFooter || '',
             registrar: {
-              ...resolveConfiguredSigner(state, 'transcriptRegistrarUserId', 'REGISTRAR', 'Registrar'),
+              ...resolveConfiguredSigner(state, 'transcriptRegistrarUserId', 'REGISTRAR'),
             },
             rector: {
-              ...resolveConfiguredSigner(state, 'transcriptRectorUserId', 'RECTOR', 'Rector'),
+              ...resolveConfiguredSigner(state, 'transcriptRectorUserId', 'RECTOR'),
             },
             schoolStampUrl: brandingSettings.transcriptSchoolStampUrl || '',
           }
@@ -605,10 +605,10 @@ documentsV2Router.post(
             template: brandingSettings.finalCertificateTemplate || '',
             footer: brandingSettings.finalCertificateFooter || '',
             registrar: {
-              ...resolveConfiguredSigner(state, 'finalCertificateRegistrarUserId', 'REGISTRAR', 'Registrar'),
+              ...resolveConfiguredSigner(state, 'finalCertificateRegistrarUserId', 'REGISTRAR'),
             },
             rector: {
-              ...resolveConfiguredSigner(state, 'finalCertificateRectorUserId', 'RECTOR', 'Rector'),
+              ...resolveConfiguredSigner(state, 'finalCertificateRectorUserId', 'RECTOR'),
             },
             schoolStampUrl: brandingSettings.finalCertificateSchoolStampUrl || '',
           };
@@ -753,10 +753,10 @@ documentsV2Router.post(
           template: settings.statementOfResultTemplate || '',
           footer: settings.statementOfResultFooter || '',
           registrar: {
-            ...resolveConfiguredSigner(state, 'statementOfResultRegistrarUserId', 'REGISTRAR', 'Registrar'),
+            ...resolveConfiguredSigner(state, 'statementOfResultRegistrarUserId', 'REGISTRAR'),
           },
           examOfficer: {
-            ...resolveConfiguredSigner(state, 'statementOfResultExamOfficerUserId', 'EXAM_OFFICER', 'Examination Officer'),
+            ...resolveConfiguredSigner(state, 'statementOfResultExamOfficerUserId', 'EXAM_OFFICER'),
           },
           schoolStampUrl: settings.statementOfResultSchoolStampUrl || '',
         }
@@ -765,10 +765,10 @@ documentsV2Router.post(
           template: settings.transcriptTemplate || '',
           footer: settings.transcriptFooter || '',
           registrar: {
-            ...resolveConfiguredSigner(state, 'transcriptRegistrarUserId', 'REGISTRAR', 'Registrar'),
+            ...resolveConfiguredSigner(state, 'transcriptRegistrarUserId', 'REGISTRAR'),
           },
           rector: {
-            ...resolveConfiguredSigner(state, 'transcriptRectorUserId', 'RECTOR', 'Rector'),
+            ...resolveConfiguredSigner(state, 'transcriptRectorUserId', 'RECTOR'),
           },
           schoolStampUrl: settings.transcriptSchoolStampUrl || '',
         }
@@ -776,10 +776,10 @@ documentsV2Router.post(
           template: settings.finalCertificateTemplate || '',
           footer: settings.finalCertificateFooter || '',
           registrar: {
-            ...resolveConfiguredSigner(state, 'finalCertificateRegistrarUserId', 'REGISTRAR', 'Registrar'),
+            ...resolveConfiguredSigner(state, 'finalCertificateRegistrarUserId', 'REGISTRAR'),
           },
           rector: {
-            ...resolveConfiguredSigner(state, 'finalCertificateRectorUserId', 'RECTOR', 'Rector'),
+            ...resolveConfiguredSigner(state, 'finalCertificateRectorUserId', 'RECTOR'),
           },
           schoolStampUrl: settings.finalCertificateSchoolStampUrl || '',
         };
@@ -1024,10 +1024,10 @@ documentsV2Router.post(
         template: settings.resultSlipTemplate || '',
         footer: settings.resultSlipFooter || '',
         registrar: {
-          ...resolveConfiguredSigner(state, 'resultSlipRegistrarUserId', 'REGISTRAR', 'Registrar'),
+          ...resolveConfiguredSigner(state, 'resultSlipRegistrarUserId', 'REGISTRAR'),
         },
         examOfficer: {
-          ...resolveConfiguredSigner(state, 'resultSlipExamOfficerUserId', 'EXAM_OFFICER', 'Examination Officer'),
+          ...resolveConfiguredSigner(state, 'resultSlipExamOfficerUserId', 'EXAM_OFFICER'),
         },
         schoolStampUrl: settings.resultSlipSchoolStampUrl || '',
       };
