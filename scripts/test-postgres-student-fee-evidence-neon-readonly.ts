@@ -99,12 +99,18 @@ async function main(): Promise<void> {
     console.log('[PASS] Neon endpoint database, role and read-only session identity verified.');
 
     const client = await pool.connect();
+    let transactionOpen = false;
     try {
       await client.query('BEGIN');
+      transactionOpen = true;
       const readOnly = await client.query('SHOW transaction_read_only');
       assert.equal(readOnly.rows[0]?.transaction_read_only, 'on');
       await client.query('ROLLBACK');
+      transactionOpen = false;
     } finally {
+      if (transactionOpen) {
+        await client.query('ROLLBACK').catch(() => undefined);
+      }
       client.release();
     }
     console.log('[PASS] PostgreSQL enforces read-only transactions for this test connection.');
