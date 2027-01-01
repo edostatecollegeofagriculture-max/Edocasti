@@ -975,7 +975,7 @@ const printStudentIdCard = () => {
 
               <div className="text-center py-2">
                 <h2 className="text-lg font-bold text-slate-900 uppercase underline tracking-wide">
-                  Provisional Offer of Admission ({admissionSession})
+                  {settings?.admissionLetterHeading || 'Provisional Offer of Admission'} ({admissionSession})
                 </h2>
               </div>
 
@@ -1366,7 +1366,7 @@ const printStudentIdCard = () => {
             <div className="mt-6 space-y-4 text-slate-800 text-sm">
               <div className="text-center py-1">
                 <h2 className="text-base font-bold text-slate-900 uppercase underline">
-                  Official Statement of Academic Results
+                  {settings?.resultSlipHeading || 'Official Statement of Academic Results'}
                 </h2>
                 {(isCurrentCmsPreview ? (settings?.resultSlipTemplate || 'This result slip presents the approved academic results for {{fullName}} ({{matricNumber}}) for {{semester}} semester, {{session}} session.') : resultSlipSnapshot?.template || '').trim() && (
                   <div className="my-3 text-sm text-slate-700 whitespace-pre-line" data-studio-section="body">
@@ -1478,7 +1478,7 @@ const printStudentIdCard = () => {
                   Office of the College Registrar
                 </p>
                 <h2 className="text-xl font-black text-slate-900 uppercase mt-1">
-                  Official Statement of Result
+                  {settings?.statementOfResultHeading || 'Official Statement of Result'}
                 </h2>
                 <p className="text-xs font-mono text-slate-600 mt-1">
                   Reference: <strong>{isCurrentCmsPreview ? 'PREVIEW ONLY' : (data.documentNumber || '-')}</strong>
@@ -1590,7 +1590,7 @@ const printStudentIdCard = () => {
                     Office of the Registrar • Academic Records Division
                   </span>
                   <h2 className="text-xl font-black text-slate-900 uppercase mt-0.5">
-                    Official Academic Transcript
+                    {settings?.transcriptHeading || 'Official Academic Transcript'}
                   </h2>
                   <p className="text-xs font-mono text-slate-600">
                     Transcript Ref: <strong>{isCurrentCmsPreview ? 'PREVIEW ONLY' : data.documentNumber}</strong>
@@ -1713,7 +1713,7 @@ const printStudentIdCard = () => {
                   By Authority of the Academic Board
                 </p>
                 <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight uppercase">
-                  Final Graduation Certificate
+                  {settings?.finalCertificateHeading || 'Final Graduation Certificate'}
                 </h2>
                 <p className="text-xs text-slate-600">This is to certify that</p>
                 <div className="text-2xl font-black text-emerald-900 uppercase tracking-wide py-1 border-b-2 border-amber-400 inline-block px-6">
