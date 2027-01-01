@@ -3885,11 +3885,19 @@ apiRouter.patch(
         String(user.fullName || '').trim()
       );
 
-      app.admissionLetterRegistrarNameSnapshot =
-        String(activeRegistrar?.fullName || '').trim();
+      const configuredRegistrarId = String(state.settings?.admissionLetterRegistrarUserId || '');
+      const assignedRegistrar = (state.users || []).find((user: any) =>
+        user.id === configuredRegistrarId &&
+        String(user.role || '').toUpperCase() === 'REGISTRAR' &&
+        user.isActive !== false &&
+        !user.isLocked &&
+        String(user.fullName || '').trim()
+      ) || activeRegistrar;
 
-      app.admissionLetterRegistrarSignatureSnapshot =
-        String(state.settings?.registrarSignatureUrl || '');
+      app.admissionLetterRegistrarUserIdSnapshot = String(assignedRegistrar?.id || '');
+      app.admissionLetterRegistrarNameSnapshot = String(assignedRegistrar?.fullName || '').trim();
+      app.admissionLetterRegistrarTitleSnapshot = String(assignedRegistrar?.designation || 'Registrar').trim();
+      app.admissionLetterRegistrarSignatureSnapshot = String(assignedRegistrar?.signatureUrl || '');
       app.admissionLetterSchoolStampSnapshot =
         String(state.settings?.schoolStampUrl || '');
 
@@ -4385,8 +4393,14 @@ apiRouter.get('/students/me/id-card', authenticateToken, async (req: Authenticat
     ipAddress: clientIp(req),
   });
 
-  const registrarDisplayName = String((state.users || []).find((u: any) => u.role === 'REGISTRAR' && String(u.fullName || '').trim())?.fullName || '');
-  const rectorDisplayName = String((state.users || []).find((u: any) => u.role === 'RECTOR' && String(u.fullName || '').trim())?.fullName || '');
+  const configuredRegistrarId = String(state.settings?.studentIdCardRegistrarUserId || '');
+  const configuredRectorId = String(state.settings?.studentIdCardRectorUserId || '');
+  const registrarUser = (state.users || []).find((u: any) => u.id === configuredRegistrarId && u.role === 'REGISTRAR' && u.isActive !== false && !u.isLocked) ||
+    (state.users || []).find((u: any) => u.role === 'REGISTRAR' && u.isActive !== false && !u.isLocked);
+  const rectorUser = (state.users || []).find((u: any) => u.id === configuredRectorId && u.role === 'RECTOR' && u.isActive !== false && !u.isLocked) ||
+    (state.users || []).find((u: any) => u.role === 'RECTOR' && u.isActive !== false && !u.isLocked);
+  const registrarDisplayName = String(registrarUser?.fullName || '');
+  const rectorDisplayName = String(rectorUser?.fullName || '');
   const brandingSnapshotKey = [String(student.id), String(student.matricNumber || '')].join('|');
   const brandingSnapshots = Array.isArray(state.documentBrandingSnapshots)
     ? state.documentBrandingSnapshots
@@ -4407,10 +4421,12 @@ apiRouter.get('/students/me/id-card', authenticateToken, async (req: Authenticat
       matricNumber: String(student.matricNumber || ''),
       registrarDisplayName,
       rectorDisplayName,
-      registrarTitle: String(brandingSettings.studentIdCardRegistrarTitle || 'College Registrar'),
-      rectorTitle: String(brandingSettings.studentIdCardRectorTitle || 'Rector / Provost'),
-      registrarSignatureUrl: String(brandingSettings.studentIdCardRegistrarSignatureUrl || ''),
-      rectorSignatureUrl: String(brandingSettings.studentIdCardRectorSignatureUrl || ''),
+      registrarUserId: String(registrarUser?.id || ''),
+      rectorUserId: String(rectorUser?.id || ''),
+      registrarTitle: String(registrarUser?.designation || 'College Registrar'),
+      rectorTitle: String(rectorUser?.designation || 'Rector / Provost'),
+      registrarSignatureUrl: String(registrarUser?.signatureUrl || ''),
+      rectorSignatureUrl: String(rectorUser?.signatureUrl || ''),
       schoolStampUrl: String(brandingSettings.studentIdCardSchoolStampUrl || ''),
       template: String(brandingSettings.studentIdCardTemplate || ''),
       footer: String(brandingSettings.studentIdCardFooter || ''),
