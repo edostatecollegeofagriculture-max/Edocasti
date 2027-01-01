@@ -9192,7 +9192,7 @@ apiRouter.post(
       db.logAudit({
         userId: req.user?.id || null,
         userEmail: email,
-        action: 'APPLICATION_FEE_PAYSTACK_INITIALIZED',
+        action: mockProviderEnabled ? 'APPLICATION_FEE_PAYSTACK_TEST_MOCK_INITIALIZED' : 'APPLICATION_FEE_PAYSTACK_INITIALIZED',
         resource: 'APPLICATION_PAYMENT',
         details: { reference: payment.reference, level, amount, currency: 'NGN', feeCatalogItemId, feeCodeSnapshot },
         ipAddress: clientIp(req),
