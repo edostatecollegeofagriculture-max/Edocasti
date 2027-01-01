@@ -999,23 +999,6 @@ paystackRouter.get('/verify/:reference', authenticateToken, async (req: Authenti
       }
       return res.json({ success: true, status: 'VERIFIED', paymentRecorded: true, reference, payment: result.payment, message: result.message });
     }
-    if (db.getDatabaseAdapter() === 'postgres') {
-      const attempt = await getPostgresPaystackAttempt(reference);
-      if (!attempt) return res.status(200).json({ success: true, received: true, processed: false, reason: 'No matching PostgreSQL Paystack attempt.' });
-      if (attempt.status === 'VERIFIED') return res.status(200).json({ success: true, received: true, processed: true, alreadyProcessed: true });
-      if (attempt.status !== 'PENDING') return res.status(200).json({ success: true, received: true, processed: false, reason: 'Attempt is closed.' });
-      const transaction = await verifyPaystackTransaction(reference, config);
-      if (String(transaction.status || '').toLowerCase() !== 'success') {
-        return res.status(200).json({ success: true, received: true, processed: false, reason: 'Provider verification is not yet successful.' });
-      }
-      const result = await settleVerifiedPostgresPayment(reference, transaction, config.mode);
-      if (!result.ok) {
-        console.error('[EDOCASTI] PostgreSQL Paystack webhook reconciliation required:', result.message);
-        return res.status(200).json({ success: true, received: true, processed: false, reason: 'Manual reconciliation required.' });
-      }
-      return res.status(200).json({ success: true, received: true, processed: true, alreadyProcessed: Boolean(result.alreadyProcessed) });
-    }
-
     if (db.getDatabaseAdapter() === 'mysql') {
       const relationalAttempt=await getRelationalPaystackAttempt(reference);
       if(!relationalAttempt||String(relationalAttempt.student_id)!==String(student.id))return res.status(404).json({success:false,message:'Payment attempt not found.'});
@@ -1263,6 +1246,62 @@ paystackRouter.post('/webhook', async (req: any, res: Response) => {
       const result=await settleVerifiedMysqlPayment(reference,transaction,config.mode);
       if(!result.ok){console.error('[EDOCASTI] MySQL Paystack webhook reconciliation required:',result.message);return res.status(200).json({success:true,received:true,processed:false,reason:'Manual reconciliation required.'});}
       return res.status(200).json({success:true,received:true,processed:true,alreadyProcessed:Boolean(result.alreadyProcessed)});
+    }
+
+    if (db.getDatabaseAdapter() === 'postgres') {
+      const attempt = await getPostgresPaystackAttempt(reference);
+      if (!attempt) {
+        return res.status(200).json({
+          success: true,
+          received: true,
+          processed: false,
+          reason: 'No matching PostgreSQL Paystack attempt.',
+        });
+      }
+      if (attempt.status === 'VERIFIED') {
+        return res.status(200).json({
+          success: true,
+          received: true,
+          processed: true,
+          alreadyProcessed: true,
+        });
+      }
+      if (attempt.status !== 'PENDING') {
+        return res.status(200).json({
+          success: true,
+          received: true,
+          processed: false,
+          reason: 'Attempt is closed.',
+        });
+      }
+
+      // The signed webhook is only a notification. Independently verify the
+      // transaction with Paystack before accepting any payment evidence.
+      const transaction = await verifyPaystackTransaction(reference, config);
+      if (String(transaction.status || '').toLowerCase() !== 'success') {
+        return res.status(200).json({
+          success: true,
+          received: true,
+          processed: false,
+          reason: 'Provider verification is not yet successful.',
+        });
+      }
+      const result = await settleVerifiedPostgresPayment(reference, transaction, config.mode);
+      if (!result.ok) {
+        console.error('[EDOCASTI] PostgreSQL Paystack webhook reconciliation required:', result.message);
+        return res.status(200).json({
+          success: true,
+          received: true,
+          processed: false,
+          reason: 'Manual reconciliation required.',
+        });
+      }
+      return res.status(200).json({
+        success: true,
+        received: true,
+        processed: true,
+        alreadyProcessed: Boolean(result.alreadyProcessed),
+      });
     }
 
     const state = db.getState();
