@@ -178,12 +178,12 @@ export const StudentIdCard: React.FC<Props> = ({
             className="absolute inset-0 overflow-hidden rounded-2xl border border-emerald-700 bg-gradient-to-br from-emerald-950 via-emerald-900 to-slate-950 text-white shadow-2xl flex flex-col"
           >
             <div className="absolute -right-12 -bottom-16 opacity-[0.08] pointer-events-none">
-              <SchoolLogo size={240} variant="watermark" />
+              <SchoolLogo size={240} variant="watermark" settingsOverride={settings as unknown as Record<string, any>} />
             </div>
 
             <div className="relative z-10 flex items-center gap-3 px-4 py-3 border-b border-white/15 bg-black/10">
               <div className="w-12 h-12 shrink-0 rounded-xl bg-white p-1.5 flex items-center justify-center shadow-md">
-                <SchoolLogo size={40} />
+                <SchoolLogo size={40} settingsOverride={settings as unknown as Record<string, any>} />
               </div>
 
               <div
@@ -279,7 +279,7 @@ export const StudentIdCard: React.FC<Props> = ({
             className="absolute inset-0 overflow-hidden rounded-2xl border border-emerald-200 bg-gradient-to-br from-white via-white to-emerald-50 text-slate-900 shadow-2xl flex flex-col"
           >
             <div className="absolute -right-10 -bottom-12 opacity-[0.045] pointer-events-none">
-              <SchoolLogo size={220} variant="watermark" />
+              <SchoolLogo size={220} variant="watermark" settingsOverride={settings as unknown as Record<string, any>} />
             </div>
 
             <div className="relative z-10 flex items-center justify-between gap-2 bg-emerald-950 text-white px-4 py-3 border-b border-amber-400/40">
