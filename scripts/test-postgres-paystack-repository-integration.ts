@@ -375,6 +375,21 @@ async function main(): Promise<void> {
     'verified currency mismatch'
   );
 
+  await assert.rejects(
+    () => repository.settleVerifiedPostgresPaystackAttempt({
+      ...settlementInput,
+      studentId: 'another-student',
+    }),
+    (error: any) => error?.statusCode === 403
+  );
+  await assert.rejects(
+    () => repository.settleVerifiedPostgresPaystackAttempt({
+      ...settlementInput,
+      providerTransactionId: '0',
+    }),
+    /positive PostgreSQL BIGINT/
+  );
+
   const concurrentSettlements = await Promise.all([
     repository.settleVerifiedPostgresPaystackAttempt(settlementInput),
     repository.settleVerifiedPostgresPaystackAttempt(settlementInput),
@@ -556,6 +571,21 @@ async function main(): Promise<void> {
     'closed attempt downgrade'
   );
   console.log('[PASS] Closing is idempotent; closed attempts cannot be reopened or downgraded.');
+  await expectConflict(
+    () => repository.settleVerifiedPostgresPaystackAttempt({
+      reference: concurrentInput.reference,
+      studentId,
+      providerTransactionId: '7001999',
+      amount: 5000,
+      currency: 'NGN',
+      email: 'student@example.invalid',
+      mode: 'test',
+      verifiedAt: new Date('2027-01-01T12:00:00.000Z'),
+    }),
+    'abandoned attempt settlement'
+  );
+  console.log('[PASS] Abandoned attempts and invalid provider evidence cannot settle.');
+
 
   const auditCount = await pool.query(
     `SELECT COUNT(*)::int AS count FROM fee_audit_logs
