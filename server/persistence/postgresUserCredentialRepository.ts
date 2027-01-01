@@ -105,7 +105,7 @@ const ATTEMPT_STATE_RETURNING = `
 
 function normalizeEmailCandidates(email: string): string[] {
   const value = requiredText(email, 'email').trim().toLowerCase();
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value)) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
     throw new Error('[EDOCASTI] PostgreSQL authentication email is invalid.');
   }
   const primaryDomain = value.replace('@edocas.edu.ng', '@edocasti.edu.ng');
