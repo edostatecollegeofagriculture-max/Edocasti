@@ -362,6 +362,10 @@ async function main(): Promise<void> {
     () => repository.settleVerifiedPostgresPaystackAttempt({ ...settlementInput, amount: 7499 }),
     'verified amount mismatch'
   );
+  await assert.rejects(
+    () => repository.settleVerifiedPostgresPaystackAttempt({ ...settlementInput, amount: 7500.001 }),
+    /valid amount with at most two decimal places/
+  );
   await expectConflict(
     () => repository.settleVerifiedPostgresPaystackAttempt({ ...settlementInput, mode: 'live' }),
     'verified mode mismatch'
@@ -386,6 +390,13 @@ async function main(): Promise<void> {
     () => repository.settleVerifiedPostgresPaystackAttempt({
       ...settlementInput,
       providerTransactionId: '0',
+    }),
+    /positive PostgreSQL BIGINT/
+  );
+  await assert.rejects(
+    () => repository.settleVerifiedPostgresPaystackAttempt({
+      ...settlementInput,
+      providerTransactionId: 'not-a-number',
     }),
     /positive PostgreSQL BIGINT/
   );
