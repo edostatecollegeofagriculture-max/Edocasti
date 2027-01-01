@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const repository = fs.readFileSync(
+  path.resolve(process.cwd(), 'server/services/postgresPaystackRepository.ts'),
+  'utf8'
+);
+const migration = fs.readFileSync(
+  path.resolve(process.cwd(), 'database/migrations/017_paystack_provider_attempts.sql'),
+  'utf8'
+);
+const runner = fs.readFileSync(
+  path.resolve(process.cwd(), 'server/services/migrations.ts'),
+  'utf8'
+);
+
+for (const method of [
+  'createOrReusePostgresPaystackAttempt',
+  'updatePostgresPaystackAttemptCheckout',
+  'closePostgresPaystackAttempt',
+]) {
+  assert.match(repository, new RegExp('export async function ' + method));
+}
+assert.match(repository, /BEGIN/);
+assert.match(repository, /COMMIT/);
+assert.match(repository, /ROLLBACK/);
+assert.match(repository, /FOR UPDATE/);
+assert.match(repository, /student_id\s*\)\s*!==\s*params\.studentId/);
+assert.match(repository, /PAYSTACK_ATTEMPT_CREATED/);
+assert.match(repository, /PAYSTACK_ATTEMPT_FAILED/);
+assert.match(repository, /PAYSTACK_ATTEMPT_ABANDONED/);
+assert.match(repository, /parsed\.protocol !== 'https:'/);
+assert.match(repository, /current\.authorizationUrl !== authorizationUrl/);
+assert.match(repository, /current\.status !== 'PENDING'/);
+assert.match(repository, /String\(row\.provider_transaction_id\)/);
+assert.doesNotMatch(repository, /mysqlFeeRepository|db\.getState\(\)|student_payments\s*\)/);
+
+assert.match(migration, /CREATE TABLE payment_provider_attempts/i);
+assert.match(migration, /REFERENCES student_fee_obligations\(id\) ON DELETE RESTRICT/i);
+assert.match(migration, /REFERENCES student_payments\(id\) ON DELETE RESTRICT/i);
+const allowlist = runner.match(/const ALLOWED_MIGRATIONS[\s\S]*?= \[([\s\S]*?)\];/);
+assert.ok(allowlist, 'Could not locate migration allowlist');
+assert.doesNotMatch(allowlist[1], /017_paystack_provider_attempts/);
+
+console.log('PostgreSQL Paystack repository static contract checks passed.');
+console.log('Static-only test: no PostgreSQL connection was opened and no SQL was executed.');
