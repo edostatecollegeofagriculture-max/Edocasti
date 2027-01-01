@@ -69,6 +69,15 @@ assert.match(paystackRoutes, /settleVerifiedPostgresPaystackAttempt/);
 assert.match(paystackRoutes, /verifyPaystackTransaction\(reference, config\)/);
 assert.match(paystackRoutes, /closePostgresPaystackAttempt/);
 assert.match(paystackRoutes, /PostgreSQL fee ledger/);
+const webhookRoute = paystackRoutes.slice(paystackRoutes.indexOf("paystackRouter.post('/webhook'"));
+assert.match(webhookRoute, /getPostgresPaystackAttempt/);
+assert.match(webhookRoute, /verifyPaystackTransaction\(reference, config\)/);
+assert.match(webhookRoute, /settleVerifiedPostgresPayment\(reference, transaction, config\.mode\)/);
+assert.match(integration, /Actual Express route tests against the disposable PostgreSQL schema/);
+assert.match(integration, /HTTP initialization rejects unauthenticated/);
+assert.match(integration, /HTTP verification enforces attempt ownership/);
+assert.match(integration, /HTTP webhook rejects invalid signatures/);
+assert.match(integration, /Unexpected mocked Paystack request/);
 assert.doesNotMatch(repository, /mysqlFeeRepository|db\.getState\(\)|student_payments\s*\)/);
 
 assert.match(migration, /CREATE TABLE payment_provider_attempts/i);
