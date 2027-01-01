@@ -47,6 +47,8 @@ assert.match(repository, /SELECT \* FROM payment_provider_attempts[\s\S]*?FOR UP
 assert.match(repository, /UPDATE student_fee_obligations[\s\S]*?balance = 0[\s\S]*?status = 'PAID'/);
 assert.match(repository, /PAYSTACK:' \+ reference/);
 assert.match(repository, /BigInt\(raw\)/);
+assert.match(repository, /const match = \/\^\(\\d\+\)\(\?:\\\.\(\\d\{1,2\}\)\)\?\$\/.exec\(raw\);/);
+assert.match(repository, /if \(!\/\^\[1-9\]\\d\{0,18\}\$\/\.test\(raw\)\)/);
 assert.match(repository, /9223372036854775807n/);
 assert.match(repository, /findByIdempotencyKey\(client, params\.idempotencyKey, false\)/);
 assert.doesNotMatch(repository, /retryClient/);
