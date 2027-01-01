@@ -165,10 +165,10 @@ async function main() {
     assert.equal(await repository.recordSuccessfulLogin('user-auth-001', 'stale-hash'), null);
     console.log('[PASS] Concurrent password changes or account-state changes prevent stale login updates.');
 
-    const successFixture = createPool({ updateRows: [attemptRow] });
+    const successFixture = createPool({ updateRows: [{ ...attemptRow, failed_login_attempts: 0 }] });
     setPgPoolOverrideForTesting(successFixture.pool);
     const success = await repository.recordSuccessfulLogin('user-auth-001', '$2b$10$test-hash-only');
-    assert.deepEqual(success, { ...attemptRow, failedLoginAttempts: 3 });
+    assert.deepEqual(success, { ...attemptRow, failedLoginAttempts: 0 });
     const successUpdate = successFixture.statements.find((entry) => entry.sql.startsWith('UPDATE USERS'));
     assert.ok(successUpdate?.sql.includes('FAILED_LOGIN_ATTEMPTS = 0'));
     assert.ok(successUpdate?.sql.includes('LAST_LOGIN = CURRENT_TIMESTAMP::TEXT'));
