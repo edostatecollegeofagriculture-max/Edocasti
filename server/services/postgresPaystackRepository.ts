@@ -532,12 +532,27 @@ export async function settleVerifiedPostgresPaystackAttempt(
         [attempt.paymentId]
       );
       if (!paymentResult.rows[0]) throw new Error('Verified Paystack attempt has no linked payment record.');
+      const linkedPayment = paymentResult.rows[0];
+      if (
+        String(linkedPayment.student_id) !== studentId ||
+        String(linkedPayment.method) !== 'PAYSTACK' ||
+        moneyCents(linkedPayment.amount, 'Linked payment amount') !== amountCents
+      ) {
+        throw new Error('Verified Paystack attempt is linked to an inconsistent payment record.');
+      }
       const allocationResult = await client.query(
         `SELECT obligation_id, fee_catalog_item_id, fee_name_snapshot,
                 fee_category_snapshot, amount_allocated
            FROM student_payment_allocations WHERE payment_id = $1 ORDER BY id`,
         [attempt.paymentId]
       );
+      if (
+        allocationResult.rows.length !== 1 ||
+        String(allocationResult.rows[0].obligation_id) !== attempt.obligationId ||
+        moneyCents(allocationResult.rows[0].amount_allocated, 'Linked allocation amount') !== amountCents
+      ) {
+        throw new Error('Verified Paystack attempt has inconsistent fee allocation evidence.');
+      }
       const existing = mapSettlementPayment(paymentResult.rows[0], allocationResult.rows);
       await client.query('COMMIT');
       return existing;
