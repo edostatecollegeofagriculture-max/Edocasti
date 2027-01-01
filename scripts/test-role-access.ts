@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { canAccessAdminTab, canAccessWorkspace, getDefaultAdminTab, getRoleHome } from '../src/utils/roleAccess';
 
 const forbidden = [
-  ['HOD', 'dean_curriculum'],
+  ['HOD', 'dean_portal'],
   ['DEAN', 'exam_approvals'],
   ['DEAN', 'hod_allocation'],
-  ['EXAM_OFFICER', 'dean_curriculum'],
+  ['EXAM_OFFICER', 'dean_portal'],
   ['STUDENT', 'admin'],
   ['STUDENT', 'builder'],
   ['LECTURER', 'admin'],
@@ -28,7 +28,7 @@ for (const role of ['INSTITUTION_ADMIN', 'RECTOR', 'REGISTRAR', 'BURSAR', 'DEAN'
 }
 
 for (const role of ['SUPER_ADMIN', 'INSTITUTION_ADMIN', 'RECTOR']) {
-  for (const tab of ['analytics', 'dean_curriculum', 'hod_allocation', 'exam_approvals', 'registrar_docs', 'finance', 'global_crud', 'users', 'settings', 'cms', 'audit']) {
+  for (const tab of ['analytics', 'dean_portal', 'hod_allocation', 'exam_approvals', 'registrar_docs', 'finance', 'global_crud', 'users', 'settings', 'cms', 'audit']) {
     assert.equal(canAccessAdminTab(role, tab), true, `${role} must access ${tab}`);
   }
   for (const tab of ['admin', 'student', 'lecturer', 'admissions', 'builder', 'public']) {
