@@ -110,7 +110,7 @@ function normalizeEmailCandidates(email: string): string[] {
   }
   const primaryDomain = value.replace('@edocas.edu.ng', '@edocasti.edu.ng');
   const legacyAlias = primaryDomain.replace('@edocasti.edu.ng', '@edocas.edu.ng');
-  return [...new Set([value, primaryDomain, legacyAlias]);
+  return [...new Set([value, primaryDomain, legacyAlias])];
 }
 
 function assertSingleIdentity(rows: UserCredentialRow[]): void {
