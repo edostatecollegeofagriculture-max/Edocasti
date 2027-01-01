@@ -753,14 +753,10 @@ documentsV2Router.post(
           template: settings.statementOfResultTemplate || '',
           footer: settings.statementOfResultFooter || '',
           registrar: {
-            name: (state.users || []).find((user: any) => user.role === 'REGISTRAR' && user.isActive !== false)?.fullName || '',
-            title: settings.statementOfResultRegistrarTitle || '',
-            signatureUrl: settings.statementOfResultRegistrarSignatureUrl || '',
+            ...resolveConfiguredSigner(state, 'statementOfResultRegistrarUserId', 'REGISTRAR', 'Registrar'),
           },
           examOfficer: {
-            name: (state.users || []).find((user: any) => user.role === 'EXAM_OFFICER' && user.isActive !== false)?.fullName || '',
-            title: settings.statementOfResultExamOfficerTitle || '',
-            signatureUrl: settings.statementOfResultExamOfficerSignatureUrl || '',
+            ...resolveConfiguredSigner(state, 'statementOfResultExamOfficerUserId', 'EXAM_OFFICER', 'Examination Officer'),
           },
           schoolStampUrl: settings.statementOfResultSchoolStampUrl || '',
         }
