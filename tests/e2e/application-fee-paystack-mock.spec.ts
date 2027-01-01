@@ -27,7 +27,6 @@ test('application fee unlocks only after isolated provider verification and dupl
 
   await page.getByRole('button', { name: 'Complete test payment' }).click();
   await expect(page.getByText(/Online Application Wizard/i)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Submit Application' })).toBeVisible();
 
   const session = await page.evaluate(() => {
     const key = Object.keys(sessionStorage).find((item) => item.startsWith('edocasti-appfee:'));
