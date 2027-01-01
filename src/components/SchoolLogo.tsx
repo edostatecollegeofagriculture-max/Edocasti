@@ -6,6 +6,7 @@ interface Props {
   size?: number | string;
   variant?: 'full' | 'shield' | 'watermark' | 'badge';
   watermarkOpacity?: number;
+  settingsOverride?: Record<string, any>;
 }
 
 export const SchoolLogo: React.FC<Props> = ({
@@ -13,16 +14,18 @@ export const SchoolLogo: React.FC<Props> = ({
   size = 56,
   variant = 'full',
   watermarkOpacity = 0.04,
+  settingsOverride,
 }) => {
   const { settings } = useAuth();
+  const activeSettings = settingsOverride || settings;
 
-  if (settings?.logoUrl) {
+  if (activeSettings?.logoUrl) {
     const resolvedSize = typeof size === 'number' ? `${size}px` : size;
     const isWatermark = variant === 'watermark';
     return (
       <img
-        src={settings.logoUrl}
-        alt={isWatermark ? '' : `${settings.shortName || 'EDOCASTI'} Official Crest`}
+        src={activeSettings.logoUrl}
+        alt={isWatermark ? '' : `${activeSettings.shortName || 'EDOCASTI'} Official Crest`}
         aria-hidden={isWatermark ? true : undefined}
         draggable={false}
         className={`${isWatermark ? 'object-cover' : 'object-contain rounded-full'} ${className}`}
