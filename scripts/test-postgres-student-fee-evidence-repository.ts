@@ -42,7 +42,8 @@ const paymentRow = {
   fee_name_snapshot: 'Acceptance Fee',
   fee_category_snapshot: 'COMPULSORY',
   amount_allocated: '25000.00',
-  provider_status: 'VERIFIED',
+  provider_reference: 'EDOCASTI-PSK-TEST',
+    provider_status: 'VERIFIED',
   provider_student_id: 'student-001',
   provider_obligation_id: 'obligation-001',
   provider_amount: '25000.00',
@@ -147,14 +148,16 @@ async function main() {
     console.log('[PASS] Verified payment without a linked allocation fails closed.');
 
     const unverified = await read(repository, {
-      payments: [{ ...paymentRow, provider_status: 'PENDING', provider_transaction_id: null, provider_verified_at: null }],
+      payments: [{ ...paymentRow, provider_reference: 'EDOCASTI-PSK-TEST',
+    provider_status: 'PENDING', provider_transaction_id: null, provider_verified_at: null }],
     });
     assert.equal(unverified.result.payments[0].evidenceStatus, 'PAYSTACK_UNVERIFIED');
     assert.equal(unverified.result.payments[0].providerTransactionId, null);
     console.log('[PASS] Pending or incomplete Paystack attempts are never reported as verified payment evidence.');
 
     const staff = await read(repository, {
-      payments: [{ ...paymentRow, method: 'BANK_TRANSFER', provider_status: null, provider_transaction_id: null, provider_verified_at: null }],
+      payments: [{ ...paymentRow, method: 'BANK_TRANSFER', provider_reference: 'EDOCASTI-PSK-TEST',
+    provider_status: null, provider_transaction_id: null, provider_verified_at: null }],
     });
     assert.equal(staff.result.payments[0].evidenceStatus, 'STAFF_RECORDED_REQUIRES_REVIEW');
     console.log('[PASS] Staff-recorded payments remain review-required.');
