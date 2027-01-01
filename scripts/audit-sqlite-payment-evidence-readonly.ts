@@ -28,7 +28,8 @@ function parseDate(value: unknown): boolean {
 function printSection(title: string, values: Record<string, unknown>): void {
   process.stdout.write(`\n${title}\n`);
   for (const [key, value] of Object.entries(values)) {
-    process.stdout.write(`  ${key}: ${typeof value === 'number' ? value.toLocaleString('en-NG') : String(value)}\n`);
+    const rendered = value && typeof value === 'object' ? JSON.stringify(value) : String(value);
+    process.stdout.write(`  ${key}: ${typeof value === 'number' ? value.toLocaleString('en-NG') : rendered}\n`);
   }
 }
 
@@ -87,6 +88,7 @@ try {
   let paidInvoiceWithoutPaymentEvidence = 0;
   let invalidPaymentAmounts = 0;
   let missingPaymentStudentIds = 0;
+  const incompletePaystackReasons: string[] = [];
 
   for (const payment of payments) {
     const provider = String(payment.provider || '').trim().toUpperCase();
@@ -115,6 +117,14 @@ try {
     } else if (provider === 'PAYSTACK') {
       classifications.push('PAYSTACK_INCOMPLETE_EVIDENCE');
       incompletePaystack++;
+      const reasons: string[] = [];
+      if (status !== 'VERIFIED') reasons.push('status_not_VERIFIED');
+      if (!transactionId) reasons.push('missing_provider_transaction_id');
+      if (!parseDate(verifiedAt)) reasons.push('missing_or_invalid_verified_at');
+      if (!hasValue(payment.reference)) reasons.push('missing_reference');
+      if (!hasValue(payment.studentId || payment.student_id)) reasons.push('missing_student_id');
+      if (!Number.isFinite(Number(payment.amount)) || Number(payment.amount) <= 0) reasons.push('invalid_amount');
+      incompletePaystackReasons.push(...reasons);
     } else if (
       hasValue(payment.recordedBy || payment.recorded_by) ||
       hasValue(payment.method || payment.channel) ||
@@ -211,6 +221,7 @@ try {
     paystackVerifiedEvidenceAmountNaira: Number(providerVerifiedAmount.toFixed(2)),
     simulationAmountNairaNotProviderVerified: Number(simulationAmount.toFixed(2)),
     incompletePaystackRecords: incompletePaystack,
+    incompletePaystackReasonCounts: countBy(incompletePaystackReasons),
     duplicatePaystackTransactionIds: duplicateProviderTransactions,
     duplicatePaystackReferences: duplicateProviderReferences,
     invalidOrNonPositivePaymentAmounts: invalidPaymentAmounts,
