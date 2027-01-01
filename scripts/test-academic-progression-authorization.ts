@@ -4,7 +4,7 @@ import {
   canReadStudentAcademicRecord,
   canSubmitOwnStudentException,
   hasRequiredAcademicRole,
-} from '../server/academicProgressionAuthorization';
+} from '../server/auth';
 
 let passed = 0;
 function test(name: string, run: () => void) {
