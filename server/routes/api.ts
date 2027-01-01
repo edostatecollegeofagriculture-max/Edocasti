@@ -70,9 +70,20 @@ import {
   reassessAndSyncNdGraduation,
 } from '../services/progression';
 import { resetApplicationAdmissionState } from '../services/admissionReset';
+import {
+  initializePaystackTestMock,
+  isPaystackTestMockEnabled,
+  verifyPaystackTestMockTransaction,
+} from '../services/paystackTestMock';
 import { sendJsonAfterPersistence } from './persistenceResponse';
 
 const apiRouter = Router();
+
+const PAYSTACK_TEST_MOCK_SOURCE = 'EDOCASTI_PAYSTACK_TEST_MOCK';
+function isVerifiedApplicationFeeSource(source: unknown): boolean {
+  return source === 'PAYSTACK_SERVER_API' ||
+    (source === PAYSTACK_TEST_MOCK_SOURCE && isPaystackTestMockEnabled());
+}
 
 const paymentProviderUnavailable = (
   _req: AuthenticatedRequest,
@@ -2626,7 +2637,7 @@ async function migrateApplicantToStudent(
       String(payment.provider || '').toLowerCase() === 'paystack' &&
       String(payment.feeType || '').toUpperCase() === 'APPLICATION_FEE' &&
       String(payment.status || '').toUpperCase() === 'PAID' &&
-      payment.verificationSource === 'PAYSTACK_SERVER_API'
+      isVerifiedApplicationFeeSource(payment.verificationSource)
     );
 
     if (
@@ -3428,7 +3439,7 @@ apiRouter.post('/admissions/apply', async (req: AuthenticatedRequest, res: Respo
       }
       if (
         String(attempt.status || '').toUpperCase() !== 'PAID' ||
-        attempt.verificationSource !== 'PAYSTACK_SERVER_API' ||
+        !isVerifiedApplicationFeeSource(attempt.verificationSource) ||
         !attempt.verifiedAt ||
         String(attempt.email || '').trim().toLowerCase() !== applicantEmail ||
         String(attempt.level || '').toUpperCase() !== String(certLevel).toUpperCase() ||
@@ -3445,7 +3456,7 @@ apiRouter.post('/admissions/apply', async (req: AuthenticatedRequest, res: Respo
         String(p.feeType || '').toUpperCase() === 'APPLICATION_FEE' &&
         String(p.status || '').toUpperCase() === 'PAID' &&
         String(p.provider || '').toLowerCase() === 'paystack' &&
-        p.verificationSource === 'PAYSTACK_SERVER_API' &&
+        isVerifiedApplicationFeeSource(p.verificationSource) &&
         p.verifiedAt &&
         Number(p.amount) === cmsFeeAmount &&
         String(p.level || '').toUpperCase() === String(certLevel).toUpperCase()
@@ -9138,20 +9149,24 @@ apiRouter.post(
     let paymentAttemptAdded = false;
     let paymentReference: string | null = null;
     try {
-      const config = getPaystackConfig();
-      if (!config.enabled) {
+      const mockProviderEnabled = isPaystackTestMockEnabled();
+      const config = mockProviderEnabled ? null : getPaystackConfig();
+      if (!mockProviderEnabled && !config?.enabled) {
         return res.status(503).json({ success: false, message: 'Paystack is not enabled for this environment. No payment was initialized.' });
       }
       const reference = createPaystackReference();
       paymentReference = reference;
       const amountKobo = toPaystackKobo(amount);
       const credential = crypto.randomBytes(32).toString('hex');
-      const checkout = await initializePaystackTransaction({
+      const checkoutInput = {
         email,
         amountKobo,
         reference,
         studentId: req.user?.id || `guest-application:${crypto.createHash('sha256').update(email).digest('hex').slice(0, 24)}`,
-      }, config);
+      };
+      const checkout = mockProviderEnabled
+        ? initializePaystackTestMock(checkoutInput)
+        : await initializePaystackTransaction(checkoutInput, config!);
       const payment = {
         id: `appfee-${crypto.randomUUID()}`,
         provider: 'Paystack',
@@ -9242,7 +9257,7 @@ apiRouter.post(
     if (!payment.credentialHash || storedHash.length !== suppliedHash.length || !crypto.timingSafeEqual(storedHash, suppliedHash)) {
       return res.status(403).json({ success: false, message: 'Invalid application-fee verification credential.' });
     }
-    if (String(payment.status || '').toUpperCase() === 'PAID' && payment.verificationSource === 'PAYSTACK_SERVER_API' && payment.verifiedAt) {
+    if (String(payment.status || '').toUpperCase() === 'PAID' && isVerifiedApplicationFeeSource(payment.verificationSource) && payment.verifiedAt) {
       return res.json({
         success: true,
         verified: true,
@@ -9266,15 +9281,20 @@ apiRouter.post(
     }
     applicationFeeVerificationLocks.add(reference);
     try {
-      const config = getPaystackConfig();
-      if (!config.enabled) return res.status(503).json({ success: false, message: 'Paystack is not enabled for this environment.' });
-      const transaction = await verifyPaystackTransaction(reference, config);
+      const mockProviderEnabled = isPaystackTestMockEnabled();
+      const config = mockProviderEnabled ? null : getPaystackConfig();
+      if (!mockProviderEnabled && !config?.enabled) {
+        return res.status(503).json({ success: false, message: 'Paystack is not enabled for this environment.' });
+      }
+      const transaction = mockProviderEnabled
+        ? verifyPaystackTestMockTransaction(reference)
+        : await verifyPaystackTransaction(reference, config!);
       const validation = validatePaystackTransaction(transaction, {
         reference,
         amountKobo: Number(payment.amountKobo),
         currency: 'NGN',
         email: String(payment.email || ''),
-        mode: config.mode,
+        mode: mockProviderEnabled ? 'test' : config!.mode,
       });
       if (!validation.ok) {
         return res.status(402).json({ success: false, verified: false, message: validation.reason });
@@ -9293,7 +9313,7 @@ apiRouter.post(
       }
       payment.status = 'PAID';
       payment.verifiedAt = utcNowIso();
-      payment.verificationSource = 'PAYSTACK_SERVER_API';
+      payment.verificationSource = mockProviderEnabled ? PAYSTACK_TEST_MOCK_SOURCE : 'PAYSTACK_SERVER_API';
       payment.providerTransactionId = transaction.id === undefined ? undefined : String(transaction.id);
       payment.channel = transaction.channel || undefined;
       payment.gatewayResponse = transaction.gateway_response || undefined;
@@ -9322,7 +9342,7 @@ apiRouter.post(
         db.logAudit({
           userId: payment.userId || null,
           userEmail: payment.email,
-          action: 'APPLICATION_FEE_PAYSTACK_VERIFIED',
+          action: mockProviderEnabled ? 'APPLICATION_FEE_PAYSTACK_TEST_MOCK_VERIFIED' : 'APPLICATION_FEE_PAYSTACK_VERIFIED',
           resource: 'APPLICATION_PAYMENT',
           details: { reference, level: payment.level, amount: payment.amount, providerTransactionId: payment.providerTransactionId },
           ipAddress: clientIp(req),
@@ -9381,7 +9401,7 @@ apiRouter.get(
       String(p.feeType || '').toUpperCase() === 'APPLICATION_FEE' &&
       String(p.status || '').toUpperCase() === 'PAID' &&
       String(p.provider || '').toLowerCase() === 'paystack' &&
-      p.verificationSource === 'PAYSTACK_SERVER_API' &&
+      isVerifiedApplicationFeeSource(p.verificationSource) &&
       Boolean(p.verifiedAt) &&
       Boolean(p.providerTransactionId)
     );
