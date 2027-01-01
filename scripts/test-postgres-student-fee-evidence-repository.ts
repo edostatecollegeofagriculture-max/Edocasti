@@ -134,6 +134,20 @@ async function main() {
     await assert.rejects(() => repository.findByStudentId('student-001'), /does not belong to the payment student/);
     console.log('[PASS] Cross-student or orphaned payment allocations fail closed.');
 
+    const providerMismatchFixture = createPool({
+      payments: [{ ...paymentRow, provider_student_id: 'another-student' }],
+    });
+    setPgPoolOverrideForTesting(providerMismatchFixture.pool);
+    await assert.rejects(() => repository.findByStudentId('student-001'), /ownership or obligation linkage is inconsistent/);
+    console.log('[PASS] Verified provider evidence with mismatched student ownership fails closed.');
+
+    const providerAmountFixture = createPool({
+      payments: [{ ...paymentRow, provider_amount: '24999.00' }],
+    });
+    setPgPoolOverrideForTesting(providerAmountFixture.pool);
+    await assert.rejects(() => repository.findByStudentId('student-001'), /amounts do not match/);
+    console.log('[PASS] Verified provider, payment and allocation amounts must agree exactly.');
+
     const emptyFixture = createPool({ obligations: [], payments: [] });
     setPgPoolOverrideForTesting(emptyFixture.pool);
     const empty = await repository.findByStudentId('student-001');
