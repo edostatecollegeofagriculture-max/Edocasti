@@ -3891,6 +3891,7 @@ apiRouter.patch(
         String(user.role || '').toUpperCase() === 'REGISTRAR' &&
         user.isActive !== false &&
         user.active !== false &&
+        !user.isLocked &&
         String(user.fullName || '').trim()
       );
 
@@ -3907,7 +3908,7 @@ apiRouter.patch(
 
       app.admissionLetterRegistrarUserIdSnapshot = String(assignedRegistrar?.id || '');
       app.admissionLetterRegistrarNameSnapshot = String(assignedRegistrar?.fullName || '').trim();
-      app.admissionLetterRegistrarTitleSnapshot = String(assignedRegistrar?.designation || 'Registrar').trim();
+      app.admissionLetterRegistrarTitleSnapshot = String(assignedRegistrar?.designation || '').trim();
       app.admissionLetterRegistrarSignatureSnapshot = String(assignedRegistrar?.signatureUrl || '');
       app.admissionLetterSchoolStampSnapshot =
         String(state.settings?.schoolStampUrl || '');
@@ -9254,14 +9255,14 @@ apiRouter.post(
         const configuredBursarId = String(receiptSettings.paymentReceiptBursarUserId || '');
         const bursar = configuredBursarId
           ? (state.users || []).find((item: any) => item.id === configuredBursarId && String(item.role || '').toUpperCase() === 'BURSAR' && item.isActive !== false && !item.isLocked)
-          : (state.users || []).find((item: any) => String(item.role || '').toUpperCase() === 'BURSAR' && item.isActive !== false && !item.isLocked);
+          : (state.users || []).find((item: any) => String(item.role || '').toUpperCase() === 'BURSAR' && item.isActive !== false && item.active !== false && !item.isLocked);
         payment.receiptCmsSnapshot = {
           paymentReceiptHeading: String(receiptSettings.paymentReceiptHeading || ''),
           paymentReceiptTemplate: String(receiptSettings.paymentReceiptTemplate || ''),
           paymentReceiptFooter: String(receiptSettings.paymentReceiptFooter || ''),
           paymentReceiptBursarUserId: String(bursar?.id || ''),
           paymentReceiptBursarName: String(bursar?.fullName || ''),
-          paymentReceiptBursarTitle: String(bursar?.designation || 'Bursar / Chief Finance Officer'),
+          paymentReceiptBursarTitle: String(bursar?.designation || ''),
           paymentReceiptBursarSignatureUrl: String(bursar?.signatureUrl || ''),
           paymentReceiptSchoolStampUrl: String(receiptSettings.paymentReceiptSchoolStampUrl || ''),
         };
