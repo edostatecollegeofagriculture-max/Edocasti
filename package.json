@@ -47,11 +47,12 @@
     "test:payment-provider-mode": "tsx scripts/test-payment-provider-mode.ts",
     "test:registration-acceptance-fee-gate": "tsx scripts/test-registration-acceptance-fee-gate.ts",
     "test:clearance": "tsx scripts/test-clearance-offline.ts",
-    "test:all": "npm run lint && npm run build && npm run test:role-access && npm run test:result-approval-authorization && npm run test:demo-data-authorization && npm run test:academic-result-evaluation && npm run test:academic-progression-authorization && npm run test:academic-progression-http-authorization && npm run test:document-fee-catalog && npm run test:document-cms-snapshot && npm run test:production-readiness && npm run test:migration-runner-safety && npm run test:postgres-paystack-schema-contract && npm run test:finance-mutation-guard && npm run test:public-api-guard && npm run test:public-request-rate-limit && npm run test:sqlite-state-store && npm run test:payment-provider-fail-closed && npm run test:paystack && npm run test:payment-settlement && npm run test:payment-provider-mode && npm run test:registration-acceptance-fee-gate && npm run test:clearance && npm run test:paystack-test-mock",
+    "test:all": "npm run lint && npm run build && npm run test:role-access && npm run test:result-approval-authorization && npm run test:demo-data-authorization && npm run test:academic-result-evaluation && npm run test:academic-progression-authorization && npm run test:academic-progression-http-authorization && npm run test:document-fee-catalog && npm run test:document-cms-snapshot && npm run test:production-readiness && npm run test:migration-runner-safety && npm run test:postgres-paystack-schema-contract && npm run test:postgres-paystack-repository-contract && npm run test:finance-mutation-guard && npm run test:public-api-guard && npm run test:public-request-rate-limit && npm run test:sqlite-state-store && npm run test:payment-provider-fail-closed && npm run test:paystack && npm run test:payment-settlement && npm run test:payment-provider-mode && npm run test:registration-acceptance-fee-gate && npm run test:clearance && npm run test:paystack-test-mock",
     "e2e:prepare-db": "tsx scripts/prepare-e2e-sqlite.ts",
     "test:e2e": "playwright test",
     "test:e2e:paystack-mock": "playwright test --config=playwright.paystack-mock.config.ts",
-    "test:paystack-test-mock": "tsx scripts/test-paystack-test-mock.ts"
+    "test:paystack-test-mock": "tsx scripts/test-paystack-test-mock.ts",
+    "test:postgres-paystack-repository-contract": "tsx scripts/test-postgres-paystack-repository-contract.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
