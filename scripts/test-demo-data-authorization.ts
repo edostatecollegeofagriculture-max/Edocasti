@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { canManageStagingDemoData } from '../server/demoDataAuthorization';
+import { canManageStagingDemoData } from '../server/auth';
 
 assert.equal(canManageStagingDemoData('SUPER_ADMIN'), true);
 for (const role of ['RECTOR', 'INSTITUTION_ADMIN', 'DEAN', 'HOD', 'LECTURER', 'EXAM_OFFICER', 'REGISTRAR', 'BURSAR', 'ADMISSIONS_OFFICER', 'STUDENT', 'APPLICANT', undefined]) {
