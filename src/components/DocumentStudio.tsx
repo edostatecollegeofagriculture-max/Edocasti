@@ -228,20 +228,10 @@ const DOCUMENT_TEXT_DEFAULTS: Record<string, string> = {
   "resultSlip.remark": "Remark",
   "statement.office": "Office of the College Registrar",
   "statement.reference": "Reference:",
-  "statement.courseTitle": "Course Title",
-  "statement.score": "Score",
-  "statement.grade": "Grade",
-  "transcript.programme": "Programme:",
-  "transcript.code": "Code",
-  "transcript.units": "Units",
-  "transcript.score": "Score",
-  "transcript.grade": "Grade",
-  "transcript.remarks": "Registrar Remarks:",
   "receipt.paymentBreakdown": "Payment Breakdown",
   "receipt.transactionVerification": "Transaction Verification",
-  "receipt.studentName": "Student Name",
-  "receipt.matricNumber": "Matriculation Number",
-  "receipt.amount": "Amount"
+  "shared.officialSeal": "OFFICIAL SEAL",
+  "shared.stampLocation": "IGUORIAKHI"
 };
 
 const DOCUMENT_SETTING_KEYS = Array.from(new Set([
