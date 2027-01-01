@@ -278,7 +278,7 @@ export const DocumentStudio: React.FC = () => {
     setUsersLoading(true);
     try {
       const response = await api.getUsers();
-      setEligibleUsers((response.users || []).filter((item: any) => item.isActive !== false && !item.isLocked));
+      setEligibleUsers((response.users || []).filter((item: any) => item.isActive !== false && item.active !== false && !item.isLocked));
     } catch (error) {
       setNotice({ type: 'error', text: error instanceof Error ? error.message : 'Unable to load authorised signatory accounts.' });
     } finally {
