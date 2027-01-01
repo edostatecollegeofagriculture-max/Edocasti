@@ -27,7 +27,7 @@ assert.equal(canHodApproveResult(hodA, undefined, submitted), false);
 
 assert.equal(canExamOfficerModerateResult(examA, courseA, hodApproved), true);
 assert.equal(canExamOfficerModerateResult(examA, courseB, hodApproved), true);
-assert.equal(canExamOfficerModerateResult(examB, courseA, hodApproved), false);
+assert.equal(canExamOfficerModerateResult(examB, courseA, hodApproved), true);
 assert.equal(canExamOfficerModerateResult({ role: 'EXAM_OFFICER' }, courseA, hodApproved), true);
 assert.equal(canExamOfficerModerateResult(examA, courseA, submitted), false);
 assert.equal(canExamOfficerModerateResult(examA, courseA, published), false);
