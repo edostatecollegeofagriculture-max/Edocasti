@@ -148,8 +148,84 @@ const DOCUMENT_FIELD_DEFAULTS: Record<string, string> = {
   finalCertificateHeading: 'Final Graduation Certificate',
   paymentReceiptHeading: 'Official Payment Receipt',
 };
+
+const DOCUMENT_TEXT_DEFAULTS: Record<string, string> = {
+  "admissionLetter.applicantName": "Applicant Name",
+  "admissionLetter.applicationReference": "Admission Reference:",
+  "admissionLetter.programme": "Admitted Programme:",
+  "admissionLetter.matricNumber": "Provisional Matriculation Number:",
+  "admissionLetter.stateLga": "State / LGA:",
+  "admissionLetter.studyMode": "Study Mode:",
+  "admissionLetter.conditions": "Conditions of Admission:",
+  "resultSlip.studentName": "Student Name:",
+  "resultSlip.matricNumber": "Matriculation No:",
+  "resultSlip.programme": "Programme:",
+  "resultSlip.level": "Study Level:",
+  "resultSlip.clearance": "Clearance Status:",
+  "resultSlip.totalCredits": "Total Credit Units:",
+  "resultSlip.serial": "S/N",
+  "resultSlip.courseCode": "Course Code",
+  "resultSlip.courseTitle": "Course Title",
+  "resultSlip.units": "Units",
+  "resultSlip.lecturer": "Lecturer",
+  "statement.fullName": "Full Name:",
+  "statement.matricNumber": "Matriculation No:",
+  "statement.programme": "Programme:",
+  "statement.department": "Department:",
+  "statement.cgpa": "Cumulative GPA (CGPA):",
+  "statement.classification": "Classification:",
+  "statement.sessionSemester": "Session / Semester",
+  "statement.code": "Code",
+  "statement.courseTitle": "Course Title",
+  "statement.units": "Units",
+  "statement.score": "Score",
+  "statement.grade": "Grade",
+  "statement.points": "GP",
+  "statement.remarks": "Remarks:",
+  "transcript.office": "Office of the Registrar • Academic Records Division",
+  "transcript.reference": "Transcript Ref:",
+  "transcript.fullName": "Full Name:",
+  "transcript.matricNumber": "Matriculation No:",
+  "transcript.programme": "Programme:",
+  "transcript.department": "Department:",
+  "transcript.cgpa": "Cumulative GPA (CGPA):",
+  "transcript.classification": "Honours Classification:",
+  "transcript.sessionSemester": "Session / Semester",
+  "transcript.code": "Code",
+  "transcript.courseTitle": "Course Title",
+  "transcript.units": "Units",
+  "transcript.score": "Score",
+  "transcript.grade": "Grade",
+  "transcript.points": "GP",
+  "transcript.remarks": "Registrar Remarks:",
+  "certificate.number": "CERT NO:",
+  "certificate.matric": "MATRIC:",
+  "certificate.authority": "By Authority of the Academic Board",
+  "certificate.certify": "This is to certify that",
+  "certificate.classification": "Classification:",
+  "certificate.cgpa": "CGPA:",
+  "certificate.session": "Graduating Session:",
+  "receipt.amountReceived": "Amount Received",
+  "receipt.verified": "VERIFIED & CLEARED",
+  "receipt.paymentConfirmed": "Payment Confirmed",
+  "receipt.studentPayer": "Student & Payer Information",
+  "receipt.studentName": "Student Name",
+  "receipt.matricNumber": "Matriculation Number",
+  "receipt.payerName": "Payer Name",
+  "receipt.feeItem": "Fee Item",
+  "receipt.description": "Description",
+  "receipt.amount": "Amount",
+  "receipt.totalReceived": "Total Received",
+  "receipt.reference": "Receipt Reference",
+  "receipt.providerReference": "Provider Reference",
+  "receipt.channel": "Payment Channel",
+  "receipt.date": "Date of Payment",
+  "receipt.verification": "Verification Source"
+};
+
 const DOCUMENT_SETTING_KEYS = Array.from(new Set([
   ...SHARED_LETTERHEAD_KEYS,
+  'documentStudioTextJson',
   ...DOCUMENTS.flatMap((doc) => [
     doc.bodyKey,
     doc.footerKey,
@@ -191,6 +267,9 @@ export const DocumentStudio: React.FC = () => {
     DOCUMENT_SETTING_KEYS.forEach((key) => {
       next[key] = String((settings as unknown as Record<string, unknown>)[key] || SHARED_LETTERHEAD_DEFAULTS[key] || DOCUMENT_FIELD_DEFAULTS[key] || '');
     });
+    let savedDocumentText: Record<string, string> = {};
+    try { savedDocumentText = JSON.parse(String((settings as unknown as Record<string, unknown>).documentStudioTextJson || '{}')); } catch { savedDocumentText = {}; }
+    Object.keys(DOCUMENT_TEXT_DEFAULTS).forEach((key) => { next[`documentText:${key}`] = String(savedDocumentText[key] ?? DOCUMENT_TEXT_DEFAULTS[key]); });
     setDraft(next);
   }, [settings]);
   const readValue = (key?: string) => key ? (draft[key] ?? String((settings as unknown as Record<string, unknown> | null)?.[key] ?? '')) : '';
@@ -301,7 +380,7 @@ export const DocumentStudio: React.FC = () => {
     setSaving(true);
     setNotice(null);
     try {
-      const payload: Record<string, string> = {};
+      const payload: Record<string, string> = { documentStudioTextJson: JSON.stringify(Object.fromEntries(Object.keys(DOCUMENT_TEXT_DEFAULTS).map((key) => [key, readValue(`documentText:${key}`) ?? DOCUMENT_TEXT_DEFAULTS[key]]))) };
       DOCUMENT_SETTING_KEYS.forEach((key) => {
         if ([
           ...SHARED_LETTERHEAD_KEYS,
@@ -409,6 +488,17 @@ export const DocumentStudio: React.FC = () => {
               {DOCUMENTS.map((doc) => <option key={doc.id} value={doc.id}>{doc.label}</option>)}
             </select>
             <p className="mt-2 text-xs text-slate-500">{selectedDocument.description}</p>
+          </div>
+          <div className="rounded-xl border border-slate-200 p-3 space-y-3 dark:border-slate-700">
+            <div className="text-xs font-black uppercase tracking-wide text-slate-600 dark:text-slate-300">Editable document labels and captions</div>
+            <p className="text-[11px] text-slate-500">Edit the visible labels and table headings used by this document. These settings affect future generated documents only.</p>
+            <div className="grid grid-cols-1 gap-2">
+              {Object.entries(DOCUMENT_TEXT_DEFAULTS).filter(([key]) => key.startsWith(({ 'admission-letter':'admissionLetter','result-slip':'resultSlip','statement-of-result':'statement','transcript':'transcript','final-certificate':'certificate','payment-receipt':'receipt','student-id-card':'studentIdCard' } as Record<string,string>)[selectedDocument.id] + '.')).map(([key, fallback]) => (
+                <label key={key} className="block text-xs font-semibold text-slate-600 dark:text-slate-300">{key.split('.').slice(1).join(' ').replace(/[A-Z]/g, (letter) => ' ' + letter).replace(/^./, (letter) => letter.toUpperCase())}
+                  <input value={readValue(`documentText:${key}`) || fallback} onChange={(event) => setValue(`documentText:${key}`, event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-800" maxLength={500} />
+                </label>
+              ))}
+            </div>
           </div>
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs text-slate-700 dark:border-emerald-900 dark:bg-emerald-950/20 dark:text-slate-300">
             <div className="font-bold uppercase tracking-wide">Global template preview</div>
