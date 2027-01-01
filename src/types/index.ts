@@ -96,6 +96,11 @@ export interface InstitutionSettings {
   minOLevelCredits?: number;
   admissionLetterTemplate?: string;
   admissionLetterFooter?: string;
+  admissionLetterHeading?: string;
+  resultSlipHeading?: string;
+  statementOfResultHeading?: string;
+  transcriptHeading?: string;
+  finalCertificateHeading?: string;
   admissionLetterRegistrarUserId?: string;
   studentIdCardRegistrarUserId?: string;
   studentIdCardRectorUserId?: string;
