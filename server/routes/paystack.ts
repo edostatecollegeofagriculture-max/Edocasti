@@ -13,9 +13,17 @@ import { snapshotDocumentCmsSettings } from '../../shared/documentCmsSnapshot';
 import { buildStudentFeeSummary, isConsolidatedGroupingInvoice } from '../services/studentFinance';
 import { applyVerifiedPaymentToLedger } from '../services/paymentSettlement';
 import { isPaymentProviderAdapterSupported, isSimulationPaymentEnabled } from '../services/paymentProviderMode';
+import {
+  createOrReusePostgresPaystackAttempt,
+  getPostgresPaystackAttempt,
+  updatePostgresPaystackAttemptCheckout,
+  closePostgresPaystackAttempt,
+  settleVerifiedPostgresPaystackAttempt,
+} from '../services/postgresPaystackRepository';
 import { getStudentFeesPg, createRelationalPaystackAttempt, getRelationalPaystackAttempt, settleRelationalPaystackAttempt, updateRelationalPaystackCheckout, closeRelationalPaystackAttempt } from '../services/fees';
 import {
   createPaystackReference,
+  createIdempotentPaystackReference,
   getPaystackConfig,
   initializePaystackTransaction,
   toPaystackKobo,
@@ -100,6 +108,58 @@ async function settleVerifiedMysqlPayment(reference:string,transaction:PaystackT
     verifiedAt:transaction.paid_at?new Date(transaction.paid_at):new Date(),
   });
   return {ok:true as const,alreadyProcessed:result.alreadyProcessed,payment:result.payment,message:result.alreadyProcessed?'Payment was already settled in the MySQL fee ledger.':'Paystack payment was verified and allocated to the MySQL fee ledger.'};
+}
+
+async function settleVerifiedPostgresPayment(
+  reference: string,
+  transaction: PaystackTransaction,
+  expectedMode: 'test' | 'live',
+  studentId?: string,
+  ipAddress?: string | null
+) {
+  const attempt = await getPostgresPaystackAttempt(reference);
+  if (!attempt) return { ok: false as const, message: 'No matching PostgreSQL Paystack attempt was found.' };
+  if (studentId && attempt.studentId !== studentId) {
+    return { ok: false as const, message: 'This payment attempt does not belong to the authenticated student.' };
+  }
+  if (attempt.status === 'VERIFIED') {
+    return { ok: true as const, alreadyProcessed: true, payment: null, message: 'Payment was already settled in the PostgreSQL fee ledger.' };
+  }
+  if (attempt.status !== 'PENDING') {
+    return { ok: false as const, message: 'This PostgreSQL Paystack attempt is no longer eligible for settlement.' };
+  }
+  const validation = validatePaystackTransaction(transaction, {
+    reference,
+    amountKobo: toPaystackKobo(attempt.amount),
+    currency: 'NGN',
+    email: attempt.email,
+    mode: expectedMode,
+  });
+  if (!validation.ok) return { ok: false as const, message: validation.reason };
+  const providerTransactionId = String(transaction.id ?? '').trim();
+  const providerAmountKobo = Number(transaction.amount);
+  if (!Number.isSafeInteger(providerAmountKobo) || providerAmountKobo <= 0) {
+    return { ok: false as const, message: 'Paystack did not return a valid integer transaction amount.' };
+  }
+  const result = await settleVerifiedPostgresPaystackAttempt({
+    reference,
+    studentId: attempt.studentId,
+    providerTransactionId,
+    amount: providerAmountKobo / 100,
+    currency: 'NGN',
+    email: String(transaction.customer?.email || ''),
+    mode: expectedMode,
+    verifiedAt: transaction.paid_at ? new Date(transaction.paid_at) : new Date(),
+    ipAddress,
+  });
+  return {
+    ok: true as const,
+    alreadyProcessed: result.alreadyProcessed,
+    payment: result.payment,
+    message: result.alreadyProcessed
+      ? 'Payment was already settled in the PostgreSQL fee ledger.'
+      : 'Paystack payment was verified and allocated to the PostgreSQL fee ledger.',
+  };
 }
 
 function getInvoiceOutstanding(state: Record<string, any>, invoice: Record<string, any>): number {
@@ -403,6 +463,83 @@ paystackRouter.post('/initialize', authenticateToken, async (req: AuthenticatedR
     const idempotencyKey = String(req.headers['idempotency-key'] || '').trim();
     if (idempotencyKey && !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
       return res.status(400).json({ success: false, message: 'Idempotency-Key must contain 8 to 128 safe characters.' });
+    }
+
+    if (db.getDatabaseAdapter() === 'postgres' && !simulationEnabled) {
+      if (req.body?.invoiceId) {
+        return res.status(400).json({ success: false, message: 'PostgreSQL Paystack checkout requires a relational fee obligation, not a legacy invoice.' });
+      }
+      const obligationId = String(req.body?.obligationId || req.body?.feeItemId || '').trim();
+      if (!obligationId || obligationId.length > 191) {
+        return res.status(400).json({ success: false, message: 'A valid fee obligation ID is required.' });
+      }
+      if (!idempotencyKey) {
+        return res.status(400).json({ success: false, message: 'Idempotency-Key is required for PostgreSQL Paystack checkout.' });
+      }
+      const state = db.getState();
+      const student = getStudentForUser(state, req.user.id);
+      if (!student) return res.status(404).json({ success: false, message: 'Student profile not found.' });
+      const user = getUserForStudent(state, student);
+      if (!user?.email) return res.status(400).json({ success: false, message: 'A valid email address is required on the student account.' });
+      const obligations = await getStudentFeesPg(String(student.id));
+      const obligation = (obligations as any[]).find((item) =>
+        String(item.id) === obligationId && String(item.student_id) === String(student.id)
+      );
+      if (!obligation) return res.status(404).json({ success: false, message: 'Fee obligation was not found for this student.' });
+      const outstanding = Number(obligation.balance);
+      if (!Number.isFinite(outstanding) || outstanding <= 0) {
+        return res.status(409).json({ success: false, message: 'This fee obligation has no outstanding balance.' });
+      }
+      const reference = createIdempotentPaystackReference(String(student.id), idempotencyKey);
+      const attempt = await createOrReusePostgresPaystackAttempt({
+        reference,
+        idempotencyKey,
+        studentId: String(student.id),
+        actorUserId: String(req.user.id),
+        obligationId,
+        amount: outstanding,
+        email: String(user.email),
+        mode: config!.mode,
+        ipAddress: req.ip,
+      });
+      if (attempt.reused) {
+        if (!attempt.attempt.authorizationUrl) {
+          return res.status(409).json({ success: false, message: 'This payment attempt is still being initialized. Retry shortly.' });
+        }
+        return res.json({
+          success: true,
+          authorizationUrl: attempt.attempt.authorizationUrl,
+          reference: attempt.attempt.reference,
+          amount: attempt.attempt.amount,
+          currency: 'NGN',
+          mode: attempt.attempt.mode,
+          reusedPendingAttempt: true,
+        });
+      }
+      try {
+        const checkout = await initializePaystackTransaction({
+          email: String(user.email),
+          amountKobo: toPaystackKobo(outstanding),
+          reference: attempt.attempt.reference,
+          studentId: String(student.id),
+        }, config!);
+        const updated = await updatePostgresPaystackAttemptCheckout(
+          attempt.attempt.reference,
+          checkout.authorizationUrl,
+          checkout.accessCode
+        );
+        return res.status(201).json({
+          success: true,
+          authorizationUrl: updated.authorizationUrl,
+          reference: updated.reference,
+          amount: updated.amount,
+          currency: 'NGN',
+          mode: updated.mode,
+        });
+      } catch (error) {
+        await closePostgresPaystackAttempt(attempt.attempt.reference, 'FAILED', String(req.user.id), req.ip).catch(() => undefined);
+        throw error;
+      }
     }
 
     if (isMysql && !simulationEnabled) {
@@ -837,6 +974,48 @@ paystackRouter.get('/verify/:reference', authenticateToken, async (req: Authenti
     const state = db.getState();
     const student = getStudentForUser(state, req.user.id);
     if (!student) return res.status(404).json({success:false,message:'Student profile not found.'});
+    if (db.getDatabaseAdapter() === 'postgres') {
+      const attempt = await getPostgresPaystackAttempt(reference);
+      if (!attempt || attempt.studentId !== String(student.id)) {
+        return res.status(404).json({ success: false, message: 'Payment attempt not found.' });
+      }
+      if (attempt.status === 'VERIFIED') {
+        return res.json({ success: true, status: 'VERIFIED', paymentRecorded: true, reference, message: 'Payment is already recorded in the PostgreSQL fee ledger.' });
+      }
+      if (attempt.status !== 'PENDING') {
+        return res.status(409).json({ success: false, status: attempt.status, paymentRecorded: false, reference });
+      }
+      const transaction = await verifyPaystackTransaction(reference, config);
+      const providerStatus = String(transaction.status || '').toLowerCase();
+      if (providerStatus !== 'success') {
+        if (providerStatus === 'failed' || providerStatus === 'abandoned') {
+          await closePostgresPaystackAttempt(reference, providerStatus === 'failed' ? 'FAILED' : 'ABANDONED', String(req.user.id), req.ip);
+        }
+        return res.status(202).json({ success: true, status: providerStatus.toUpperCase() || 'PENDING', paymentRecorded: false, reference });
+      }
+      const result = await settleVerifiedPostgresPayment(reference, transaction, config.mode, String(student.id), req.ip);
+      if (!result.ok) {
+        return res.status(409).json({ success: false, code: 'PAYMENT_RECONCILIATION_REQUIRED', message: result.message, paymentRecorded: false });
+      }
+      return res.json({ success: true, status: 'VERIFIED', paymentRecorded: true, reference, payment: result.payment, message: result.message });
+    }
+    if (db.getDatabaseAdapter() === 'postgres') {
+      const attempt = await getPostgresPaystackAttempt(reference);
+      if (!attempt) return res.status(200).json({ success: true, received: true, processed: false, reason: 'No matching PostgreSQL Paystack attempt.' });
+      if (attempt.status === 'VERIFIED') return res.status(200).json({ success: true, received: true, processed: true, alreadyProcessed: true });
+      if (attempt.status !== 'PENDING') return res.status(200).json({ success: true, received: true, processed: false, reason: 'Attempt is closed.' });
+      const transaction = await verifyPaystackTransaction(reference, config);
+      if (String(transaction.status || '').toLowerCase() !== 'success') {
+        return res.status(200).json({ success: true, received: true, processed: false, reason: 'Provider verification is not yet successful.' });
+      }
+      const result = await settleVerifiedPostgresPayment(reference, transaction, config.mode);
+      if (!result.ok) {
+        console.error('[EDOCASTI] PostgreSQL Paystack webhook reconciliation required:', result.message);
+        return res.status(200).json({ success: true, received: true, processed: false, reason: 'Manual reconciliation required.' });
+      }
+      return res.status(200).json({ success: true, received: true, processed: true, alreadyProcessed: Boolean(result.alreadyProcessed) });
+    }
+
     if (db.getDatabaseAdapter() === 'mysql') {
       const relationalAttempt=await getRelationalPaystackAttempt(reference);
       if(!relationalAttempt||String(relationalAttempt.student_id)!==String(student.id))return res.status(404).json({success:false,message:'Payment attempt not found.'});
