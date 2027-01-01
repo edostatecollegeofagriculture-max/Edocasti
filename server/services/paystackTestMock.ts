@@ -37,7 +37,7 @@ export function initializePaystackTestMock(input: PaystackInitializeInput): {
   if (!isPaystackTestMockEnabled()) {
     throw new Error('The isolated Paystack test mock is not enabled.');
   }
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(input.email) ||
+  if (input.email.trim() !== input.email || input.email.includes(' ') || input.email.split('@').length !== 2 || !input.email.split('@')[1].includes('.') ||
       !Number.isSafeInteger(input.amountKobo) || input.amountKobo <= 0 ||
       !/^[A-Za-z0-9.=-]{8,100}$/.test(input.reference)) {
     throw new Error('Invalid test checkout initialization input.');
@@ -52,7 +52,8 @@ export function initializePaystackTestMock(input: PaystackInitializeInput): {
     createdAt: new Date().toISOString(),
   });
 
-  const baseUrl = (process.env.EDOCASTI_PAYSTACK_TEST_MOCK_BASE_URL || `http://127.0.0.1:${process.env.PORT || '3000'}`).replace(/\\/$/, '');
+  let baseUrl = process.env.EDOCASTI_PAYSTACK_TEST_MOCK_BASE_URL || `http://127.0.0.1:${process.env.PORT || '3000'}`;
+  while (baseUrl.endsWith('/')) baseUrl = baseUrl.slice(0, -1);
   return {
     authorizationUrl: `${baseUrl}/__e2e/paystack/checkout?reference=${encodeURIComponent(input.reference)}`,
     accessCode: `mock-access-${crypto.randomBytes(12).toString('hex')}`,
