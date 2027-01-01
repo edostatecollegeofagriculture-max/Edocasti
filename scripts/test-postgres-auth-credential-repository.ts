@@ -125,6 +125,13 @@ async function main() {
       assert.ok(!select.sql.includes(excluded), `credential projection must not select ${excluded}`);
     }
     assert.equal(lookupFixture.releaseCount(), 1);
+    const primaryAliasFixture = createPool();
+    setPgPoolOverrideForTesting(primaryAliasFixture.pool);
+    await repository.findCredentialsByEmail('staff@edocasti.edu.ng');
+    const primaryAliasQuery = primaryAliasFixture.statements.find((entry) => entry.sql.startsWith('SELECT ID, EMAIL, PASSWORD_HASH,'));
+    assert.deepEqual(primaryAliasQuery?.params, [['staff@edocasti.edu.ng', 'staff@edocas.edu.ng']]);
+    console.log('[PASS] Both directions of the legacy institutional email alias are resolved.');
+
     console.log('[PASS] Credential lookup returns the password hash only in the restricted repository projection and supports the existing email alias.');
 
     const duplicateFixture = createPool({ selectRows: [credentialRow, { ...credentialRow, id: 'user-auth-002' }] });
@@ -150,7 +157,7 @@ async function main() {
     const failedFixture = createPool({ updateRows: [{ ...attemptRow, failed_login_attempts: 5, is_locked: true }] });
     setPgPoolOverrideForTesting(failedFixture.pool);
     const locked = await repository.recordFailedLoginAttempt('user-auth-001', '$2b$10$test-hash-only');
-    assert.deepEqual(locked, { ...attemptRow, failedLoginAttempts: 5, isLocked: true });
+    assert.deepEqual(locked, { id: attemptRow.id, email: attemptRow.email, isActive: true, isLocked: true, failedLoginAttempts: 5 });
     const failedUpdate = failedFixture.statements.find((entry) => entry.sql.startsWith('UPDATE USERS'));
     assert.ok(failedUpdate?.sql.includes('FAILED_LOGIN_ATTEMPTS = LEAST(FAILED_LOGIN_ATTEMPTS + 1, 5)'));
     assert.ok(failedUpdate?.sql.includes('FAILED_LOGIN_ATTEMPTS + 1 >= 5'));
@@ -168,7 +175,7 @@ async function main() {
     const successFixture = createPool({ updateRows: [{ ...attemptRow, failed_login_attempts: 0 }] });
     setPgPoolOverrideForTesting(successFixture.pool);
     const success = await repository.recordSuccessfulLogin('user-auth-001', '$2b$10$test-hash-only');
-    assert.deepEqual(success, { ...attemptRow, failedLoginAttempts: 0 });
+    assert.deepEqual(success, { id: attemptRow.id, email: attemptRow.email, isActive: true, isLocked: false, failedLoginAttempts: 0 });
     const successUpdate = successFixture.statements.find((entry) => entry.sql.startsWith('UPDATE USERS'));
     assert.ok(successUpdate?.sql.includes('FAILED_LOGIN_ATTEMPTS = 0'));
     assert.ok(successUpdate?.sql.includes('LAST_LOGIN = CURRENT_TIMESTAMP::TEXT'));
