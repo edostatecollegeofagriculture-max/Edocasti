@@ -37,6 +37,10 @@ function assertNeonDisposableUrl(value: string): { parsed: URL; safeConnectionSt
   );
   assert.ok(value, 'EDOCASTI_PAYSTACK_NEON_TEST_DATABASE_URL is required; DATABASE_URL is never used.');
   const parsed = new URL(value);
+  assert.ok(
+    parsed.protocol === 'postgres:' || parsed.protocol === 'postgresql:',
+    'Neon test connection URL must use the PostgreSQL protocol.'
+  );
   const expectedHost = (process.env.EDOCASTI_PAYSTACK_NEON_TEST_EXPECTED_HOST || '').trim().toLowerCase();
   const expectedDatabase = (process.env.EDOCASTI_PAYSTACK_NEON_TEST_EXPECTED_DATABASE_NAME || '').trim();
   const expectedUser = (process.env.EDOCASTI_PAYSTACK_NEON_TEST_EXPECTED_USER || '').trim();
@@ -55,11 +59,17 @@ function assertNeonDisposableUrl(value: string): { parsed: URL; safeConnectionSt
     'Neon test connection URL must explicitly require TLS.'
   );
   for (const key of parsed.searchParams.keys()) {
-    assert.equal(key, 'sslmode', `Unexpected Neon connection parameter: ${key}`);
+    assert.ok(
+      key === 'sslmode' || key === 'channel_binding',
+      `Unexpected Neon connection parameter: ${key}`
+    );
+    if (key === 'channel_binding') {
+      assert.equal(parsed.searchParams.get(key), 'require', 'Neon channel_binding, when present, must be require.');
+    }
   }
 
-  // Remove sslmode from the URL so node-postgres cannot replace the explicit
-  // certificate-verifying TLS options supplied to Pool below.
+  // Remove TLS-related URL parameters so node-postgres cannot replace the
+  // explicit certificate-verifying TLS options supplied to Pool below.
   parsed.search = '';
   return { parsed, safeConnectionString: parsed.toString() };
 }
