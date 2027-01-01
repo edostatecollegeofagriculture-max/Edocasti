@@ -43,7 +43,7 @@ function createPool(options: {
   let releases = 0;
   const client: PgClientLike = {
     async query(sql, params) {
-      const normalized = sql.trim().replace(/\\s+/g, ' ').toUpperCase();
+      const normalized = sql.trim().replace(/\s+/g, ' ').toUpperCase();
       statements.push({ sql: normalized, params });
       if (normalized.startsWith('SELECT CURRENT_DATABASE()')) {
         return { rows: [{ database_name: expectedDatabase }], rowCount: 1 };
@@ -70,7 +70,7 @@ function createPool(options: {
 function migrationUsersDefinition(): string {
   const migrationPath = path.resolve(process.cwd(), 'database/migrations/010_core_entities_and_legacy_finance.sql');
   const migration = fs.readFileSync(migrationPath, 'utf8');
-  const match = migration.match(/CREATE TABLE IF NOT EXISTS users\\s*\\(([\\s\\S]*?)\\n\\);/i);
+  const match = migration.match(/CREATE TABLE IF NOT EXISTS users\s*\(([\s\S]*?)\n\);/i);
   assert.ok(match, 'migration 010 must define the users table');
   return match[1].toLowerCase();
 }
@@ -94,7 +94,7 @@ async function main() {
     ]) {
       assert.ok(usersDefinition.includes(column), `migration 010 users table must include ${column}`);
     }
-    assert.ok(!/\\busername\\s+/i.test(usersDefinition), 'migration 010 does not define a username column');
+    assert.ok(!/\busername\s+/i.test(usersDefinition), 'migration 010 does not define a username column');
     console.log('[PASS] Credential repository columns match the existing users table in migration 010; username login is not represented in this PostgreSQL schema.');
 
     const repository = new PostgresUserCredentialRepository();
