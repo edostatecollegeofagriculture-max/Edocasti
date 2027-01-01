@@ -58,7 +58,8 @@
     "test:postgres-transaction": "tsx scripts/test-postgres-transaction.ts",
     "test:postgres-student-repository": "tsx scripts/test-postgres-student-repository.ts",
     "test:postgres-user-repository": "tsx scripts/test-postgres-user-repository.ts",
-    "test:postgres-student-fee-evidence-repository": "tsx scripts/test-postgres-student-fee-evidence-repository.ts"
+    "test:postgres-student-fee-evidence-repository": "tsx scripts/test-postgres-student-fee-evidence-repository.ts",
+    "test:postgres-student-fee-evidence-neon-readonly": "tsx scripts/test-postgres-student-fee-evidence-neon-readonly.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
