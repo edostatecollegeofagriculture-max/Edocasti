@@ -235,3 +235,25 @@ The Paystack routes now have a dedicated PostgreSQL adapter branch for student f
 ### Stage 5 boundaries
 
 This route path is adapter-gated to EDOCASTI_DATABASE_ADAPTER=postgres; existing MySQL and SQLite/JSON branches are retained. It is not enabled by production readiness: server/productionReadiness.ts still rejects PostgreSQL as the production application adapter. Migration 017 remains outside the automatic migration allowlist and is not applied by this change. No live Paystack transaction, production database, clearance gate, document-release gate, or full application-on-Neon end-to-end test is claimed. The new PostgreSQL route path must pass local lint, the complete existing test suite, and the isolated Neon repository integration suite before further stages are considered.
+ 
+## Stage 6 — mocked HTTP route integration tests
+
+The opt-in PostgreSQL/Neon integration harness now also starts the actual Express Paystack router against the same disposable test schema. It uses a mocked Paystack HTTP transport; it does not contact Paystack or charge money.
+
+The route tests cover:
+
+- Authentication required and STUDENT-only checkout authorization.
+- Rejection of missing idempotency keys and legacy invoice checkout requests on the PostgreSQL path.
+- Checkout initialization, stable idempotent retry, and rejection of a second pending checkout for the same obligation.
+- Attempt ownership checks during student verification.
+- Rejection of mismatched provider amount without changing the fee balance or attempt status.
+- Successful server-side verification and atomic settlement, followed by safe verification replay.
+- Webhook signature rejection, independent server-to-server provider verification, atomic settlement, and webhook replay.
+
+The PostgreSQL webhook branch is now in the webhook handler. A signed webhook is treated only as a notification; the route retrieves the attempt and independently verifies the transaction with Paystack before invoking the settlement repository. It does not trust amount, currency, customer, or status fields from the webhook payload.
+
+Run the route tests through the existing opt-in command, `npm run test:postgres-paystack-repository-integration`, against a freshly reset disposable `edocasti_paystack_test` database/branch only. The harness creates route fixtures after the repository tests, so it leaves a populated test schema and must be reset before another run.
+
+### Stage 6 boundaries
+
+These are mocked HTTP integration tests against a disposable PostgreSQL schema, not live Paystack, not a full deployed application test, and not a production-readiness approval. They do not enable PostgreSQL in `server/productionReadiness.ts`, add migration 017 to the automatic migration allowlist, alter the production database configuration, or wire PostgreSQL clearance/document-release gates. No production migration or deployment is authorized by this stage.
