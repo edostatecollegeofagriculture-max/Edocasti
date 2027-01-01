@@ -147,6 +147,7 @@ const DOCUMENT_FIELD_DEFAULTS: Record<string, string> = {
   transcriptHeading: 'Official Academic Transcript',
   finalCertificateHeading: 'Final Graduation Certificate',
   paymentReceiptHeading: 'Official Payment Receipt',
+  studentIdCardTemplate: 'Name: {{fullName}}\nMatriculation Number: {{matricNumber}}\nProgramme: {{programmeName}}\nDepartment: {{departmentName}}\n\nThis card is the official property of {{schoolName}}. If found, please return it to the College Registrar.',
 };
 
 const DOCUMENT_TEXT_DEFAULTS: Record<string, string> = {
@@ -319,9 +320,6 @@ export const DocumentStudio: React.FC = () => {
     previewSettings[signer.imageKey] = assigned?.signatureUrl || '';
     if (selectedDocument.id === 'admission-letter') previewSettings.registrarSignatureUrl = assigned?.signatureUrl || '';
   });
-  if (selectedDocument.id === 'student-id-card' && !String(previewSettings.studentIdCardTemplate || '').trim()) {
-    previewSettings.studentIdCardTemplate = 'Name: {{fullName}}\\nMatriculation Number: {{matricNumber}}\\nProgramme: {{programmeName}}\\nDepartment: {{departmentName}}\\n\\nThis card is the official property of {{schoolName}}. If found, please return it to the College Registrar.';
-  }
   const previewData: Record<string, any> = {
     __currentCmsPreview: true,
     fullName: previewFields.fullName,
