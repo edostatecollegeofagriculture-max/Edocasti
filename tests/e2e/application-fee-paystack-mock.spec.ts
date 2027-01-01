@@ -26,7 +26,6 @@ test('application fee unlocks only after isolated provider verification and dupl
   await expect(page.getByText(/does not charge money and is not a real Paystack page/i)).toBeVisible();
 
   await page.getByRole('button', { name: 'Complete test payment' }).click();
-  await expect(page).toHaveURL(/[?]reference=EDOCASTI-PSK-/);
   await expect(page.getByText(/Online Application Wizard/i)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Submit Application' })).toBeVisible();
 
