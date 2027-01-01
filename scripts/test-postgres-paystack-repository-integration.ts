@@ -250,6 +250,49 @@ async function main(): Promise<void> {
   assert.equal(mapped?.providerTransactionId, largeTransactionId);
   console.log('[PASS] BIGINT provider transaction identifiers retain exact string precision.');
 
+  // Exercise database-level uniqueness for provider transaction IDs and payment links.
+  await pool.query(
+    `INSERT INTO student_payments
+      (id, receipt_number, idempotency_key, student_id, amount, method,
+       recorded_by, recorded_at, notes, session)
+     VALUES ('integration-payment-001', 'INT-RECEIPT-001', 'INT-PAYMENT-IDEM-001',
+       $1, 5000, 'PAYSTACK', $2, NOW(), 'schema constraint fixture', '2026/2027')`,
+    [studentId, actorUserId]
+  );
+  await pool.query(
+    `UPDATE payment_provider_attempts
+        SET status = 'VERIFIED', payment_id = 'integration-payment-001', verified_at = NOW()
+      WHERE provider_reference = $1`,
+    [reference]
+  );
+  await assert.rejects(
+    () => pool.query(
+      `INSERT INTO payment_provider_attempts
+        (id, provider, provider_reference, idempotency_key, student_id, obligation_id,
+         amount, currency, email, payment_mode, status, provider_transaction_id)
+       VALUES ('integration-duplicate-tx', 'PAYSTACK', 'EDOCASTI-PG-DUP-TX',
+         'pg-integration-duplicate-tx', $1, $2, 5000, 'NGN',
+         'student@example.invalid', 'test', 'PENDING', $3::bigint)`,
+      [studentId, obligationId, largeTransactionId]
+    ),
+    (error: any) => error?.code === '23505'
+  );
+  await assert.rejects(
+    () => pool.query(
+      `INSERT INTO payment_provider_attempts
+        (id, provider, provider_reference, idempotency_key, student_id, obligation_id,
+         amount, currency, email, payment_mode, status, provider_transaction_id,
+         payment_id, verified_at)
+       VALUES ('integration-duplicate-payment', 'PAYSTACK', 'EDOCASTI-PG-DUP-PAYMENT',
+         'pg-integration-duplicate-payment', $1, $2, 5000, 'NGN',
+         'student@example.invalid', 'test', 'VERIFIED', 9007199254740994,
+         'integration-payment-001', NOW())`,
+      [studentId, obligationId]
+    ),
+    (error: any) => error?.code === '23505'
+  );
+  console.log('[PASS] PostgreSQL uniqueness constraints reject duplicate provider transaction IDs and payment links.');
+
   const closed = await repository.closePostgresPaystackAttempt(
     concurrentInput.reference,
     'ABANDONED',
