@@ -509,8 +509,8 @@ export const DocumentStudio: React.FC = () => {
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(320px,0.9fr)_minmax(480px,1.1fr)]">
         <section className="min-w-0 space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <div>
-            <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Choose document</label>
-            <select value={selectedId} onChange={(event) => { setSelectedId(event.target.value); setNotice(null); }} className="w-full rounded-xl border border-slate-300 bg-white p-3 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white">
+            <label htmlFor="document-studio-document-select" className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Choose document</label>
+            <select id="document-studio-document-select" value={selectedId} onChange={(event) => { setSelectedId(event.target.value); setNotice(null); }} className="w-full rounded-xl border border-slate-300 bg-white p-3 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white">
               {DOCUMENTS.map((doc) => <option key={doc.id} value={doc.id}>{doc.label}</option>)}
             </select>
             <p className="mt-2 text-xs text-slate-500">{selectedDocument.description}</p>
