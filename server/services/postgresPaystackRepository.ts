@@ -247,26 +247,20 @@ export async function createOrReusePostgresPaystackAttempt(
   } catch (error: any) {
     await client.query('ROLLBACK').catch(() => {});
     if (error?.code === '23505') {
-      // Resolve a concurrent idempotency-key winner without weakening exact-match checks.
-      const retryClient = await getPgClient();
-      if (retryClient) {
-        try {
-          const winner = await findByIdempotencyKey(retryClient, params.idempotencyKey, false);
-          if (winner) {
-            assertSameRequest(winner, params);
-            return { attempt: winner, reused: true };
-          }
-          const duplicateReference = await retryClient.query(
-            `SELECT id FROM payment_provider_attempts
-              WHERE provider = 'PAYSTACK' AND provider_reference = $1`,
-            [params.reference]
-          );
-          if (duplicateReference.rows.length) {
-            throw conflict('This Paystack reference is already assigned to another checkout attempt.');
-          }
-        } finally {
-          retryClient.release();
-        }
+      // The failed transaction has been rolled back, so reuse this connection
+      // to resolve the uniqueness race without opening a second pool connection.
+      const winner = await findByIdempotencyKey(client, params.idempotencyKey, false);
+      if (winner) {
+        assertSameRequest(winner, params);
+        return { attempt: winner, reused: true };
+      }
+      const duplicateReference = await client.query(
+        `SELECT id FROM payment_provider_attempts
+          WHERE provider = 'PAYSTACK' AND provider_reference = $1`,
+        [params.reference]
+      );
+      if (duplicateReference.rows.length) {
+        throw conflict('This Paystack reference is already assigned to another checkout attempt.');
       }
     }
     throw error;
