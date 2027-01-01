@@ -1013,6 +1013,18 @@ apiRouter.put(
       'paymentReceiptFooter',
       'paymentReceiptBursarName',
       'paymentReceiptBursarTitle',
+      'admissionLetterRegistrarUserId',
+      'studentIdCardRegistrarUserId',
+      'studentIdCardRectorUserId',
+      'resultSlipRegistrarUserId',
+      'resultSlipExamOfficerUserId',
+      'statementOfResultRegistrarUserId',
+      'statementOfResultExamOfficerUserId',
+      'transcriptRegistrarUserId',
+      'transcriptRectorUserId',
+      'finalCertificateRegistrarUserId',
+      'finalCertificateRectorUserId',
+      'paymentReceiptBursarUserId',
       'paymentReceiptBursarSignatureUrl',
       'paymentReceiptSchoolStampUrl',
 ]);
@@ -1234,6 +1246,8 @@ apiRouter.get(
       role: u.role,
       phone: u.phone,
       photoUrl: u.photoUrl,
+      signatureUrl: u.signatureUrl || '',
+      designation: u.designation || '',
       schoolId: u.schoolId,
       departmentId: u.departmentId,
       isActive: u.isActive !== false,
@@ -1459,6 +1473,25 @@ apiRouter.put(
     }
     if (body.photoUrl !== undefined && body.photoUrl !== null) {
       user.photoUrl = body.photoUrl;
+    }
+    if (body.signatureUrl !== undefined && body.signatureUrl !== null) {
+      const signatureUrl = String(body.signatureUrl);
+      if (signatureUrl && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(signatureUrl)) {
+        res.status(400); return await sendJsonAfterPersistence(res, {
+          success: false,
+          message: 'Signature must be a PNG, JPEG, or WebP image.',
+        });
+      }
+      if (signatureUrl.length > 2_000_000) {
+        res.status(413); return await sendJsonAfterPersistence(res, {
+          success: false,
+          message: 'Signature image is too large. Upload a smaller image.',
+        });
+      }
+      user.signatureUrl = signatureUrl;
+    }
+    if (body.designation !== undefined && body.designation !== null) {
+      user.designation = String(body.designation).trim().slice(0, 200);
     }
     if ('schoolId' in body) {
       user.schoolId = body.schoolId;
