@@ -275,6 +275,25 @@ export async function createOrReusePostgresPaystackAttempt(
   }
 }
 
+
+export async function getPostgresPaystackAttempt(
+  referenceInput: string
+): Promise<PostgresPaystackAttempt | null> {
+  const reference = cleanText(referenceInput, 'Paystack reference', 128);
+  const client = await getPgClient();
+  if (!client) throw new Error('PostgreSQL is not configured.');
+  try {
+    const result = await client.query(
+      `SELECT * FROM payment_provider_attempts
+        WHERE provider = 'PAYSTACK' AND provider_reference = $1`,
+      [reference]
+    );
+    return result.rows[0] ? mapAttempt(result.rows[0]) : null;
+  } finally {
+    client.release();
+  }
+}
+
 export async function updatePostgresPaystackAttemptCheckout(
   referenceInput: string,
   authorizationUrlInput: string,
