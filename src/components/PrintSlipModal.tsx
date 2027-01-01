@@ -28,6 +28,8 @@ interface Props {
 
 export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, settings, studioPreview = false, onStudioSectionSelect }) => {
   const docRef = useRef<HTMLDivElement | null>(null);
+  const documentText = React.useMemo(() => { try { return JSON.parse(String((settings as any)?.documentStudioTextJson || '{}')) as Record<string, string>; } catch { return {}; } }, [settings]);
+  const cmsText = (key: string, fallback: string) => String(documentText[key] ?? fallback);
   const [resultSlipSnapshot, setResultSlipSnapshot] = React.useState<any>(null);
   const [resultSlipSnapshotLoading, setResultSlipSnapshotLoading] = React.useState(false);
   const pendingResultSlipAction = useRef<'print' | 'download' | null>(null);
@@ -930,7 +932,7 @@ const printStudentIdCard = () => {
                   <div><span className="text-slate-500">Email:</span><p className="font-bold">{data.email || '—'}</p></div>
                   <div><span className="text-slate-500">State / LGA:</span><p className="font-bold">{data.stateOfOrigin || '—'} / {data.lga || '—'}</p></div>
                   <div className="col-span-2"><span className="text-slate-500">Residential Address:</span><p className="font-bold">{data.residentialAddress || '—'}</p></div>
-                  <div className="col-span-2"><span className="text-slate-500">Programme:</span><p className="font-bold">{admissionProgramme}</p></div>
+                  <div className="col-span-2"><span className="text-slate-500">{cmsText("resultSlip.programme", "Programme:")}</span><p className="font-bold">{admissionProgramme}</p></div>
                 </div>
                 {renderPassportBox('Applicant Photo')}
               </div>
@@ -1081,11 +1083,11 @@ const printStudentIdCard = () => {
               <div className="flex flex-wrap items-center justify-between gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 flex-1">
                   <div>
-                    <span className="text-slate-500 block">Student Name:</span>
+                    <span className="text-slate-500 block">{cmsText("resultSlip.studentName", "Student Name:")}</span>
                     <span className="font-bold text-slate-900 uppercase">{studentName}</span>
                   </div>
                   <div>
-                    <span className="text-slate-500 block">Matriculation No:</span>
+                    <span className="text-slate-500 block">{cmsText("resultSlip.matricNumber", "Matriculation No:")}</span>
                     <span className="font-mono font-bold text-emerald-800">{matricNumber}</span>
                   </div>
                   <div>
@@ -1093,11 +1095,11 @@ const printStudentIdCard = () => {
                     <span className="font-bold text-slate-900">{person.programmeName || 'Agricultural Technology'}</span>
                   </div>
                   <div>
-                    <span className="text-slate-500 block">Study Level:</span>
+                    <span className="text-slate-500 block">{cmsText("resultSlip.level", "Study Level:")}</span>
                     <span className="font-bold text-slate-900">{person.level || data.level || 'ND I'}</span>
                   </div>
                   <div>
-                    <span className="text-slate-500 block">Clearance Status:</span>
+                    <span className="text-slate-500 block">{cmsText("resultSlip.clearance", "Clearance Status:")}</span>
                     <span className="font-bold text-emerald-700">
                       {data.status === 'APPROVED_BY_HOD'
                         ? 'APPROVED BY HOD'
@@ -1105,7 +1107,7 @@ const printStudentIdCard = () => {
                     </span>
                   </div>
                   <div>
-                    <span className="text-slate-500 block">Total Credit Units:</span>
+                    <span className="text-slate-500 block">{cmsText("resultSlip.totalCredits", "Total Credit Units:")}</span>
                     <span className="font-bold text-slate-900">{data.totalCredits || 0} Units</span>
                   </div>
                 </div>
@@ -1116,11 +1118,11 @@ const printStudentIdCard = () => {
                 <table className="w-full text-xs text-left">
                   <thead className="bg-emerald-900 text-white uppercase text-[11px]">
                     <tr>
-                      <th className="p-2.5">S/N</th>
-                      <th className="p-2.5">Course Code</th>
-                      <th className="p-2.5">Course Title</th>
+                      <th className="p-2.5">{cmsText("resultSlip.serial", "S/N")}</th>
+                      <th className="p-2.5">{cmsText("resultSlip.courseCode", "Course Code")}</th>
+                      <th className="p-2.5">{cmsText("resultSlip.courseTitle", "Course Title")}</th>
                       <th className="p-2.5 text-center">Units</th>
-                      <th className="p-2.5">Lecturer</th>
+                      <th className="p-2.5">{cmsText("resultSlip.lecturer", "Lecturer")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
@@ -1219,7 +1221,7 @@ const printStudentIdCard = () => {
                     </span>
                   </div>
                   <div className="sm:col-span-2">
-                    <span className="block text-slate-500 mb-1">Payer Name</span>
+                    <span className="block text-slate-500 mb-1">{cmsText("receipt.payerName", "Payer Name")}</span>
                     <span className="font-semibold text-slate-900">
                       {data.receiptDetails?.payerName || 'Not provided'}
                     </span>
@@ -1236,8 +1238,8 @@ const printStudentIdCard = () => {
                     <table className="w-full text-left text-xs">
                       <thead className="bg-emerald-950 text-white">
                         <tr>
-                          <th className="p-3">Fee Item</th>
-                          <th className="p-3">Description</th>
+                          <th className="p-3">{cmsText("receipt.feeItem", "Fee Item")}</th>
+                          <th className="p-3">{cmsText("receipt.description", "Description")}</th>
                           <th className="p-3 text-right">Amount</th>
                         </tr>
                       </thead>
@@ -1259,7 +1261,7 @@ const printStudentIdCard = () => {
                       {data.feeItems.length > 1 && (
                         <tfoot>
                           <tr className="bg-emerald-50 border-t-2 border-emerald-800">
-                            <td className="p-3 font-bold text-emerald-950" colSpan={2}>Total Received</td>
+                            <td className="p-3 font-bold text-emerald-950" colSpan={2}>{cmsText("receipt.totalReceived", "Total Received")}</td>
                             <td className="p-3 text-right font-black text-emerald-950 tabular-nums">
                               {'₦'}{Number(data.feeItems.reduce((sum: number, item: any) => sum + Number(item.amount || 0), 0)).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </td>
@@ -1296,19 +1298,19 @@ const printStudentIdCard = () => {
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs">
                   <div>
-                    <span className="block text-slate-500 mb-1">Receipt Reference</span>
+                    <span className="block text-slate-500 mb-1">{cmsText("receipt.reference", "Receipt Reference")}</span>
                     <span className="font-mono font-bold text-slate-900 break-all">{data.reference || 'Not recorded'}</span>
                   </div>
                   <div>
-                    <span className="block text-slate-500 mb-1">Provider Reference</span>
+                    <span className="block text-slate-500 mb-1">{cmsText("receipt.providerReference", "Provider Reference")}</span>
                     <span className="font-mono font-semibold text-slate-900 break-all">{data.providerReference || 'Not provided'}</span>
                   </div>
                   <div>
-                    <span className="block text-slate-500 mb-1">Payment Channel</span>
+                    <span className="block text-slate-500 mb-1">{cmsText("receipt.channel", "Payment Channel")}</span>
                     <span className="font-semibold text-slate-900">{data.channel || 'Not recorded'}</span>
                   </div>
                   <div>
-                    <span className="block text-slate-500 mb-1">Date of Payment</span>
+                    <span className="block text-slate-500 mb-1">{cmsText("receipt.date", "Date of Payment")}</span>
                     <span className="font-semibold text-slate-900">
                       {data.paidAt && !Number.isNaN(new Date(data.paidAt).getTime())
                         ? new Date(data.paidAt).toLocaleString('en-GB')
@@ -1316,7 +1318,7 @@ const printStudentIdCard = () => {
                     </span>
                   </div>
                   <div className="sm:col-span-2">
-                    <span className="block text-slate-500 mb-1">Verification Source</span>
+                    <span className="block text-slate-500 mb-1">{cmsText("receipt.verification", "Verification Source")}</span>
                     <span className="font-semibold text-slate-900">{data.verifiedBy || 'Not recorded'}</span>
                   </div>
                 </div>
@@ -1399,7 +1401,7 @@ const printStudentIdCard = () => {
                     <span className="font-bold text-slate-900 uppercase">{studentName}</span>
                   </div>
                   <div>
-                    <span className="text-slate-500 block">Matriculation No:</span>
+                    <span className="text-slate-500 block">{cmsText("transcript.matricNumber", "Matriculation No:")}</span>
                     <span className="font-mono font-bold text-emerald-800">{matricNumber}</span>
                   </div>
                   <div>
@@ -1494,7 +1496,7 @@ const printStudentIdCard = () => {
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
                 <div>
-                  <span className="text-slate-500 block">Full Name:</span>
+                  <span className="text-slate-500 block">{cmsText("transcript.fullName", "Full Name:")}</span>
                   <span className="font-bold text-slate-900 uppercase">{data.studentName || studentName || '-'}</span>
                 </div>
                 <div>
@@ -1506,7 +1508,7 @@ const printStudentIdCard = () => {
                   <span className="font-bold text-slate-900">{data.programmeName || person.programmeName || '-'}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Department:</span>
+                  <span className="text-slate-500 block">{cmsText("transcript.department", "Department:")}</span>
                   <span className="font-bold text-slate-900">{data.departmentName || person.departmentName || '-'}</span>
                 </div>
                 <div>
@@ -1523,7 +1525,7 @@ const printStudentIdCard = () => {
                 <table className="w-full text-xs text-left">
                   <thead className="bg-slate-800 text-white uppercase text-[11px]">
                     <tr>
-                      <th className="p-2.5">Session / Semester</th>
+                      <th className="p-2.5">{cmsText("transcript.sessionSemester", "Session / Semester")}</th>
                       <th className="p-2.5">Code</th>
                       <th className="p-2.5">Course Title</th>
                       <th className="p-2.5 text-center">Units</th>
@@ -1628,7 +1630,7 @@ const printStudentIdCard = () => {
                   <span className="font-black text-emerald-800 tabular-nums">{Number(data.cgpa || person.cgpa || 0).toFixed(2)} / 5.00</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Honours Classification:</span>
+                  <span className="text-slate-500 block">{cmsText("transcript.classification", "Honours Classification:")}</span>
                   <span className="font-bold text-amber-700">{data.classification || 'Upper Credit'}</span>
                 </div>
               </div>
@@ -1701,8 +1703,8 @@ const printStudentIdCard = () => {
             <div className="mt-6 border-4 border-double border-emerald-900 p-6 sm:p-8 rounded-2xl bg-linear-to-b from-amber-50/40 via-white to-emerald-50/30 space-y-6 text-center">
               <div className="flex items-center justify-between gap-4">
                 <div className="text-left text-[10px] font-mono text-slate-600">
-                  <div>CERT NO: <strong>{isCurrentCmsPreview ? 'PREVIEW ONLY' : data.documentNumber}</strong></div>
-                  <div>MATRIC: <strong>{data.matricNumber || matricNumber}</strong></div>
+                  <div>{cmsText("certificate.number", "CERT NO:")} <strong>{isCurrentCmsPreview ? 'PREVIEW ONLY' : data.documentNumber}</strong></div>
+                  <div>{cmsText("certificate.matric", "MATRIC:")} <strong>{data.matricNumber || matricNumber}</strong></div>
                 </div>
                 <Award className="w-10 h-10 text-amber-600" />
                 {renderPassportBox('Graduate Photo')}
@@ -1715,7 +1717,7 @@ const printStudentIdCard = () => {
                 <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight uppercase" data-studio-section="heading">
                   {settings?.finalCertificateHeading || 'Final Graduation Certificate'}
                 </h2>
-                <p className="text-xs text-slate-600">This is to certify that</p>
+                <p className="text-xs text-slate-600">{cmsText("certificate.certify", "This is to certify that")}</p>
                 <div className="text-2xl font-black text-emerald-900 uppercase tracking-wide py-1 border-b-2 border-amber-400 inline-block px-6">
                   {data.studentName || studentName}
                 </div>
