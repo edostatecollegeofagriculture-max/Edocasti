@@ -59,6 +59,7 @@
     "test:postgres-student-repository": "tsx scripts/test-postgres-student-repository.ts",
     "test:postgres-user-repository": "tsx scripts/test-postgres-user-repository.ts",
     "test:postgres-auth-credential-repository": "tsx scripts/test-postgres-auth-credential-repository.ts",
+    "test:postgres-auth-credential-neon-readonly": "tsx scripts/test-postgres-auth-credential-neon-readonly.ts",
     "test:postgres-student-fee-evidence-repository": "tsx scripts/test-postgres-student-fee-evidence-repository.ts",
     "test:postgres-student-fee-evidence-neon-readonly": "tsx scripts/test-postgres-student-fee-evidence-neon-readonly.ts",
     "test:postgres-clearance-evidence": "tsx scripts/test-postgres-clearance-evidence.ts"
