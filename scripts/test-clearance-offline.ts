@@ -423,7 +423,9 @@ async function main() {
         feeItemId: `acceptance-${studentId}`,
         title: 'Admission Acceptance Fee',
         amount: 50000,
+        provider: 'PAYSTACK',
         status: 'VERIFIED',
+        providerTransactionId: 'test-clearance-acceptance-before-reset',
         verifiedAt: '2026-12-10T10:00:00Z',
       };
       const state: Record<string, any> = {
@@ -469,7 +471,9 @@ async function main() {
         feeItemId: `acceptance-${studentId}`,
         title: 'Admission Acceptance Fee',
         amount: 50000,
+        provider: 'PAYSTACK',
         status: 'VERIFIED',
+        providerTransactionId: 'test-clearance-acceptance-after-reset',
         verifiedAt: '2026-12-19T10:00:00Z',
       });
       state.studentPaymentAllocations.push({
