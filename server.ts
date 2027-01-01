@@ -1,5 +1,4 @@
 import 'dotenv/config';
-import express from 'express';
 import { db } from './server/db';
 import { closeMysqlFeeRepository } from './server/services/mysqlFeeRepository';
 import { runPendingMigrations } from './server/services/migrations'; /* SERVER_MIGRATIONS_PATCH_V1 */
