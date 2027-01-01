@@ -24,6 +24,7 @@ for (const method of [
   'getPostgresPaystackAttempt',
   'updatePostgresPaystackAttemptCheckout',
   'closePostgresPaystackAttempt',
+  'settleVerifiedPostgresPaystackAttempt',
 ]) {
   assert.match(repository, new RegExp('export async function ' + method));
 }
@@ -39,6 +40,14 @@ assert.match(repository, /parsed\.protocol !== 'https:'/);
 assert.match(repository, /current\.authorizationUrl !== authorizationUrl/);
 assert.match(repository, /current\.status !== 'PENDING'/);
 assert.match(repository, /String\(row\.provider_transaction_id\)/);
+assert.match(repository, /provider_transaction_id = \$2::bigint/);
+assert.match(repository, /student_payment_allocations/);
+assert.match(repository, /PAYSTACK_PAYMENT_SETTLED/);
+assert.match(repository, /SELECT \* FROM payment_provider_attempts[\\s\\S]*?FOR UPDATE/);
+assert.match(repository, /UPDATE student_fee_obligations[\\s\\S]*?balance = 0[\\s\\S]*?status = 'PAID'/);
+assert.match(repository, /PAYSTACK:' \+ reference/);
+assert.match(repository, /BigInt\(raw\)/);
+assert.match(repository, /9223372036854775807n/);
 assert.match(repository, /findByIdempotencyKey\(client, params\.idempotencyKey, false\)/);
 assert.doesNotMatch(repository, /retryClient/);
 assert.doesNotMatch(repository, /mysqlFeeRepository|db\.getState\(\)|student_payments\s*\)/);
