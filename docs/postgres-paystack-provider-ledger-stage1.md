@@ -193,3 +193,28 @@ Neon mode requires a `.neon.tech` hostname that exactly matches the separately s
 Both modes verify the connected database identity and refuse to continue if the `public` schema already contains any base tables. The test applies migrations 001, 002, and 017 to that empty disposable database and leaves its test schema/data in place. A rerun therefore refuses; recreate only the disposable test database/branch before rerunning. Never point this harness at a database containing application data.
 
 This test validates the provider-attempt repository and schema constraints only. It does not call Paystack, settle a real payment, validate the full application against Neon, enable PostgreSQL production readiness, or authorize any production migration or deployment. Keep migration 017 outside the automatic migration allowlist until the later PostgreSQL settlement, clearance, route, and end-to-end stages are implemented and separately approved.
+
+
+## Stage 4 — atomic PostgreSQL settlement repository
+
+The dedicated repository now exports `settleVerifiedPostgresPaystackAttempt`. It accepts only the normalized evidence fields from a server-verified Paystack response; it does not make a network request to Paystack. The caller remains responsible for server-to-server verification and validating the provider response before calling this method.
+
+Within one PostgreSQL transaction, settlement:
+
+1. Locks the provider attempt and validates student ownership, reference, stored amount, NGN currency, email, and payment mode against the supplied verified evidence.
+2. Rejects FAILED or ABANDONED attempts and rejects non-matching replay evidence for an already VERIFIED attempt.
+3. Locks the fee obligation, checks ownership and the exact remaining balance, and refuses stale or overpayment settlement.
+4. Inserts one `student_payments` row with a provider-reference-scoped idempotency key and generated receipt number.
+5. Updates the obligation's paid amount, balance, and status.
+6. Inserts the matching fee allocation using the obligation's immutable fee snapshots.
+7. Stores the provider transaction ID as a PostgreSQL BIGINT, links the payment, and marks the attempt VERIFIED.
+8. Writes the `PAYSTACK_PAYMENT_SETTLED` audit event.
+9. Commits only after every step succeeds; any failure rolls back all settlement writes.
+
+Provider transaction IDs are validated as positive PostgreSQL BIGINT decimal strings and are never converted to JavaScript numbers. The database unique constraint on provider + transaction ID prevents one provider transaction from settling more than one attempt. The attempt row lock serializes concurrent settlement/replay requests; an exact repeat returns the already-linked payment and allocation without crediting the obligation again.
+
+The Stage 3 opt-in disposable PostgreSQL/Neon integration harness now also tests settlement evidence mismatches, concurrent settlement, replay, duplicate provider transaction IDs, and a forced audit failure proving that the payment, allocation, obligation balance, and attempt status roll back together. The integration test remains excluded from `test:all`; run it only against a fresh disposable test database using the existing strict local or Neon safeguards.
+
+### Stage 4 boundaries
+
+This is repository-level settlement only. It does not change Paystack initialize/verify/webhook routes, does not call Paystack, does not wire PostgreSQL clearance or document-release gates, does not update document-request state, and does not enable PostgreSQL in `server/productionReadiness.ts`. It does not change MySQL/SQLite behavior, add migration 017 to the automatic migration allowlist, apply SQL to any database, or authorize production deployment. The migration continues to be applied only by the opt-in integration harness to its exact empty disposable database.
