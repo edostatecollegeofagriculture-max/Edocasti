@@ -323,7 +323,7 @@ export const DocumentStudio: React.FC = () => {
   selectedDocument.signers.forEach((signer) => {
     const assigned = eligibleUsers.find((item) => item.id === readValue(signer.userIdKey) && item.role === signer.role && item.isActive !== false && !item.isLocked);
     if (signer.nameKey) previewSettings[signer.nameKey] = assigned?.fullName || '';
-    if (signer.titleKey) previewSettings[signer.titleKey] = assigned?.designation || signer.label;
+    if (signer.titleKey) previewSettings[signer.titleKey] = assigned?.designation || '';
     previewSettings[signer.imageKey] = assigned?.signatureUrl || '';
     if (selectedDocument.id === 'admission-letter') previewSettings.registrarSignatureUrl = assigned?.signatureUrl || '';
   });
@@ -377,7 +377,7 @@ export const DocumentStudio: React.FC = () => {
   if (selectedDocument.id === 'admission-letter') {
     const admissionSigner = eligibleUsers.find((item) => item.id === readValue('admissionLetterRegistrarUserId') && item.role === 'REGISTRAR' && item.isActive !== false && !item.isLocked);
     previewData.admissionLetterRegistrarNameSnapshot = admissionSigner?.fullName || '';
-    previewData.admissionLetterRegistrarTitleSnapshot = admissionSigner?.designation || 'Registrar';
+    previewData.admissionLetterRegistrarTitleSnapshot = admissionSigner?.designation || '';
   }
   const handleImageUpload = async (key: string, file?: File) => {
     if (!file) return;
@@ -455,7 +455,7 @@ export const DocumentStudio: React.FC = () => {
           <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2 text-xs">
             <div className="font-semibold">{assigned.fullName}</div>
             <label className="mt-2 block font-semibold">Official designation
-              <input key={assigned.id + String(assigned.designation || '')} defaultValue={assigned.designation || signer.label} onBlur={async (event) => {
+              <input key={assigned.id + String(assigned.designation || '')} defaultValue={assigned.designation || ''} onBlur={async (event) => {
                 const designation = event.currentTarget.value.trim();
                 if (!designation || designation === String(assigned.designation || signer.label)) return;
                 try {
