@@ -100,7 +100,7 @@ async function main() {
     const repository = new PostgresUserCredentialRepository();
     const lookupFixture = createPool();
     setPgPoolOverrideForTesting(lookupFixture.pool);
-    const credential = await repository.findCredentialsByEmail(' STAFF@EDOCASI.EDU.NG ');
+    const credential = await repository.findCredentialsByEmail(' STAFF@EDOCAS.EDU.NG ');
     assert.deepEqual(credential, {
       id: credentialRow.id,
       email: credentialRow.email,
@@ -118,7 +118,7 @@ async function main() {
     const select = lookupFixture.statements.find((entry) => entry.sql.startsWith('SELECT ID, EMAIL, PASSWORD_HASH,'));
     assert.ok(select);
     assert.ok(select.sql.includes('LOWER(EMAIL) = ANY($1::TEXT[])'));
-    assert.deepEqual(select.params, [['staff@edocasi.edu.ng', 'staff@edocasti.edu.ng']]);
+    assert.deepEqual(select.params, [['staff@edocas.edu.ng', 'staff@edocasti.edu.ng']]);
     assert.ok(lookupFixture.statements.findIndex((entry) => entry.sql === 'SET TRANSACTION READ ONLY') <
       lookupFixture.statements.findIndex((entry) => entry.sql.startsWith('SELECT ID, EMAIL, PASSWORD_HASH,')));
     for (const excluded of ['PHONE', 'PHOTO_URL']) {
