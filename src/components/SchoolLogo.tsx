@@ -6,7 +6,7 @@ interface Props {
   size?: number | string;
   variant?: 'full' | 'shield' | 'watermark' | 'badge';
   watermarkOpacity?: number;
-  settingsOverride?: Record<string, any>;
+  settingsOverride?: any;
 }
 
 export const SchoolLogo: React.FC<Props> = ({
