@@ -69,7 +69,7 @@ const REQUIRED_COLUMNS: Record<string, string[]> = {
   ],
   payment_provider_attempts: [
     'payment_id', 'provider', 'status', 'student_id', 'obligation_id',
-    'amount', 'provider_transaction_id', 'verified_at',
+    'amount', 'provider_reference', 'provider_transaction_id', 'verified_at',
   ],
 };
 
