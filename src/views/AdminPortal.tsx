@@ -1,5 +1,6 @@
 import React, { lazy, Suspense, useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useAppDialog } from '../components/DialogProvider';
 import { canAccessAdminTab } from '../utils/roleAccess';
 import { ProgressionDashboard } from './ProgressionDashboard';
 import { api, type FeeCatalogItem, type ProgramFeeSchedule, type ProgramFeeScheduleItem } from '../services/api';
@@ -169,6 +170,7 @@ const ROLE_DEFAULT_TAB: Record<string, AdminTab> = {
 
 export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuilder, initialSection }) => {
   const { user, settings, pageContent, refreshSettings, actAsUser } = useAuth();
+  const { showConfirm } = useAppDialog();
   const [activeSubTab, setActiveSubTab] = useState<AdminTab>(() => {
     if (initialSection && user?.role && canAccessAdminTab(user.role, initialSection)) {
       return initialSection as AdminTab;
@@ -1345,7 +1347,7 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
     }
     const course = courses.find((item) => item.id === courseId);
     const courseLabel = course ? `${course.code} - ${course.title}` : courseId;
-    if (!window.confirm(`Remove ${courseLabel} from this student's registration?`)) return;
+    if (!(await showConfirm(`Remove ${courseLabel} from this student's registration?`)) return;
 
     const nextCourseIds = reviewRegistration.courseIds.filter((id) => id !== courseId);
     const nextTotalCredits = nextCourseIds.reduce((total, id) => {
@@ -4380,7 +4382,7 @@ const assignmentResult = await api.getFeeWorkflowAssignments();
                                 }}>{designation.isActive ? 'Deactivate' : 'Activate'}</button>
                               <button type="button" className="rounded border border-red-300 px-3 py-1 text-xs text-red-700"
                                   onClick={async () => {
-                                    if (!window.confirm(`Permanently delete "${designation.displayName}"? Linked Fee Items will be retained with their designation cleared only when no historical records depend on them.`)) return;
+                                    if (!(await showConfirm(`Permanently delete "${designation.displayName}"? Linked Fee Items will be retained with their designation cleared only when no historical records depend on them.`)) return;
                                     try {
                                       const deletionResult: any = await api.deleteFeeDesignation(designation.code);
                                       const outcome = deletionResult?.data ?? deletionResult;
@@ -4584,7 +4586,7 @@ const assignmentResult = await api.getFeeWorkflowAssignments();
                                 type="button"
                                 disabled={workflowAssignmentBusy}
                                 onClick={async () => {
-                                  if (!window.confirm('Delete this workflow assignment? Historical fee and payment records will remain.')) return;
+                                  if (!(await showConfirm('Delete this workflow assignment? Historical fee and payment records will remain.')) return;
                                   setWorkflowAssignmentBusy(true);
                                   try {
                                     await api.deleteFeeWorkflowAssignment(assignment.id);
@@ -5408,7 +5410,7 @@ const assignmentResult = await api.getFeeWorkflowAssignments();
                                     type="button"
                                     disabled={newFeeBusy}
                                     onClick={async () => {
-                                      if (!window.confirm(`Permanently delete "${item.name}"? Deletion is blocked if invoices, payments, schedules, or other records depend on it.`)) return;
+                                      if (!(await showConfirm(`Permanently delete "${item.name}"? Deletion is blocked if invoices, payments, schedules, or other records depend on it.`)) return;
                                       setNewFeeBusy(true);
                                       setNewFeeError('');
                                       try {
@@ -5746,7 +5748,7 @@ const assignmentResult = await api.getFeeWorkflowAssignments();
                                         type="button"
                                         disabled={newFeeBusy}
                                         onClick={async () => {
-                                          const confirmed = window.confirm(
+                                          const confirmed = await showConfirm(
                                             `Permanently delete the ${schedule.session} ${schedule.level} fee schedule for ${programmes.find((p) => p.id === schedule.programmeId)?.name || schedule.programmeId}?\n\nThis applies even if the schedule is published or has been used. Its saved fee item names and amounts and historical financial records will be retained; schedule references will be detached. This action cannot be undone.`
                                           );
                                           if (!confirmed) return;
