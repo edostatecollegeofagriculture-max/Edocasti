@@ -54,9 +54,16 @@ const packageJson = JSON.parse(fs.readFileSync(
 ));
 
 assert.match(integration, /EDOCASTI_PAYSTACK_TEST_DATABASE_URL/);
+assert.match(integration, /EDOCASTI_PAYSTACK_NEON_TEST_DATABASE_URL/);
+assert.match(integration, /EDOCASTI_PAYSTACK_NEON_TEST_ALLOW_REMOTE/);
+assert.match(integration, /EDOCASTI_PAYSTACK_NEON_TEST_EXPECTED_HOST/);
+assert.match(integration, /EDOCASTI_PAYSTACK_NEON_TEST_EXPECTED_DATABASE_NAME/);
+assert.match(integration, /EDOCASTI_PAYSTACK_NEON_TEST_EXPECTED_USER/);
 assert.doesNotMatch(integration, /process\.env\.DATABASE_URL/);
 assert.match(integration, /edocasti_paystack_test/);
 assert.match(integration, /localhost/);
+assert.match(integration, /endsWith\('\.neon\.tech'\)/);
+assert.match(integration, /rejectUnauthorized: true/);
 assert.match(integration, /Refusing to alter or overwrite existing tables/);
 assert.match(integration, /017_paystack_provider_attempts\.sql/);
 assert.ok(packageJson.scripts['test:postgres-paystack-repository-integration']);
