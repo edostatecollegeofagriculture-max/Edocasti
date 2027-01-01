@@ -188,7 +188,15 @@ export function isInvoiceCompulsory(invoice: Record<string, any>): boolean {
 }
 
 function isVerifiedPayment(p: Record<string, any> | undefined | null): boolean {
-  return Boolean(p && String(p.status || '').toUpperCase() === 'VERIFIED');
+  if (!p || String(p.status || '').toUpperCase() !== 'VERIFIED') return false;
+  const provider = String(p.provider || '').toUpperCase();
+  const providerTransactionId = String(p.providerTransactionId || p.provider_transaction_id || '').trim();
+  const verifiedAt = Date.parse(String(p.verifiedAt || p.verified_at || ''));
+  return (
+    ['PAYSTACK', 'EDOCASTI_SIMULATION'].includes(provider) &&
+    Boolean(providerTransactionId) &&
+    Number.isFinite(verifiedAt)
+  );
 }
 
 function isPendingPayment(p: Record<string, any> | undefined | null): boolean {
