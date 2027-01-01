@@ -1,4 +1,5 @@
 import React, { useRef } from 'react';
+import { useAppDialog } from './DialogProvider';
 import { api } from '../services/api';
 import { Printer, Download, X, CheckCircle, Shield, Award } from 'lucide-react';
 import { InstitutionSettings } from '../types';
@@ -26,7 +27,8 @@ interface Props {
   onStudioSectionSelect?: (section: string) => void;
 }
 
-export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, settings, studioPreview = false, onStudioSectionSelect }) => {
+export const PrintSlipModal: React.FC<Props> = ({
+  const { showAlert } = useAppDialog(); isOpen, onClose, type, data, settings, studioPreview = false, onStudioSectionSelect }) => {
   const docRef = useRef<HTMLDivElement | null>(null);
   const documentText = React.useMemo(() => { try { return JSON.parse(String((settings as any)?.documentStudioTextJson || '{}')) as Record<string, string>; } catch { return {}; } }, [settings]);
   const cmsText = (key: string, fallback: string) => String(documentText[key] ?? fallback);
@@ -93,7 +95,7 @@ export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, s
       })
       .catch((error) => {
         if (!cancelled) {
-          window.alert(
+          void showAlert(
             error instanceof Error
               ? error.message
               : 'Unable to load the Student ID Card details.'
@@ -314,12 +316,12 @@ const printStudentIdCard = () => {
     const sourceLayout = docRef.current?.querySelector('.student-id-print-layout');
 
     if (!printWindow || printWindow.closed) {
-      window.alert('The Student ID print window is no longer available. Please click Print / Save PDF again.');
+      void showAlert('The Student ID print window is no longer available. Please click Print / Save PDF again.');
       return;
     }
 
     if (!sourceLayout) {
-      window.alert('The Student ID card faces could not be prepared for printing.');
+      void showAlert('The Student ID card faces could not be prepared for printing.');
       printWindow.close();
       studentIdPrintWindow.current = null;
       return;
@@ -470,7 +472,7 @@ const printStudentIdCard = () => {
       const printWindow = window.open('', '_blank', 'width=1100,height=800');
 
       if (!printWindow) {
-        window.alert('Your browser blocked the print window. Please allow pop-ups for this portal and try again.');
+        void showAlert('Your browser blocked the print window. Please allow pop-ups for this portal and try again.');
         return;
       }
 
@@ -496,7 +498,7 @@ const printStudentIdCard = () => {
           studentIdPrintWindow.current.close();
         }
         studentIdPrintWindow.current = null;
-        window.alert(error instanceof Error ? error.message : 'Unable to prepare the Student ID Card for printing.');
+        void showAlert(error instanceof Error ? error.message : 'Unable to prepare the Student ID Card for printing.');
       });
 
       return;
@@ -523,7 +525,7 @@ const printStudentIdCard = () => {
     }).catch((error) => {
       pendingResultSlipAction.current = null;
       setResultSlipSnapshotLoading(false);
-      window.alert(error instanceof Error ? error.message : 'Unable to prepare the Statement of Result for printing.');
+      void showAlert(error instanceof Error ? error.message : 'Unable to prepare the Statement of Result for printing.');
     });
   };
 
@@ -542,7 +544,7 @@ const printStudentIdCard = () => {
       }).catch((error) => {
         pendingResultSlipAction.current = null;
         setResultSlipSnapshotLoading(false);
-        window.alert(error instanceof Error ? error.message : 'Unable to prepare the Student ID Card for download.');
+        void showAlert(error instanceof Error ? error.message : 'Unable to prepare the Student ID Card for download.');
       });
 
       return;
@@ -564,7 +566,7 @@ const printStudentIdCard = () => {
       }).catch((error) => {
         pendingResultSlipAction.current = null;
         setResultSlipSnapshotLoading(false);
-        window.alert(error instanceof Error ? error.message : 'Unable to prepare the Statement of Result for download.');
+        void showAlert(error instanceof Error ? error.message : 'Unable to prepare the Statement of Result for download.');
       });
 
       return;
