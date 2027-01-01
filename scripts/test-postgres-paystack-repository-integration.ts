@@ -5,7 +5,10 @@ import pg from 'pg';
 
 const { Pool } = pg;
 const DATABASE_NAME = 'edocasti_paystack_test';
-const connectionString = (process.env.EDOCASTI_PAYSTACK_TEST_DATABASE_URL || '').trim();
+const target = (process.env.EDOCASTI_PAYSTACK_TEST_TARGET || 'local').trim();
+const localConnectionString = (process.env.EDOCASTI_PAYSTACK_TEST_DATABASE_URL || '').trim();
+const neonConnectionString = (process.env.EDOCASTI_PAYSTACK_NEON_TEST_DATABASE_URL || '').trim();
+const NEON_TEST_ACK = 'I_ACKNOWLEDGE_THIS_IS_A_DISPOSABLE_NEON_TEST_BRANCH';
 
 function assertLocalDisposableUrl(value: string): URL {
   assert.ok(
@@ -22,20 +25,69 @@ function assertLocalDisposableUrl(value: string): URL {
     `/${DATABASE_NAME}`,
     `Refusing to run unless the database is exactly ${DATABASE_NAME}.`
   );
-  assert.equal(parsed.search, '', 'Connection URL query parameters are not accepted by this isolated test.');
+  assert.equal(parsed.search, '', 'Connection URL query parameters are not accepted by the local test.');
   return parsed;
 }
 
-assertLocalDisposableUrl(connectionString);
+function assertNeonDisposableUrl(value: string): { parsed: URL; safeConnectionString: string } {
+  assert.equal(
+    process.env.EDOCASTI_PAYSTACK_NEON_TEST_ALLOW_REMOTE,
+    NEON_TEST_ACK,
+    'Neon test mode requires explicit disposable-branch acknowledgement.'
+  );
+  assert.ok(value, 'EDOCASTI_PAYSTACK_NEON_TEST_DATABASE_URL is required; DATABASE_URL is never used.');
+  const parsed = new URL(value);
+  const expectedHost = (process.env.EDOCASTI_PAYSTACK_NEON_TEST_EXPECTED_HOST || '').trim().toLowerCase();
+  const expectedDatabase = (process.env.EDOCASTI_PAYSTACK_NEON_TEST_EXPECTED_DATABASE_NAME || '').trim();
+  const expectedUser = (process.env.EDOCASTI_PAYSTACK_NEON_TEST_EXPECTED_USER || '').trim();
+
+  assert.ok(expectedHost, 'Set EDOCASTI_PAYSTACK_NEON_TEST_EXPECTED_HOST to the exact Neon test endpoint hostname.');
+  assert.ok(expectedDatabase, 'Set EDOCASTI_PAYSTACK_NEON_TEST_EXPECTED_DATABASE_NAME explicitly.');
+  assert.ok(expectedUser, 'Set EDOCASTI_PAYSTACK_NEON_TEST_EXPECTED_USER explicitly.');
+  assert.ok(parsed.hostname.endsWith('.neon.tech'), 'Neon test mode accepts only Neon PostgreSQL endpoints.');
+  assert.equal(parsed.hostname.toLowerCase(), expectedHost, 'Neon endpoint hostname does not match the separately confirmed expected host.');
+  assert.equal(expectedDatabase, DATABASE_NAME, `Expected Neon test database must be exactly ${DATABASE_NAME}.`);
+  assert.equal(parsed.pathname, `/${DATABASE_NAME}`, `Refusing to run unless the Neon database is exactly ${DATABASE_NAME}.`);
+  assert.equal(decodeURIComponent(parsed.username), expectedUser, 'Neon database role does not match the separately confirmed expected user.');
+  assert.ok(parsed.password, 'Neon test connection URL must include its database password.');
+  assert.ok(
+    parsed.searchParams.get('sslmode') === 'require' || parsed.searchParams.get('sslmode') === 'verify-full',
+    'Neon test connection URL must explicitly require TLS.'
+  );
+  for (const key of parsed.searchParams.keys()) {
+    assert.equal(key, 'sslmode', `Unexpected Neon connection parameter: ${key}`);
+  }
+
+  // Remove sslmode from the URL so node-postgres cannot replace the explicit
+  // certificate-verifying TLS options supplied to Pool below.
+  parsed.search = '';
+  return { parsed, safeConnectionString: parsed.toString() };
+}
+
+assert.ok(
+  target === 'local' || target === 'neon',
+  'EDOCASTI_PAYSTACK_TEST_TARGET must be either local or neon.'
+);
+let connectionString: string;
+let parsedConnectionUrl: URL;
+if (target === 'local') {
+  parsedConnectionUrl = assertLocalDisposableUrl(localConnectionString);
+  connectionString = localConnectionString;
+} else {
+  const neon = assertNeonDisposableUrl(neonConnectionString);
+  parsedConnectionUrl = neon.parsed;
+  connectionString = neon.safeConnectionString;
+}
+
 process.env.NODE_ENV = 'test';
 process.env.EDOCASTI_EXPECTED_DATABASE_NAME = DATABASE_NAME;
 
 const pool = new Pool({
   connectionString,
   max: 8,
-  connectionTimeoutMillis: 5000,
+  connectionTimeoutMillis: 10000,
   idleTimeoutMillis: 10000,
-  ssl: false,
+  ssl: target === 'neon' ? { rejectUnauthorized: true } : false,
 });
 
 let resetRepositoryPoolOverride: (() => void) | null = null;
@@ -54,8 +106,19 @@ async function expectConflict(operation: () => Promise<unknown>, label: string):
 }
 
 async function main(): Promise<void> {
-  const identity = await pool.query('SELECT current_database() AS database_name');
+  const identity = await pool.query(
+    'SELECT current_database() AS database_name, current_user AS database_user, current_setting(\'transaction_read_only\') AS transaction_read_only'
+  );
   assert.equal(identity.rows[0]?.database_name, DATABASE_NAME);
+  assert.equal(identity.rows[0]?.transaction_read_only, 'off');
+  if (target === 'neon') {
+    assert.equal(
+      identity.rows[0]?.database_user,
+      decodeURIComponent(parsedConnectionUrl.username),
+      'Connected Neon role does not match the expected test role.'
+    );
+    console.log('[PASS] Neon endpoint, database, role, TLS configuration and writable-session identity checks passed.');
+  }
 
   const existing = await pool.query(
     `SELECT table_name FROM information_schema.tables
@@ -67,8 +130,8 @@ async function main(): Promise<void> {
     'The disposable integration database must be empty. Refusing to alter or overwrite existing tables.'
   );
 
-  // Apply only the prerequisite fee schema and the explicitly scoped provider-attempt
-  // migration to this exact local disposable database. Nothing is applied to Neon.
+  // Apply only the prerequisite fee schema and explicitly scoped provider-attempt
+  // migration to this exact empty disposable database (local PostgreSQL or a dedicated Neon test branch).
   await pool.query(migration('001_fee_management_schema.sql'));
   await pool.query(migration('002_fee_audit_logs.sql'));
   await pool.query(migration('017_paystack_provider_attempts.sql'));
@@ -337,7 +400,7 @@ async function main(): Promise<void> {
 
   resetRepositoryPoolOverride?.();
   resetRepositoryPoolOverride = null;
-  console.log('RESULT: isolated PostgreSQL Paystack repository integration tests passed.');
+  console.log(`RESULT: isolated PostgreSQL Paystack repository integration tests passed (${target} target).`);
 }
 
 main()
