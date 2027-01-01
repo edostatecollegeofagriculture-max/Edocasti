@@ -39,6 +39,8 @@ assert.match(repository, /parsed\.protocol !== 'https:'/);
 assert.match(repository, /current\.authorizationUrl !== authorizationUrl/);
 assert.match(repository, /current\.status !== 'PENDING'/);
 assert.match(repository, /String\(row\.provider_transaction_id\)/);
+assert.match(repository, /findByIdempotencyKey\(client, params\.idempotencyKey, false\)/);
+assert.doesNotMatch(repository, /retryClient/);
 assert.doesNotMatch(repository, /mysqlFeeRepository|db\.getState\(\)|student_payments\s*\)/);
 
 assert.match(migration, /CREATE TABLE payment_provider_attempts/i);
