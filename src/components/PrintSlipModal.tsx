@@ -1336,7 +1336,7 @@ const printStudentIdCard = () => {
                       paymentReceiptCms?.paymentReceiptBursarTitle || ''
                     )}
                     <div className="text-[10px] text-slate-500 mt-2 uppercase tracking-wider">
-                      Authorised Signatory
+                      {cmsText("receipt.authorisedSignatory", "Authorised Signatory")}
                     </div>
                   </div>
                   <div className="min-w-[120px] text-center">
