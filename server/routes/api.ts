@@ -9110,15 +9110,16 @@ apiRouter.post(
   async (req: AuthenticatedRequest, res: Response) => {
     const state = db.getState();
     const body = req.body || {};
+    const actor = resolveOptionalUserFromReq(req);
     const level = String(body.level || '');
-    const email = String(body.email || req.user?.email || '').trim().toLowerCase();
+    const email = String(body.email || actor?.email || '').trim().toLowerCase();
     if (!['Basic', 'ND', 'HND'].includes(level)) {
       return res.status(400).json({ success: false, message: 'Select a valid application certification level.' });
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return res.status(400).json({ success: false, message: 'A valid email address is required for Paystack checkout.' });
     }
-    if (req.user?.email && String(req.user.email).trim().toLowerCase() !== email) {
+    if (actor?.email && String(actor.email).trim().toLowerCase() !== email) {
       return res.status(400).json({ success: false, message: 'Use the email address associated with your signed-in account.' });
     }
 
@@ -9162,7 +9163,7 @@ apiRouter.post(
         email,
         amountKobo,
         reference,
-        studentId: req.user?.id || `guest-application:${crypto.createHash('sha256').update(email).digest('hex').slice(0, 24)}`,
+        studentId: actor?.id || `guest-application:${crypto.createHash('sha256').update(email).digest('hex').slice(0, 24)}`,
       };
       const checkout = mockProviderEnabled
         ? initializePaystackTestMock(checkoutInput)
@@ -9175,7 +9176,7 @@ apiRouter.post(
         feeCodeSnapshot,
         level,
         email,
-        userId: req.user?.id || null,
+        userId: actor?.id || null,
         amount,
         amountKobo,
         currency: 'NGN',
@@ -9190,7 +9191,7 @@ apiRouter.post(
       state.payments = [...(state.payments || []), payment];
       paymentAttemptAdded = true;
       db.logAudit({
-        userId: req.user?.id || null,
+        userId: actor?.id || null,
         userEmail: email,
         action: mockProviderEnabled ? 'APPLICATION_FEE_PAYSTACK_TEST_MOCK_INITIALIZED' : 'APPLICATION_FEE_PAYSTACK_INITIALIZED',
         resource: 'APPLICATION_PAYMENT',
