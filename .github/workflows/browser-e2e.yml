@@ -30,10 +30,18 @@ jobs:
         run: npm install --no-save --package-lock=false @playwright/test
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
+      - name: Type-check application and test code
+        run: npm run lint
+      - name: Verify Paystack mock isolation
+        run: npm run test:paystack-test-mock
       - name: Run browser smoke tests against isolated SQLite
         env:
           CI: true
         run: npm run test:e2e
+      - name: Run application-fee checkout and duplicate-verification browser test
+        env:
+          CI: true
+        run: npm run test:e2e:paystack-mock
       - name: Upload Playwright diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
