@@ -47,5 +47,7 @@ assert.match(printRenderer, /resultSlipSnapshot\?\.documentCmsSnapshot/);
 assert.match(studentPortal, /\.\.\.\(idCardSnapshot\.documentCmsSnapshot\s*\|\|\s*\{\}\)/);
 assert.match(studentPortal, /idCardSnapshot\.template/);
 assert.match(studentPortal, /idCardSnapshot\.footer/);
+assert.match(studentPortal, /studentIdCardRegistrarName:\s*idCardSnapshot\.registrarDisplayName\s*\?\?\s*''/);
+assert.match(studentPortal, /studentIdCardRectorName:\s*idCardSnapshot\.rectorDisplayName\s*\?\?\s*''/);
 
 console.log('Document CMS snapshot preservation tests passed for all seven document types.');
