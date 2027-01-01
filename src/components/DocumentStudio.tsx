@@ -220,7 +220,28 @@ const DOCUMENT_TEXT_DEFAULTS: Record<string, string> = {
   "receipt.providerReference": "Provider Reference",
   "receipt.channel": "Payment Channel",
   "receipt.date": "Date of Payment",
-  "receipt.verification": "Verification Source"
+  "receipt.verification": "Verification Source",
+  "resultSlip.cgpa": "Current CGPA:",
+  "resultSlip.academicStanding": "Academic Standing:",
+  "resultSlip.totalScore": "Total (100)",
+  "resultSlip.grade": "Grade",
+  "resultSlip.remark": "Remark",
+  "statement.office": "Office of the College Registrar",
+  "statement.reference": "Reference:",
+  "statement.courseTitle": "Course Title",
+  "statement.score": "Score",
+  "statement.grade": "Grade",
+  "transcript.programme": "Programme:",
+  "transcript.code": "Code",
+  "transcript.units": "Units",
+  "transcript.score": "Score",
+  "transcript.grade": "Grade",
+  "transcript.remarks": "Registrar Remarks:",
+  "receipt.paymentBreakdown": "Payment Breakdown",
+  "receipt.transactionVerification": "Transaction Verification",
+  "receipt.studentName": "Student Name",
+  "receipt.matricNumber": "Matriculation Number",
+  "receipt.amount": "Amount"
 };
 
 const DOCUMENT_SETTING_KEYS = Array.from(new Set([
