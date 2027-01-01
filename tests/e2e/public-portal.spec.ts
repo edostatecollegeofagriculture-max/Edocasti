@@ -110,6 +110,15 @@ test('student can open the student workspace without staff navigation', async ({
   await page.getByRole('button', { name: 'Secure Sign In' }).click();
 
   await expect(page.getByText('STUDENT', { exact: true })).toBeVisible();
+  const studentAdminGuard = await page.evaluate(async () => {
+    const token = localStorage.getItem('edocasti_token');
+    const response = await fetch('/api/v1/staging/demo-data/status', {
+      headers: { Authorization: `Bearer ${token || ''}` },
+    });
+    return response.status;
+  });
+  expect(studentAdminGuard).toBe(403);
+
   const studentPortalButton = page.getByRole('button', { name: 'Student Portal', exact: true });
   await expect(studentPortalButton).toBeVisible();
   await studentPortalButton.click();
@@ -128,6 +137,15 @@ test('Super Admin can open Document Studio and inspect templates without saving 
   await page.getByRole('button', { name: 'Secure Sign In' }).click();
 
   await expect(page.getByText('SUPER ADMIN', { exact: true })).toBeVisible();
+  const superAdminGuard = await page.evaluate(async () => {
+    const token = localStorage.getItem('edocasti_token');
+    const response = await fetch('/api/v1/staging/demo-data/status', {
+      headers: { Authorization: `Bearer ${token || ''}` },
+    });
+    return response.status;
+  });
+  expect(superAdminGuard).toBe(200);
+
   await page.getByRole('button', { name: 'Management' }).click();
 
   const documentStudioNav = page.getByRole('button', { name: 'Document Studio', exact: true });
