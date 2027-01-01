@@ -9360,7 +9360,8 @@ apiRouter.get(
       String(p.status || '').toUpperCase() === 'PAID' &&
       String(p.provider || '').toLowerCase() === 'paystack' &&
       p.verificationSource === 'PAYSTACK_SERVER_API' &&
-      Boolean(p.verifiedAt)
+      Boolean(p.verifiedAt) &&
+      Boolean(p.providerTransactionId)
     );
     const acceptanceFeePaid = hasStudentPaidAcceptanceFee(state, student);
     const safePayments = payments.map((payment: any) => {
