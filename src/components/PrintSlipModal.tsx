@@ -27,8 +27,8 @@ interface Props {
   onStudioSectionSelect?: (section: string) => void;
 }
 
-export const PrintSlipModal: React.FC<Props> = ({
-  const { showAlert } = useAppDialog(); isOpen, onClose, type, data, settings, studioPreview = false, onStudioSectionSelect }) => {
+export const PrintSlipModal: React.FC<Props> = ({ isOpen, onClose, type, data, settings, studioPreview = false, onStudioSectionSelect }) => {
+  const { showAlert } = useAppDialog();
   const docRef = useRef<HTMLDivElement | null>(null);
   const documentText = React.useMemo(() => { try { return JSON.parse(String((settings as any)?.documentStudioTextJson || '{}')) as Record<string, string>; } catch { return {}; } }, [settings]);
   const cmsText = (key: string, fallback: string) => String(documentText[key] ?? fallback);
