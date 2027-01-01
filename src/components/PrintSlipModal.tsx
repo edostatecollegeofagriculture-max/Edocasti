@@ -930,7 +930,7 @@ const printStudentIdCard = () => {
                   <div><span className="text-slate-500">Date of Birth:</span><p className="font-bold">{data.dob || '—'}</p></div>
                   <div><span className="text-slate-500">Phone:</span><p className="font-bold">{data.phone || '—'}</p></div>
                   <div><span className="text-slate-500">Email:</span><p className="font-bold">{data.email || '—'}</p></div>
-                  <div><span className="text-slate-500">State / LGA:</span><p className="font-bold">{data.stateOfOrigin || '—'} / {data.lga || '—'}</p></div>
+                  <div><span className="text-slate-500">{cmsText("admissionLetter.stateLga", "State / LGA:")}</span><p className="font-bold">{data.stateOfOrigin || '—'} / {data.lga || '—'}</p></div>
                   <div className="col-span-2"><span className="text-slate-500">Residential Address:</span><p className="font-bold">{data.residentialAddress || '—'}</p></div>
                   <div className="col-span-2"><span className="text-slate-500">{cmsText("resultSlip.programme", "Programme:")}</span><p className="font-bold">{admissionProgramme}</p></div>
                 </div>
@@ -955,7 +955,7 @@ const printStudentIdCard = () => {
                 <div className="space-y-2">
                   <div>
                     <span className="text-xs text-slate-500 uppercase block font-semibold">
-                      Admission Reference:
+                      {cmsText("admissionLetter.applicationReference", "Admission Reference:")}
                     </span>
                     <span className="font-mono font-bold text-emerald-800">
                       {admissionReference}
@@ -1006,13 +1006,13 @@ const printStudentIdCard = () => {
                 <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-emerald-50/50 p-4 rounded-xl border border-emerald-200">
                 <div>
-                  <div className="text-xs text-slate-500">Admitted Programme:</div>
+                  <div className="text-xs text-slate-500">{cmsText("admissionLetter.programme", "Admitted Programme:")}</div>
                   <div className="font-bold text-slate-900">
                     {admissionProgramme}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-500">Provisional Matriculation Number:</div>
+                  <div className="text-xs text-slate-500">{cmsText("admissionLetter.matricNumber", "Provisional Matriculation Number:")}</div>
                   <div className="font-mono font-bold text-emerald-900">
                     {person.matricNumber || data.matricNumber || data.admittedMatricNumber || person.admittedMatricNumber || 'Assigned on Acceptance'}
                   </div>
@@ -1026,14 +1026,14 @@ const printStudentIdCard = () => {
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-slate-500">Study Mode:</div>
+                  <div className="text-xs text-slate-500">{cmsText("admissionLetter.studyMode", "Study Mode:")}</div>
                   <div className="font-bold text-slate-900">{data.entryMode || person.entryMode || 'Full-Time'}</div>
                 </div>
               </div>
 
               <div className="space-y-2 text-xs text-slate-600 bg-amber-50 p-3 rounded-lg border border-amber-200">
                 <div className="font-bold text-amber-900 uppercase">
-                  Conditions of Admission:
+                  {cmsText("admissionLetter.conditions", "Conditions of Admission:")}
                 </div>
                 <ul className="list-disc list-inside space-y-1">
                   <li>
