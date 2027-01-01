@@ -414,14 +414,14 @@ async function main(): Promise<void> {
   const rollbackFixture = await createSettlementFixture('rollback');
   await pool.query(`
     CREATE FUNCTION integration_reject_paystack_settlement_audit() RETURNS trigger
-    LANGUAGE plpgsql AS $
+    LANGUAGE plpgsql AS $settlement_trigger$
     BEGIN
       IF NEW.action = 'PAYSTACK_PAYMENT_SETTLED' THEN
         RAISE EXCEPTION 'intentional settlement rollback test';
       END IF;
       RETURN NEW;
     END;
-    $;
+    $settlement_trigger$;
     CREATE TRIGGER integration_reject_paystack_settlement_audit
       BEFORE INSERT ON fee_audit_logs
       FOR EACH ROW EXECUTE FUNCTION integration_reject_paystack_settlement_audit();
