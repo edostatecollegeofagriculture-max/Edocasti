@@ -1155,13 +1155,13 @@ const printStudentIdCard = () => {
             <div className="mt-6 space-y-5 text-slate-800 text-sm">
               <div className="text-center border-b-2 border-emerald-900 pb-4">
                 <div className="text-[11px] font-bold tracking-[0.2em] text-emerald-800 uppercase">
-                  Edo State College of Agriculture, Science &amp; Technology
+                  {institutionName}
                 </div>
                 <div className="text-xs font-semibold tracking-widest text-slate-600 mt-1">
-                  IGUORIAKHI, EDO STATE, NIGERIA
+                  {settings?.address || 'Iguoriakhi Main Campus, Edo State, Nigeria'}
                 </div>
                 <div className="text-[10px] tracking-wider text-slate-500 mt-1">
-                  KNOWLEDGE • INNOVATION • FOOD SECURITY
+                  {settings?.motto || 'Knowledge, Innovation & Food Security'}
                 </div>
                 <h2 className="text-xl font-black text-emerald-950 uppercase tracking-wide mt-5" data-studio-section="heading">
                   {paymentReceiptHeading || 'Official Payment Receipt'}
@@ -1618,7 +1618,7 @@ const printStudentIdCard = () => {
                   <span className="font-mono font-bold text-emerald-800">{data.matricNumber || matricNumber}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Programme:</span>
+                  <span className="text-slate-500 block">{cmsText("statement.programme", "Programme:")}</span>
                   <span className="font-bold text-slate-900">{data.programmeName || person.programmeName || 'Agricultural Technology'}</span>
                 </div>
                 <div>
@@ -1739,10 +1739,10 @@ const printStudentIdCard = () => {
                   {data.programmeName || person.programmeName || 'Agricultural Technology'}
                 </div>
                 <div className="text-sm font-bold text-amber-700 uppercase tracking-wider">
-                  Classification: {data.classification || 'Upper Credit'} • CGPA: {Number(data.cgpa || person.cgpa || 0).toFixed(2)} / 5.00
+                  {cmsText("certificate.classification", "Classification:")} {data.classification || 'Upper Credit'} • {cmsText("certificate.cgpa", "CGPA:")} {Number(data.cgpa || person.cgpa || 0).toFixed(2)} / 5.00
                 </div>
                 <div className="text-xs text-slate-500">
-                  Graduating Session: {data.session || person.graduationSession || currentSession}
+                  {cmsText("certificate.session", "Graduating Session:")} {data.session || person.graduationSession || currentSession}
                   {isCurrentCmsPreview ? ' - PREVIEW ONLY' : <> - Awarded on {new Date(data.graduationDate || person.graduationDate || data.generatedAt || Date.now()).toLocaleDateString('en-GB')}</>}
                 </div>
               </div>
