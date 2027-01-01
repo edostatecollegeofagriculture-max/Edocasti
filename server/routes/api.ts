@@ -3888,13 +3888,15 @@ apiRouter.patch(
       );
 
       const configuredRegistrarId = String(state.settings?.admissionLetterRegistrarUserId || '');
-      const assignedRegistrar = (state.users || []).find((user: any) =>
-        user.id === configuredRegistrarId &&
-        String(user.role || '').toUpperCase() === 'REGISTRAR' &&
-        user.isActive !== false &&
-        !user.isLocked &&
-        String(user.fullName || '').trim()
-      ) || activeRegistrar;
+      const assignedRegistrar = configuredRegistrarId
+        ? (state.users || []).find((user: any) =>
+            user.id === configuredRegistrarId &&
+            String(user.role || '').toUpperCase() === 'REGISTRAR' &&
+            user.isActive !== false &&
+            !user.isLocked &&
+            String(user.fullName || '').trim()
+          )
+        : activeRegistrar;
 
       app.admissionLetterRegistrarUserIdSnapshot = String(assignedRegistrar?.id || '');
       app.admissionLetterRegistrarNameSnapshot = String(assignedRegistrar?.fullName || '').trim();
