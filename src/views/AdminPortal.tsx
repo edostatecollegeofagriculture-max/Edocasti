@@ -6310,13 +6310,11 @@ const assignmentResult = await api.getFeeWorkflowAssignments();
                                     Edit Receipt
                                   </button>
                                 )}
-                                {isSuperAdmin &&
-                                  renderDeleteButton(`pay-${p.id}`, async () => {
-                                    await api.deletePayment(p.id);
-                                    setConfirmDeleteKey(null);
-                                    notify('Payment transaction deleted.');
-                                    loadData();
-                                  })}
+                                {isSuperAdmin && (
+                                  <span className="text-[10px] text-slate-500">
+                                    Immutable audit record
+                                  </span>
+                                )}
                               </td>
                             </tr>
                           );
