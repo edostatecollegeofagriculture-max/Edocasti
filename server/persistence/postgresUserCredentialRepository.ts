@@ -108,8 +108,9 @@ function normalizeEmailCandidates(email: string): string[] {
   if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value)) {
     throw new Error('[EDOCASTI] PostgreSQL authentication email is invalid.');
   }
-  const legacyAlias = value.replace('@edocasti.edu.ng', '@edocas.edu.ng');
-  return [...new Set([value, legacyAlias])];
+  const primaryDomain = value.replace('@edocas.edu.ng', '@edocasti.edu.ng');
+  const legacyAlias = primaryDomain.replace('@edocasti.edu.ng', '@edocas.edu.ng');
+  return [...new Set([value, primaryDomain, legacyAlias]);
 }
 
 function assertSingleIdentity(rows: UserCredentialRow[]): void {
@@ -155,7 +156,7 @@ export class PostgresUserCredentialRepository {
       const result = await transaction.query(
         `UPDATE users
          SET
-           failed_login_attempts = failed_login_attempts + 1,
+           failed_login_attempts = LEAST(failed_login_attempts + 1, 5),
            is_locked = CASE
              WHEN failed_login_attempts + 1 >= 5 THEN TRUE
              ELSE is_locked
