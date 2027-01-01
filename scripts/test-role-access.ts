@@ -18,7 +18,7 @@ for (const [role, tab] of forbidden) {
 }
 assert.equal(canAccessAdminTab('HOD', 'hod_allocation'), true);
 assert.equal(canAccessAdminTab('HOD', 'exam_approvals'), true);
-assert.equal(canAccessAdminTab('DEAN', 'dean_curriculum'), true);
+assert.equal(canAccessAdminTab('DEAN', 'dean_portal'), true);
 assert.equal(canAccessAdminTab('EXAM_OFFICER', 'exam_approvals'), true);
 assert.equal(canAccessAdminTab('REGISTRAR', 'registrar_docs'), true);
 assert.equal(canAccessAdminTab('BURSAR', 'finance'), true);
