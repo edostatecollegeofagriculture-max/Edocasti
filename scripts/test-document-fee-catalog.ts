@@ -251,7 +251,23 @@ const fixture = {
       createdAt: nowIso,
     },
   ],
-  payments: [],
+  // A legacy student.acceptanceFeePaid flag is deliberately insufficient after
+  // payment hardening. Seed actual server-verified evidence for this fixture.
+  payments: [
+    {
+      id: 'pay-acceptance-std-grad-clear',
+      studentId: 'std-grad-clear',
+      reference: 'TEST-ACCEPTANCE-STD-GRAD-CLEAR',
+      feeTitle: 'Admission Acceptance Fee',
+      feeType: 'ACCEPTANCE_FEE',
+      amount: 25000,
+      provider: 'PAYSTACK',
+      status: 'VERIFIED',
+      providerTransactionId: 'test-provider-transaction-acceptance-001',
+      verifiedAt: nowIso,
+      paidAt: nowIso,
+    },
+  ],
   feeWaivers: [],
   attendance: [],
   supportTickets: [],
