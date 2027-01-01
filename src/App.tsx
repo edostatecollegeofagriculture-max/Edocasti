@@ -9,6 +9,7 @@ import { LoginModal } from './components/LoginModal';
 import { PrintSlipModal } from './components/PrintSlipModal';
 import { SchoolLogo } from './components/SchoolLogo';
 import { LogoWatermarkOpacityControl } from './components/LogoWatermarkOpacityControl';
+import { DialogProvider } from './components/DialogProvider';
 import { Phone, MapPin, Mail } from 'lucide-react';
 import { canAccessWorkspace, getRoleHome } from './utils/roleAccess';
 
@@ -270,9 +271,11 @@ const MainApp: React.FC = () => {
 export default function App() {
   return (
     <ThemeProvider>
-      <AuthProvider>
-        <MainApp />
-      </AuthProvider>
+      <DialogProvider>
+        <AuthProvider>
+          <MainApp />
+        </AuthProvider>
+      </DialogProvider>
     </ThemeProvider>
   );
 }
