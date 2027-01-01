@@ -884,7 +884,8 @@ export const StudentPortal: React.FC<Props> = ({ onOpenPrintModal }) => {
   const liveIdCardSettings = settings && idCardSnapshot
     ? {
         ...settings,
-        institutionName: settings.institutionName?.trim() || 'Edo State College of Agriculture, Science and Technology, Iguoriakhi',
+        ...(idCardSnapshot.documentCmsSnapshot || {}),
+        institutionName: String(idCardSnapshot.documentCmsSnapshot?.institutionName || settings.institutionName || 'Edo State College of Agriculture, Science and Technology, Iguoriakhi').trim(),
         shortName: settings.shortName?.trim() || 'EDOCASTI',
         studentIdCardTemplate: settings.studentIdCardTemplate ?? '',
         studentIdCardFooter: settings.studentIdCardFooter ?? '',
