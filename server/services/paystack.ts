@@ -105,6 +105,14 @@ export function createPaystackReference(now = Date.now()): string {
   return `EDOCASTI-PSK-${now}-${crypto.randomBytes(8).toString('hex')}`;
 }
 
+export function createIdempotentPaystackReference(studentId: string, idempotencyKey: string): string {
+  const student = String(studentId || '').trim();
+  const key = String(idempotencyKey || '').trim();
+  if (!student || !key) throw new Error('Student ID and idempotency key are required.');
+  const digest = crypto.createHash('sha256').update(student).update(':').update(key).digest('hex').slice(0, 40);
+  return `EDOCASTI-PSK-${digest}`;
+}
+
 export function verifyPaystackWebhookSignature(
   rawBody: Buffer | undefined,
   headerValue: string | undefined,
