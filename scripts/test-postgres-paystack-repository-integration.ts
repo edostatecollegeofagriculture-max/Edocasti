@@ -347,6 +347,21 @@ async function main(): Promise<void> {
   }
 
   const settlementFixture = await createSettlementFixture('success');
+  await expectConflict(
+    () => repository.createOrReusePostgresPaystackAttempt({
+      reference: 'EDOCASTI-PG-SECOND-OPEN-ATTEMPT',
+      idempotencyKey: 'pg-integration-second-open-attempt',
+      studentId: settlementFixture.studentId,
+      actorUserId,
+      obligationId: settlementFixture.obligationId,
+      amount: 7500,
+      email: 'student@example.invalid',
+      mode: 'test',
+      ipAddress: '127.0.0.1',
+    }),
+    'second pending attempt for the same obligation'
+  );
+  console.log('[PASS] A second idempotency key cannot create another pending checkout for the same fee obligation.');
   const settlementInput = {
     reference: settlementFixture.reference,
     studentId: settlementFixture.studentId,
