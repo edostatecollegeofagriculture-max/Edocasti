@@ -152,3 +152,44 @@ Replace the placeholders with the local PostgreSQL credentials. Do not paste the
 
 This integration harness does not verify Paystack with the network, settle a payment, modify real fee records, test production TLS, or enable application routes. Migration 017 remains unapplied everywhere except the exact local disposable database when this opt-in test is deliberately run.
 
+
+
+## Stage 3 integration test — local PostgreSQL or dedicated Neon test branch
+
+The integration harness is opt-in and is deliberately excluded from `test:all`.
+
+### Local mode (existing behavior)
+
+Set only `EDOCASTI_PAYSTACK_TEST_DATABASE_URL` to a local connection URL whose database is exactly `edocasti_paystack_test`, then run:
+
+```powershell
+$env:EDOCASTI_PAYSTACK_TEST_TARGET = "local"
+npm run test:postgres-paystack-repository-integration
+```
+
+The local mode accepts only localhost addresses and does not accept URL query parameters.
+
+### Neon mode (separate disposable test branch/database only)
+
+Do not use a production Neon project, production branch, Render `DATABASE_URL`, or the application's runtime connection string. Create a separate Neon test project or disposable test branch with a dedicated database named exactly `edocasti_paystack_test` and a dedicated test role. The test role must be allowed to create tables, indexes, functions, and triggers in the empty test database.
+
+Set these PowerShell environment variables from the dedicated Neon test connection details:
+
+- `EDOCASTI_PAYSTACK_TEST_TARGET=neon`
+- `EDOCASTI_PAYSTACK_NEON_TEST_DATABASE_URL` — the dedicated test database connection URL only.
+- `EDOCASTI_PAYSTACK_NEON_TEST_EXPECTED_HOST` — the exact endpoint hostname copied separately from the URL.
+- `EDOCASTI_PAYSTACK_NEON_TEST_EXPECTED_DATABASE_NAME=edocasti_paystack_test`
+- `EDOCASTI_PAYSTACK_NEON_TEST_EXPECTED_USER` — the dedicated test role name.
+- `EDOCASTI_PAYSTACK_NEON_TEST_ALLOW_REMOTE=I_ACKNOWLEDGE_THIS_IS_A_DISPOSABLE_NEON_TEST_BRANCH`
+
+Then run:
+
+```powershell
+npm run test:postgres-paystack-repository-integration
+```
+
+Neon mode requires a `.neon.tech` hostname that exactly matches the separately supplied expected hostname, the exact database and role, an explicit remote-test acknowledgement, and a TLS-required URL. It removes the URL's `sslmode` query parameter before constructing the pool and enables certificate verification (`rejectUnauthorized: true`). It never reads or falls back to `DATABASE_URL`.
+
+Both modes verify the connected database identity and refuse to continue if the `public` schema already contains any base tables. The test applies migrations 001, 002, and 017 to that empty disposable database and leaves its test schema/data in place. A rerun therefore refuses; recreate only the disposable test database/branch before rerunning. Never point this harness at a database containing application data.
+
+This test validates the provider-attempt repository and schema constraints only. It does not call Paystack, settle a real payment, validate the full application against Neon, enable PostgreSQL production readiness, or authorize any production migration or deployment. Keep migration 017 outside the automatic migration allowlist until the later PostgreSQL settlement, clearance, route, and end-to-end stages are implemented and separately approved.
