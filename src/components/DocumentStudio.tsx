@@ -248,7 +248,7 @@ const DOCUMENT_TEXT_DEFAULTS: Record<string, string> = {
   "statement.issued": "Issued:",
   "certificate.awardedOn": "Awarded on",
   "statement.noResults": "No published course results are included in this document.",
-  "transcript.noResults": "No published course results are included in this transcript."
+  "transcript.noResults": "No published course results recorded yet for this student."
 };
 
 const DOCUMENT_SETTING_KEYS = Array.from(new Set([
