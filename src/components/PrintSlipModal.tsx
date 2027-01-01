@@ -1390,7 +1390,7 @@ const printStudentIdCard = () => {
                   {data.semesterGpa !== undefined && data.semesterGpa !== null
                     ? `Semester GPA: ${Number(data.semesterGpa).toFixed(2)} / 5.00 | `
                     : ''}
-                  Approved by Examination Office &amp; Senate
+                  {cmsText("resultSlip.approvalCaption", "Approved by Examination Office & Senate")}
                 </p>
               </div>
 
@@ -1484,7 +1484,7 @@ const printStudentIdCard = () => {
                 </h2>
                 <p className="text-xs font-mono text-slate-600 mt-1">
                   {cmsText("statement.reference", "Reference:")} <strong>{isCurrentCmsPreview ? 'PREVIEW ONLY' : (data.documentNumber || '-')}</strong>
-                  {!isCurrentCmsPreview && <> {' '} Issued: {data.generatedAt ? new Date(data.generatedAt).toLocaleDateString('en-GB') : '-'}</>}
+                  {!isCurrentCmsPreview && <> {' '}{cmsText("statement.issued", "Issued:")} {data.generatedAt ? new Date(data.generatedAt).toLocaleDateString('en-GB') : '-'}</>}
                 </p>
               </div>
 
@@ -1639,10 +1639,10 @@ const printStudentIdCard = () => {
                 <table className="w-full text-xs text-left">
                   <thead className="bg-emerald-900 text-white uppercase text-[11px]">
                     <tr>
-                      <th className="p-2.5">Session / Semester</th>
+                      <th className="p-2.5">{cmsText("transcript.sessionSemester", "Session / Semester")}</th>
                       <th className="p-2.5">{cmsText("transcript.code", "Code")}</th>
                       <th className="p-2.5">{cmsText("transcript.courseTitle", "Course Title")}</th>
-                      <th className="p-2.5 text-center">Units</th>
+                      <th className="p-2.5 text-center">{cmsText("transcript.units", "Units")}</th>
                       <th className="p-2.5 text-center">{cmsText("transcript.score", "Score")}</th>
                       <th className="p-2.5 text-center">{cmsText("transcript.grade", "Grade")}</th>
                       <th className="p-2.5 text-center">{cmsText("transcript.points", "GP")}</th>
