@@ -18,6 +18,7 @@ test('application fee unlocks only after isolated provider verification and dupl
   await page.getByRole('button', { name: 'Start Online Application Form', exact: true }).click();
 
   await expect(page.getByRole('heading', { name: 'Application Form Fee Payment', exact: true })).toBeVisible();
+  await expect(page.getByRole('option', { name: /National Diploma \(ND\).*7,500/ })).toBeVisible();
   await page.getByRole('button', { name: 'Continue to Secure Paystack Checkout' }).click();
 
   await expect(page).toHaveURL(/\/__e2e\/paystack\/checkout\?reference=/);
