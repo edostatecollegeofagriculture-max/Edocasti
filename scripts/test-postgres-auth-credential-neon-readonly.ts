@@ -23,7 +23,7 @@ async function main(): Promise<void> {
   if (!parsed.hostname.endsWith('.neon.tech') || parsed.hostname.toLowerCase() !== expectedHost) {
     throw new Error('Authentication test URL host does not match the explicitly expected Neon host.');
   }
-  if (decodeURIComponent(parsed.pathname.replace(/^\\//, '')) !== expectedDatabase) {
+  if (decodeURIComponent(parsed.pathname.replace(/^\//, '')) !== expectedDatabase) {
     throw new Error('Authentication test URL database does not match the explicitly expected database.');
   }
   if (decodeURIComponent(parsed.username) !== expectedUser || !parsed.password) {
