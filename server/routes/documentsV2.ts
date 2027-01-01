@@ -6,6 +6,7 @@ import {
   type AuthenticatedRequest,
 } from '../auth';
 import { db, utcNowIso } from '../db';
+import { snapshotDocumentCmsSettings } from '../../shared/documentCmsSnapshot';
 import {
   hasStudentPaidAcceptanceFee,
   resolveAcceptanceFeeAmount,
@@ -297,6 +298,7 @@ documentsV2Router.get('/my-documents', authenticateToken, async (req: Authentica
         student.photoUrl || (usr ? usr.photoUrl : '') || admissionApp.photoUrl || '',
       session: admissionApp.session,
       admissionLetterTemplateSnapshot: admissionApp.admissionLetterTemplateSnapshot || null,
+      documentCmsSnapshot: admissionApp.documentCmsSnapshot || null,
       admissionLetterRegistrarSignatureSnapshot: typeof admissionApp.admissionLetterRegistrarSignatureSnapshot === 'string' ? admissionApp.admissionLetterRegistrarSignatureSnapshot : null,
       admissionLetterSchoolStampSnapshot: typeof admissionApp.admissionLetterSchoolStampSnapshot === 'string' ? admissionApp.admissionLetterSchoolStampSnapshot : null,
       admissionLetterFooterSnapshot: typeof admissionApp.admissionLetterFooterSnapshot === 'string' ? admissionApp.admissionLetterFooterSnapshot : null,
@@ -645,6 +647,7 @@ documentsV2Router.post(
         photoUrl: student.photoUrl || (usr ? usr.photoUrl : '') || (app ? app.photoUrl : '') || '',
         type: docType,
         brandingSnapshot,
+        documentCmsSnapshot: snapshotDocumentCmsSettings(state.settings || {}),
         documentNumber: docNumber,
         title: docType === 'TRANSCRIPT' ? 'Official Academic Transcript' : docType === 'STATEMENT_OF_RESULT' ? 'Official Statement of Result' : 'Final Diploma / Graduation Certificate',
         session: docType === 'FINAL_CERTIFICATE' ? (student.graduationSession || currentSession) : currentSession,
@@ -850,6 +853,7 @@ documentsV2Router.post(
         student.photoUrl || (usr ? usr.photoUrl : '') || (app ? app.photoUrl : '') || '',
       type: docType,
       brandingSnapshot,
+      documentCmsSnapshot: snapshotDocumentCmsSettings(settings),
       documentNumber: docNumber,
       title: docType === 'TRANSCRIPT' ? 'Official Academic Transcript' : docType === 'STATEMENT_OF_RESULT' ? 'Official Statement of Result' : 'Final Diploma / Graduation Certificate',
       session: docType === 'FINAL_CERTIFICATE' ? (student.graduationSession || currentSession) : currentSession,
@@ -1043,6 +1047,7 @@ documentsV2Router.post(
           ...resolveConfiguredSigner(state, 'resultSlipExamOfficerUserId', 'EXAM_OFFICER'),
         },
         schoolStampUrl: settings.resultSlipSchoolStampUrl || '',
+        documentCmsSnapshot: snapshotDocumentCmsSettings(settings),
       };
 
       state.documentBrandingSnapshots.push(snapshot);
