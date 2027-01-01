@@ -75,6 +75,7 @@ export interface InstitutionSettings {
   feePaymentRequiredForReg: boolean;
   contactEmail: string;
   contactPhone: string;
+  websiteUrl?: string;
   address: string;
   caMaxMarks: number;
   examMaxMarks: number;
