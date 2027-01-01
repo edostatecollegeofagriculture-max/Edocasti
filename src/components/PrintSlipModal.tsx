@@ -1058,7 +1058,7 @@ const printStudentIdCard = () => {
                   (typeof data.admissionLetterRegistrarNameSnapshot === 'string' && data.admissionLetterRegistrarNameSnapshot.trim()
                     ? data.admissionLetterRegistrarNameSnapshot.trim()
                     : 'Registrar'),
-                  `Registrar, ${shortName}`
+                  (typeof data.admissionLetterRegistrarTitleSnapshot === 'string' && data.admissionLetterRegistrarTitleSnapshot.trim() ? data.admissionLetterRegistrarTitleSnapshot.trim() : `Registrar, ${shortName}`)
                 )}
                 {renderOfficialStamp(
                   typeof data.admissionLetterSchoolStampSnapshot === 'string'
