@@ -1887,13 +1887,14 @@ class ApiService {
     studentId: string,
     feeItemId: string,
     status: 'PAID' | 'UNPAID',
-    reason: string
+    reason: string,
+    obligationId?: string
   ) {
-    return this.request<{ success: boolean; correction: any; summary: any }>(
+    return this.request<{ success: boolean; correction: any; summary?: any; obligation?: any; summaryRefreshRequired?: boolean }>(
       `/finance/students/${encodeURIComponent(studentId)}/fee-items/${encodeURIComponent(feeItemId)}/status-correction`,
       {
         method: 'PUT',
-        body: JSON.stringify({ status, reason }),
+        body: JSON.stringify({ status, reason, obligationId }),
       }
     );
   }
