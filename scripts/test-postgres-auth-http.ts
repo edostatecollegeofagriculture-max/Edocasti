@@ -153,6 +153,10 @@ async function main() {
     assert.equal(result.status, 401);
     console.log('[PASS] Logout revokes the session and the same token is rejected immediately.');
 
+    const preResetLogin = await request('/login', 'POST', { email: user.email, password: 'SyntheticPass123' });
+    assert.equal(preResetLogin.status, 200);
+    const preResetToken = preResetLogin.body.token as string;
+
     result = await request('/forgot-password', 'POST', { email: user.email });
     assert.equal(result.status, 200);
     assert.equal(typeof result.body.devResetToken, 'string');
@@ -161,7 +165,9 @@ async function main() {
     assert.equal(result.status, 200);
     result = await request('/reset-password', 'POST', { token: resetToken, newPassword: 'AnotherPass123' });
     assert.equal(result.status, 400);
-    console.log('[PASS] Password reset consumes a hashed one-time token and rejects reuse.');
+    result = await request('/me', 'GET', undefined, preResetToken);
+    assert.equal(result.status, 401);
+    console.log('[PASS] Password reset consumes a hashed one-time token, rejects reuse and revokes existing sessions.');
 
     result = await request('/login', 'POST', { email: user.email, password: 'ReplacementPass123' });
     assert.equal(result.status, 200);
