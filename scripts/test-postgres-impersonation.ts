@@ -72,6 +72,7 @@ async function main() {
   const decoded = jwt.verify(result.token, JWT_SECRET, { algorithms: ['HS256'] }) as jwt.JwtPayload;
   assert.equal(decoded.sub, target.id);
   assert.equal(decoded.impersonatedBy, admin.id);
+  assert.equal(decoded.impersonatorSessionId, adminSession.id);
   assert.equal(typeof decoded.jti, 'string');
   assert.equal(sessions.get(String(decoded.jti))?.impersonatedBy, admin.id);
   assert.equal(sessions.get(String(decoded.jti))?.userId, target.id);
@@ -143,6 +144,14 @@ async function main() {
   assert.equal(check.continued, false);
   users.set(admin.id, admin);
   console.log('[PASS] Impersonation is rejected if the initiating administrator is deactivated.');
+
+  const originalAdminSession = sessions.get(adminSession.id)!;
+  originalAdminSession.revokedAt = new Date().toISOString();
+  check = await authorize(result.token);
+  assert.equal(check.statusCode, 401);
+  assert.equal(check.continued, false);
+  originalAdminSession.revokedAt = null;
+  console.log('[PASS] Revoking the originating administrator session immediately invalidates impersonation.');
 
   const mismatched = jwt.sign(
     { impersonatedBy: 'different-admin' },
