@@ -29,6 +29,7 @@ import {
 } from '../db';
 import { postgresAuthRepository } from '../persistence/postgresAuthRepository';
 import { postgresUserCredentialRepository } from '../persistence/postgresUserCredentialRepository';
+import { resetPostgresFeeObligation } from '../persistence/postgresFeeCorrectionRepository';
 import {
   hasStudentPaidAcceptanceFee,
   resolveAcceptanceFeeAmount,
@@ -7803,11 +7804,42 @@ apiRouter.put(
     }
 
     if (db.getDatabaseAdapter() === 'postgres') {
-      return res.status(503).json({
-        success: false,
-        code: 'POSTGRES_FEE_CORRECTION_REPOSITORY_REQUIRED',
-        message: 'Fee-status corrections are unavailable on PostgreSQL until the correction and obligation reset are handled in one transactional repository. No financial status was changed.',
-      });
+      const obligationId = String(body.obligationId || '').trim();
+      if (!obligationId) {
+        return res.status(400).json({
+          success: false,
+          code: 'FEE_OBLIGATION_ID_REQUIRED',
+          message: 'The exact fee obligation ID is required for a PostgreSQL reset. No financial status was changed.',
+        });
+      }
+      const actor = req.user!;
+      try {
+        const result = await resetPostgresFeeObligation({
+          studentId,
+          obligationId,
+          feeItemId,
+          reason,
+          actorUserId: String(actor.id),
+          correctedBy: `${actor.fullName || actor.email || actor.id} (${actor.role})`,
+          ipAddress: clientIp(req),
+        });
+        return res.status(201).json({
+          success: true,
+          correction: result.correction,
+          obligation: result.obligation,
+          abandonedPaymentReferences: result.abandonedPaymentReferences,
+          summaryRefreshRequired: true,
+        });
+      } catch (error: any) {
+        const statusCode = Number(error?.statusCode);
+        return res.status(statusCode >= 400 && statusCode < 500 ? statusCode : 503).json({
+          success: false,
+          code: error?.code || 'POSTGRES_FEE_CORRECTION_FAILED',
+          message: error instanceof Error
+            ? error.message
+            : 'The fee correction could not be completed. No financial status was changed.',
+        });
+      }
     }
 
     const state = db.getState();
