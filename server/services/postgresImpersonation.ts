@@ -9,7 +9,7 @@ type CredentialReader = Pick<
   'findCredentialsById'
 >;
 type SessionCreator = Pick<
-  { createSession(input: { id: string; userId: string; issuedAt: string; expiresAt: string; impersonatedBy?: string | null }): Promise<PostgresAuthSession> },
+  { createSession(input: { id: string; userId: string; issuedAt: string; expiresAt: string; impersonatedBy?: string | null; impersonatorSessionId?: string | null }): Promise<PostgresAuthSession> },
   'createSession'
 >;
 
@@ -51,11 +51,16 @@ export interface PostgresImpersonationResult {
 export async function createPostgresImpersonationSession(
   actor: Pick<PostgresUserCredential, 'id' | 'role' | 'email'>,
   targetUserId: string,
+  actorSessionId: string,
   dependencies: { credentials: CredentialReader; auth: SessionCreator },
   now = new Date(),
 ): Promise<PostgresImpersonationResult> {
   if (actor.role !== 'SUPER_ADMIN') {
     throw new PostgresImpersonationError('Only a Super Admin may impersonate another account.', 'FORBIDDEN');
+  }
+  const cleanActorSessionId = typeof actorSessionId === 'string' ? actorSessionId.trim() : '';
+  if (!cleanActorSessionId) {
+    throw new PostgresImpersonationError('A current administrator session is required.', 'FORBIDDEN');
   }
   const cleanTargetId = typeof targetUserId === 'string' ? targetUserId.trim() : '';
   if (!cleanTargetId) {
@@ -80,6 +85,7 @@ export async function createPostgresImpersonationSession(
     issuedAt: issuedAt.toISOString(),
     expiresAt: expiresAt.toISOString(),
     impersonatedBy: actor.id,
+    impersonatorSessionId: cleanActorSessionId,
   });
   const token = jwt.sign(
     {
