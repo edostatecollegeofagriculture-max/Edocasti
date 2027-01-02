@@ -108,11 +108,10 @@ async function main() {
     });
     setPgPoolOverrideForTesting(issuedFixture.pool);
     const savedIssued = await repository.saveClearanceRecord({ ...issuedPayload, status: 'PAYMENT_REQUIRED', paymentStatus: 'PENDING' });
-    assert.equal(savedIssued.status, 'ISSUED');
-    assert.equal(savedIssued.issuedAt, issuedPayload.issuedAt);
-    assert.equal(savedIssued.documentReference, issuedPayload.documentReference);
-    assert.equal((updatedPayload as Record<string, unknown> | null)?.status, 'ISSUED');
-    console.log('[PASS] Existing ISSUED clearance status and historical document snapshot cannot be downgraded or overwritten.');
+    assert.deepEqual(savedIssued, issuedPayload);
+    assert.equal(updatedPayload, null);
+    assert.equal(issuedFixture.statements.some((entry) => entry.sql.startsWith('UPDATE STUDENT_CLEARANCES')), false);
+    console.log('[PASS] Existing ISSUED clearance status and historical document snapshot are returned unchanged without a write.');
 
     const revokedFixture = createPool((sql) => sql.startsWith('SELECT ID, STATUS, CLEARANCE_REFERENCE, PAYLOAD') ? [{ id: 'clr-revoked', status: 'REVOKED', clearance_reference: 'CLR/EDOCASTI/2025/REVOKED1', payload: { id: 'clr-revoked', studentId: 'student-001', status: 'REVOKED', clearanceReference: 'CLR/EDOCASTI/2025/REVOKED1' } }] : []);
     setPgPoolOverrideForTesting(revokedFixture.pool);
