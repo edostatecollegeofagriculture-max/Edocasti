@@ -37,7 +37,7 @@ The PostgreSQL relational repositories are being introduced incrementally, but n
 The Vercel function now invokes a separate Express application in `server/vercelApi.ts`. It deliberately does not import `server/app.ts`, `server/db.ts`, the legacy JSON/SQLite/MySQL state engine, or the startup migration runner.
 
 Enabled routes:
-- `GET /api/health` — checks the configured Neon connection and database identity.
+- `GET /api/health` — checks the configured Neon connection, database identity, and required users/auth_sessions columns without running migrations.
 - `POST /api/v1/auth/login` — email/password authentication, existing five-attempt lockout, durable session creation.
 - `GET /api/v1/auth/me` — validates the JWT and durable session on each request, including the initiating Super Admin session for impersonation.
 - `POST /api/v1/auth/logout` — revokes the durable session.
