@@ -79,6 +79,11 @@ const source = fs.readFileSync(
 );
 assert.match(source, /pg_advisory_lock\(hashtextextended/);
 assert.match(source, /pg_advisory_unlock\(hashtextextended/);
+const allowlistStart = source.indexOf('const ALLOWED_MIGRATIONS');
+const allowlistEnd = source.indexOf('];', allowlistStart);
+const migrationAllowlist = source.slice(allowlistStart, allowlistEnd);
+assert.doesNotMatch(migrationAllowlist, /019_postgres_clearance_records_and_corrections|020_fee_status_corrections_append_only/);
+console.log('[PASS] PostgreSQL clearance and fee-correction migrations remain manual-only and outside the automatic allowlist.');
 assert.match(source, /complete structural equivalence has not been proven/);
 assert.match(source, /Do not delete or alter the ledger row/);
 const footprintPreflight = source.indexOf('await assertNoUnverifiedBackfillFootprint(migration.name)');
