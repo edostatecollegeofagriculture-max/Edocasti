@@ -67,3 +67,47 @@
 ## Current implementation status
 
 This branch is an architecture and safety baseline only. It does not yet claim full relational PostgreSQL support, Cloudinary support, a completed SQLite import, or production readiness. No Neon schema, Neon data, local SQLite data, production setting, or payment provider configuration is modified by this document.
+
+
+## Initial domain inventory (exported frontend domain types)
+
+The shared domain model currently exports 46 types/interfaces. These are discovery inputs, not a final one-type-per-table schema. Several should become normalized child tables or lookup/reference tables; some are value objects or snapshots and may remain JSONB where justified.
+
+- Identity and institution: `UserRole`, `User`, `School`, `Department`, `InstitutionSettings`.
+- Programme and curriculum: `CertificationLevel`, `Programme`, `Course`, `AcademicPeriod`, `AcademicStage`, `ProgrammeAcademicStructure`.
+- Admissions and applicant records: `AdmissionApplication`, `ApplicantDocument`, `SupportingDocumentConfig`, `ScreeningHistoryEntry`, `OLevelSitting`, `ApplicationAcademicDetails`, `ApplicationPaymentDetails`, `NextOfKinDetails`.
+- Student lifecycle and academic records: `Student`, `CourseRegistration`, `AssessmentResult`, `ResultModerationEntry`, `ProgressionHistoryEntry`, `AdvancementRequest`, `AttendanceSession`, `ResultComplaint`, `ComplaintType`, `ComplaintStatus`.
+- Finance and fees: `FeeSchedule`, `Invoice`, `PaymentTransaction`, `FeeWaiver`, `FeeLedgerItem`, `StudentFeeSummary`, `BulkAdvanceResultItem`, `BulkAdvanceSummary`.
+- Documents, audit and support: `IssuedDocument`, `AuditLog`, `SupportTicket`.
+- Public/institutional content: `NewsArticle`, `HeroSlide`, `CalendarHighlight`, `FaqItem`, `CustomPageSection`, `PageContent`.
+
+The shared types are not a complete persistence inventory: server routes and services may persist additional fields or internal records. The next audit must inspect every property read/written by `db.getState()`, `db.saveState()`, and direct SQLite operations, then reconcile those findings with the migration SQL and the existing local SQLite schema.
+
+## Existing migration files discovered
+
+The migration directory contains:
+- 001 fee management schema
+- 002 fee audit logs
+- 003 fee schedule amount snapshot
+- 004 admission activation ledger
+- 005 payment allocation scope
+- 006 academic progression foundation
+- 007 management-pass trigger correction
+- 008 progression history actor
+- 009 authoritative academic results
+- 010 core entities and legacy finance
+- 010 core entities and legacy finance rerun-safe review variant (must be reviewed as a duplicate/alternative, not automatically applied)
+- 011 staging durable application-state JSONB envelope
+- 012-016 document fee catalog and designation changes
+- 017 Paystack provider attempts
+- 018 PostgreSQL auth sessions and reset tokens
+- 019 PostgreSQL clearance records and corrections
+- 020 append-only fee status corrections
+
+Migration 010's rerun-safe review variant must be reconciled with the canonical 010 before any full migration plan is executable. Migration 011 is a compatibility envelope and is not the target normalized schema.
+
+## Route/service areas discovered
+
+Current server route modules: `api`, `documentsV2`, `fees`, `paystack`, `postgresAuth`, `progression`, and `studentClearance`.
+
+Current server service modules include admissions/reset, demo data, fee and payment workflows, payment provider mode/settlement, Paystack, progression, registration eligibility, student clearance/PDF, student finance, and MySQL/SQLite-specific fee repositories. Each must be mapped to a PostgreSQL repository or an explicitly stateless service before cutover.
