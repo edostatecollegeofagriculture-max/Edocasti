@@ -50,7 +50,7 @@ async function main() {
         const initiatingSession = input.impersonatorSessionId ? sessions.get(input.impersonatorSessionId) : null;
         if (!initiatingAdmin || initiatingAdmin.role !== 'SUPER_ADMIN' || !initiatingAdmin.isActive || initiatingAdmin.isLocked ||
             !initiatingSession || initiatingSession.userId !== input.impersonatedBy || initiatingSession.revokedAt ||
-            Date.parse(initiatingSession.expiresAt) <= Date.now()) {
+            initiatingSession.impersonatedBy || Date.parse(initiatingSession.expiresAt) <= Date.now()) {
           throw new Error('Invalid initiating administrator session');
         }
       }
