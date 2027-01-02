@@ -14,6 +14,7 @@ async function main() {
   const apiSource = fs.readFileSync(path.resolve(process.cwd(), 'server/routes/api.ts'), 'utf8');
   assert.match(apiSource, /if \(req\.authSessionId\)/);
   assert.match(apiSource, /createPostgresImpersonationSession/);
+  assert.match(apiSource, /req\.authSessionId/);
   assert.match(apiSource, /An impersonated session cannot start another impersonation/);
   console.log('[PASS] Existing Super Admin impersonation endpoint routes PostgreSQL sessions through the durable path and blocks nesting.');
 
@@ -31,13 +32,28 @@ async function main() {
   };
   const users = new Map([[admin.id, admin], [target.id, target]]);
   const sessions = new Map<string, PostgresAuthSession>();
+  const adminSession: PostgresAuthSession = {
+    id: 'admin-session-001', userId: admin.id, issuedAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString(),
+    revokedAt: null, impersonatedBy: null,
+  };
+  sessions.set(adminSession.id, adminSession);
   const credentials = {
     async findCredentialsById(id: string) { return users.get(id) || null; },
   };
   const auth = {
-    async createSession(input: { id: string; userId: string; issuedAt: string; expiresAt: string; impersonatedBy?: string | null }) {
+    async createSession(input: { id: string; userId: string; issuedAt: string; expiresAt: string; impersonatedBy?: string | null; impersonatorSessionId?: string | null }) {
       const user = users.get(input.userId);
       if (!user || !user.isActive || user.isLocked) throw new Error('Invalid session target');
+      if (input.impersonatedBy) {
+        const initiatingAdmin = users.get(input.impersonatedBy);
+        const initiatingSession = input.impersonatorSessionId ? sessions.get(input.impersonatorSessionId) : null;
+        if (!initiatingAdmin || initiatingAdmin.role !== 'SUPER_ADMIN' || !initiatingAdmin.isActive || initiatingAdmin.isLocked ||
+            !initiatingSession || initiatingSession.userId !== input.impersonatedBy || initiatingSession.revokedAt ||
+            Date.parse(initiatingSession.expiresAt) <= Date.now()) {
+          throw new Error('Invalid initiating administrator session');
+        }
+      }
       const session: PostgresAuthSession = {
         id: input.id, userId: input.userId, issuedAt: input.issuedAt,
         expiresAt: input.expiresAt, revokedAt: null, impersonatedBy: input.impersonatedBy || null,
@@ -52,7 +68,7 @@ async function main() {
     },
   };
 
-  const result = await createPostgresImpersonationSession(admin, target.id, { credentials, auth });
+  const result = await createPostgresImpersonationSession(admin, target.id, adminSession.id, { credentials, auth });
   const decoded = jwt.verify(result.token, JWT_SECRET, { algorithms: ['HS256'] }) as jwt.JwtPayload;
   assert.equal(decoded.sub, target.id);
   assert.equal(decoded.impersonatedBy, admin.id);
@@ -64,20 +80,20 @@ async function main() {
   console.log('[PASS] Super Admin impersonation creates a durable target session and preserves administrator identity.');
 
   await assert.rejects(
-    () => createPostgresImpersonationSession({ ...admin, role: 'REGISTRAR' }, target.id, { credentials, auth }),
+    () => createPostgresImpersonationSession({ ...admin, role: 'REGISTRAR' }, target.id, adminSession.id, { credentials, auth }),
     (error: unknown) => error instanceof PostgresImpersonationError && error.code === 'FORBIDDEN',
   );
   console.log('[PASS] Non-Super Admin impersonation is rejected.');
 
   await assert.rejects(
-    () => createPostgresImpersonationSession(admin, 'missing-user', { credentials, auth }),
+    () => createPostgresImpersonationSession(admin, 'missing-user', adminSession.id, { credentials, auth }),
     (error: unknown) => error instanceof PostgresImpersonationError && error.code === 'NOT_FOUND',
   );
   console.log('[PASS] Missing target accounts are rejected.');
 
   users.set(target.id, { ...target, isActive: false });
   await assert.rejects(
-    () => createPostgresImpersonationSession(admin, target.id, { credentials, auth }),
+    () => createPostgresImpersonationSession(admin, target.id, adminSession.id, { credentials, auth }),
     (error: unknown) => error instanceof PostgresImpersonationError && error.code === 'INACTIVE',
   );
   users.set(target.id, { ...target, isActive: true, isLocked: true });
@@ -87,6 +103,12 @@ async function main() {
   );
   users.set(target.id, target);
   console.log('[PASS] Inactive and locked target accounts cannot be impersonated.');
+
+  await assert.rejects(
+    () => createPostgresImpersonationSession(admin, target.id, 'missing-admin-session', { credentials, auth }),
+    /Invalid initiating administrator session/,
+  );
+  console.log('[PASS] Impersonation creation requires the initiating administrator session to remain active.');
 
   const middleware = createPostgresSessionAuthMiddleware(auth, credentials);
   async function authorize(token: string) {
