@@ -13,7 +13,7 @@ function fixture(responses: Array<Record<string, unknown>[]>) {
   let releaseCount = 0;
   const client: PgClientLike = {
     async query(sql, params) {
-      const normalized = sql.trim().replace(/\\s+/g, ' ').toUpperCase();
+      const normalized = sql.trim().replace(/\s+/g, ' ').toUpperCase();
       statements.push({ sql: normalized, params });
       if (normalized.startsWith('SELECT CURRENT_DATABASE()')) {
         return { rows: [{ database_name: expectedDatabase }], rowCount: 1 };
