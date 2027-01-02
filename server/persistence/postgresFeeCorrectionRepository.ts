@@ -56,6 +56,11 @@ export async function resetPostgresFeeObligation(
   if (reason.length < 3) throw new Error('[EDOCASTI] Fee reset reason must contain at least three characters.');
 
   return withPostgresTransaction(async (tx) => {
+    // Serialize against checkout creation before locking pending attempts.
+    await tx.query(
+      'SELECT pg_advisory_xact_lock(hashtext($1))',
+      [`fee-obligation:${obligationId}`],
+    );
     // Match the settlement lock order (attempt first, obligation second) to
     // avoid a reset/settlement deadlock when both operations race.
     const pending = await tx.query(
