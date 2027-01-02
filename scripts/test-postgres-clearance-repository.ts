@@ -95,9 +95,16 @@ async function main() {
     const newRecord = { id: 'clr-new', studentId: 'student-001', status: 'ELIGIBLE', clearanceReference: 'CLR/EDOCASTI/2027/ABCDEF12', createdAt: '2027-01-02T00:00:00.000Z' };
     const insertFixture = createPool((sql) => sql.startsWith('INSERT INTO STUDENT_CLEARANCES') ? [{ payload: newRecord }] : []);
     setPgPoolOverrideForTesting(insertFixture.pool);
-    assert.deepEqual(await repository.saveClearanceRecord(newRecord), newRecord);
+    assert.deepEqual(await repository.saveClearanceRecord(newRecord, {
+      actorUserId: 'admin-001',
+      action: 'POST_ADMISSION_CLEARANCE_INITIATED',
+      details: { studentId: 'student-001' },
+      ipAddress: '127.0.0.1',
+    }), newRecord);
     assert.ok(insertFixture.statements.some((entry) => entry.sql.startsWith('SELECT PG_ADVISORY_XACT_LOCK')));
-    console.log('[PASS] New clearance record creation is serialized per student and persisted transactionally.');
+    assert.ok(insertFixture.statements.some((entry) => entry.sql.startsWith('INSERT INTO FEE_AUDIT_LOGS')));
+    assert.ok(insertFixture.statements.findIndex((entry) => entry.sql.startsWith('INSERT INTO FEE_AUDIT_LOGS')) < insertFixture.statements.findIndex((entry) => entry.sql === 'COMMIT'));
+    console.log('[PASS] Clearance creation and immutable audit event commit in the same serialized transaction.');
 
     const issuedPayload = { id: 'clr-old', studentId: 'student-001', status: 'ISSUED', clearanceReference: 'CLR/EDOCASTI/2025/ABCD1234', issuedAt: '2025-01-01T00:00:00.000Z', documentReference: 'ELIG-001' };
     let updatedPayload: Record<string, unknown> | null = null;
