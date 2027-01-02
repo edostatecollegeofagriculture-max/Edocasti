@@ -57,7 +57,7 @@ async function main() {
     assert.equal(created.id, 'jti-001');
     assert.ok(sessionFixture.statements.some((s) => s.sql.startsWith('INSERT INTO AUTH_SESSIONS')));
     assert.ok(sessionFixture.statements.some((s) => s.sql.includes('U.IS_ACTIVE = TRUE') && s.sql.includes('U.IS_LOCKED = FALSE')));
-    assert.ok(sessionFixture.statements.some((s) => s.sql.includes('ADMIN.ROLE = \'SUPER_ADMIN\'') && s.sql.includes('ADMIN_SESSION.ID = $6')));
+    assert.ok(sessionFixture.statements.some((s) => s.sql.includes('ADMIN.ROLE = \'SUPER_ADMIN\'') && s.sql.includes('ADMIN_SESSION.ID = $6') && s.sql.includes('ADMIN_SESSION.IMPERSONATED_BY IS NULL')));
     console.log('[PASS] Session creation is tied to an active target and, for impersonation, an active Super Admin session.');
 
     const lookupFixture = fixture([[{
