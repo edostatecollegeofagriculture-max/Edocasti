@@ -191,7 +191,10 @@ export class PostgresClearanceRepository {
           throw new Error('[EDOCASTI] Revoked clearance cannot be reactivated.');
         }
         const oldPayload = objectPayload(existing.payload, 'stored clearance payload');
-        const nextStatus = currentStatus === 'ISSUED' || (currentStatus === 'ELIGIBLE' && status === 'PAYMENT_REQUIRED')
+        // Issued forms are historical documents: return their exact stored
+        // snapshot and do not rewrite it during a later eligibility request.
+        if (currentStatus === 'ISSUED') return oldPayload;
+        const nextStatus = currentStatus === 'ELIGIBLE' && status === 'PAYMENT_REQUIRED'
           ? currentStatus : status;
         const merged = {
           ...oldPayload, ...payload,
