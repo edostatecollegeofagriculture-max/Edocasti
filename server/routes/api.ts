@@ -1609,6 +1609,12 @@ apiRouter.post(
   async (req: AuthenticatedRequest, res: Response) => {
     const userId = String(req.params.userId || '');
     const actor = req.user!;
+    if (req.impersonatedBy) {
+      return res.status(403).json({
+        success: false,
+        message: 'An impersonated session cannot start another impersonation.',
+      });
+    }
 
     // PostgreSQL-authenticated administrators must receive a durable target
     // session; never fall back to a legacy JWT without a PostgreSQL session ID.
