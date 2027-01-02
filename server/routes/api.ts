@@ -79,6 +79,7 @@ import {
   verifyPaystackTestMockTransaction,
 } from '../services/paystackTestMock';
 import { sendJsonAfterPersistence } from './persistenceResponse';
+import { createPostgresImpersonationSession, PostgresImpersonationError } from '../services/postgresImpersonation';
 
 const apiRouter = Router();
 
@@ -1608,6 +1609,30 @@ apiRouter.post(
   async (req: AuthenticatedRequest, res: Response) => {
     const userId = String(req.params.userId || '');
     const actor = req.user!;
+
+    // PostgreSQL-authenticated administrators must receive a durable target
+    // session; never fall back to a legacy JWT without a PostgreSQL session ID.
+    if (req.authSessionId) {
+      try {
+        const result = await createPostgresImpersonationSession(
+          { id: String(actor.id), role: String(actor.role), email: String(actor.email || '') } as any,
+          userId,
+          {
+            credentials: postgresUserCredentialRepository,
+            auth: postgresAuthRepository,
+          },
+        );
+        return res.json({ success: true, token: result.token, user: result.user });
+      } catch (error) {
+        if (error instanceof PostgresImpersonationError) {
+          const status = error.code === 'FORBIDDEN' ? 403 : error.code === 'NOT_FOUND' ? 404 : 400;
+          return res.status(status).json({ success: false, message: error.message });
+        }
+        console.error('[EDOCASTI] PostgreSQL impersonation failed:', error instanceof Error ? error.message : 'Unknown error');
+        return res.status(503).json({ success: false, message: 'Unable to start a secure impersonation session.' });
+      }
+    }
+
     const state = db.getState();
     const target = (state.users || []).find((u: any) => u.id === userId);
     if (!target) {
