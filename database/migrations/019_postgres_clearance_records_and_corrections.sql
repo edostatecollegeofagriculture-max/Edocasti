@@ -65,10 +65,6 @@ BEGIN
       CASE WHEN jsonb_typeof(envelope.state->'studentClearances') = 'array'
            THEN envelope.state->'studentClearances' ELSE '[]'::jsonb END
     ) AS item(record)
-    WHERE NULLIF(item.record->>'id', '') IS NOT NULL
-      AND NULLIF(item.record->>'studentId', '') IS NOT NULL
-      AND NULLIF(item.record->>'clearanceReference', '') IS NOT NULL
-      AND item.record->>'status' IN ('NOT_STARTED', 'PAYMENT_REQUIRED', 'ELIGIBLE', 'ISSUED', 'REVOKED')
     ON CONFLICT (id) DO NOTHING;
 
     INSERT INTO fee_status_corrections (id, student_id, fee_item_id, status, corrected_at, payload)
@@ -84,10 +80,6 @@ BEGIN
       CASE WHEN jsonb_typeof(envelope.state->'feeStatusCorrections') = 'array'
            THEN envelope.state->'feeStatusCorrections' ELSE '[]'::jsonb END
     ) AS item(record)
-    WHERE NULLIF(item.record->>'id', '') IS NOT NULL
-      AND NULLIF(item.record->>'studentId', '') IS NOT NULL
-      AND NULLIF(item.record->>'feeItemId', '') IS NOT NULL
-      AND NULLIF(item.record->>'correctedAt', '') IS NOT NULL
     ON CONFLICT (id) DO NOTHING;
 
     INSERT INTO ecasti_application_settings (setting_key, setting_value)
