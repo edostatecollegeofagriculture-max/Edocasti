@@ -7,6 +7,7 @@ import { withPostgresTransaction } from './persistence/postgresTransaction';
 import { postgresAuthRepository } from './persistence/postgresAuthRepository';
 import { postgresUserCredentialRepository } from './persistence/postgresUserCredentialRepository';
 import { postgresStudentRepository } from './persistence/postgresStudentRepository';
+import { postgresStudentFeeEvidenceRepository } from './persistence/postgresStudentFeeEvidenceRepository';
 
 type AuthRequest = Request & {
   authUser?: Awaited<ReturnType<typeof postgresUserCredentialRepository.findCredentialsById>>;
@@ -247,6 +248,30 @@ function createHostedApp() {
       });
     } catch {
       return res.status(503).json({ success: false, message: 'Student records are temporarily unavailable.' });
+    }
+  });
+
+  // Read-only fee evidence is limited to non-impersonated Super Admin sessions.
+  // It reports evidence classifications but never changes balances or payment state.
+  app.get('/api/v1/students/:studentId/fee-evidence', requireSession, async (req: AuthRequest, res) => {
+    if (!req.authUser) return res.status(401).json({ success: false, message: 'Authentication required.' });
+    if (req.authImpersonated) {
+      return res.status(403).json({ success: false, message: 'Impersonation sessions cannot access student fee records.' });
+    }
+    if (req.authUser.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ success: false, message: 'You are not authorized to view student fee evidence.' });
+    }
+    const studentId = String(req.params.studentId || '').trim();
+    if (!studentId || studentId.length > 128) {
+      return res.status(400).json({ success: false, message: 'A valid student ID is required.' });
+    }
+    try {
+      const student = await postgresStudentRepository.findById(studentId);
+      if (!student) return res.status(404).json({ success: false, message: 'Student record not found.' });
+      const evidence = await postgresStudentFeeEvidenceRepository.findByStudentId(student.id);
+      return res.json({ success: true, feeEvidence: evidence });
+    } catch {
+      return res.status(503).json({ success: false, message: 'Student fee evidence is temporarily unavailable.' });
     }
   });
 
