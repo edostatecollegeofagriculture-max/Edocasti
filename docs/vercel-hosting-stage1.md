@@ -18,8 +18,8 @@ The PostgreSQL relational repositories are being introduced incrementally, but n
 | Layer | Status |
 |---|---|
 | Vercel static frontend build | Configured |
-| Vercel API function boundary | Present; deliberately returns 503 |
-| Relational PostgreSQL foundations | Partial; not yet a complete API persistence layer |
+| Vercel API function boundary | Present; isolated PostgreSQL auth endpoints only |
+| Relational PostgreSQL foundations | Partial; durable login/session/logout/password-change endpoints wired; remaining routes blocked |
 | Cloudinary signed upload integration | Not yet implemented |
 | Production DB configuration or migration | Not performed |
 | Production deployment | Not performed |
@@ -32,4 +32,28 @@ The PostgreSQL relational repositories are being introduced incrementally, but n
 4. Test the complete Preview deployment with isolated data and non-live payment settings.
 5. Only after explicit approval, prepare production environment variables and reviewed schema rollout.
 
-The API boundary can be removed only when the routes replacing it are demonstrably durable and safe under concurrent serverless invocations.
+## Stage 2 — isolated PostgreSQL authentication
+
+The Vercel function now invokes a separate Express application in `server/vercelApi.ts`. It deliberately does not import `server/app.ts`, `server/db.ts`, the legacy JSON/SQLite/MySQL state engine, or the startup migration runner.
+
+Enabled routes:
+- `GET /api/health` — checks the configured Neon connection and database identity.
+- `POST /api/v1/auth/login` — email/password authentication, existing five-attempt lockout, durable session creation.
+- `GET /api/v1/auth/me` — validates the JWT and durable session on each request, including the initiating Super Admin session for impersonation.
+- `POST /api/v1/auth/logout` — revokes the durable session.
+- `POST /api/v1/auth/change-password` — changes the password and revokes existing sessions.
+
+All other `/api/*` routes return `503 API_ROUTE_NOT_MIGRATED`. Applicant registration, profile updates, password-reset delivery, fee workflows, academic records, document operations and payment routes remain disabled on this Vercel API until separately migrated and tested.
+
+The runtime refuses to start API operations unless:
+- `DATABASE_URL` is a PostgreSQL URL on a `.neon.tech` host;
+- `EDOCASTI_EXPECTED_DATABASE_HOST` exactly matches that URL host;
+- `EDOCASTI_EXPECTED_DATABASE_NAME` exactly matches the URL database name;
+- `JWT_SECRET` is at least 32 characters; and
+- `EDOCASTI_ALLOW_STARTUP_MIGRATIONS=false`.
+
+The Neon client additionally checks the connected database name before each repository connection. No migration is run by the Vercel function. The health endpoint is a connection check, not proof that the full platform is ready.
+
+This stage is code-only. Do not configure Vercel production secrets or deploy it until the exposed Neon credential has been rotated, a new approved connection has been provisioned, and the isolated Preview validation plan is approved.
+
+The API boundary can be expanded only when each new route is demonstrably durable and safe under concurrent serverless invocations.
