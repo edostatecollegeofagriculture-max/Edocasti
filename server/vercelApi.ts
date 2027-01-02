@@ -166,9 +166,11 @@ function createHostedApp() {
     }
     try {
       const user = await postgresUserCredentialRepository.findCredentialsByEmail(email);
-      if (!user) return res.status(401).json({ success: false, message: 'Invalid email or password.' });
-      if (!user.isActive) return res.status(403).json({ success: false, message: 'Account is deactivated.' });
-      if (user.isLocked) return res.status(403).json({ success: false, message: 'Account is locked. Contact the ICT Administrator.' });
+      if (!user || !user.isActive || user.isLocked) {
+        // Keep the public response identical for unknown, inactive and locked accounts.
+        // This avoids turning the login endpoint into an account-status oracle.
+        return res.status(401).json({ success: false, message: 'Invalid email or password.' });
+      }
       if (!bcrypt.compareSync(password, user.passwordHash)) {
         const attempt = await postgresUserCredentialRepository.recordFailedLoginAttempt(user.id, user.passwordHash);
         return res.status(401).json({ success: false, message: attempt?.isLocked ? 'Account locked after 5 failed attempts.' : 'Invalid email or password.' });
