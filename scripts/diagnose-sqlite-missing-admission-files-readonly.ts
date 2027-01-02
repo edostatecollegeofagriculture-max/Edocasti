@@ -193,7 +193,8 @@ function main(): void {
       widerUploadsTree: treeMatches,
       matchingStoredNameReferencesElsewhereInState: {
         total: exactStoredNameStateMatches.total,
-        fields: exactStoredNameStateMatches.fields,\n      },
+        fields: exactStoredNameStateMatches.fields,
+      },
       matchingDocumentRecordIdsInApplicationStudentState: {
         total: countFields(applicationStudentPaths(idStateMatches.fields)),
         fields: applicationStudentPaths(idStateMatches.fields),
