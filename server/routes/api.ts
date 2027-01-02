@@ -241,17 +241,25 @@ function sanitizeResultForStudent(state: Record<string, any>, r: Record<string, 
   };
 }
 
-async function resolveOptionalUserFromReq(req: AuthenticatedRequest): Promise<Record<string, any> | null> {
+async function resolveOptionalUserFromReq(
+  req: AuthenticatedRequest,
+  res: Response,
+): Promise<Record<string, any> | null> {
   const authHeader = String(req.headers.authorization || '');
   const queryToken = typeof req.query?.token === 'string' ? req.query.token : '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : queryToken;
   if (!token) return null;
+  let decoded: jwt.JwtPayload;
   try {
-    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as jwt.JwtPayload;
-    const userId = typeof decoded.sub === 'string' ? decoded.sub : '';
-    const sessionId = typeof decoded.jti === 'string' ? decoded.jti : '';
-    if (sessionId) {
-      if (!userId) return null;
+    decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as jwt.JwtPayload;
+  } catch {
+    return null;
+  }
+  const userId = typeof decoded.sub === 'string' ? decoded.sub : '';
+  const sessionId = typeof decoded.jti === 'string' ? decoded.jti : '';
+  if (sessionId) {
+    if (!userId) return null;
+    try {
       const session = await postgresAuthRepository.findActiveSession(sessionId, userId);
       if (!session) return null;
       const user = await postgresUserCredentialRepository.findCredentialsById(userId);
@@ -259,13 +267,14 @@ async function resolveOptionalUserFromReq(req: AuthenticatedRequest): Promise<Re
       const tokenImpersonator = typeof decoded.impersonatedBy === 'string' ? decoded.impersonatedBy : null;
       if ((session.impersonatedBy || null) !== tokenImpersonator) return null;
       return user;
+    } catch {
+      res.status(503).json({ success: false, message: 'Authentication service is temporarily unavailable.' });
+      return null;
     }
-    const user = (db.getState().users || []).find((u: any) => u.id === userId);
-    if (!user || user.isActive === false || user.isLocked) return null;
-    return user;
-  } catch {
-    return null;
   }
+  const user = (db.getState().users || []).find((u: any) => u.id === userId);
+  if (!user || user.isActive === false || user.isLocked) return null;
+  return user;
 }
 
 // ==================== STAGING DEMO DATA ====================
@@ -3032,7 +3041,8 @@ function handleDocumentUploadPayload(
 
 apiRouter.post('/admissions/upload-guest-document', async (req: AuthenticatedRequest, res: Response) => {
   const state = db.getState();
-  const actor = await resolveOptionalUserFromReq(req);
+  const actor = await resolveOptionalUserFromReq(req, res);
+  if (res.headersSent) return;
   const result = handleDocumentUploadPayload(state, req.body || {}, actor ? actor.id : 'guest');
   res.status(result.status); return await sendJsonAfterPersistence(res, result.payload);
 });
@@ -3070,7 +3080,7 @@ apiRouter.get('/admissions/documents/:docId', async (req: AuthenticatedRequest, 
   }
 
   const draftToken = String(req.query.draftToken || req.headers['x-draft-token'] || '');
-  const actor = await resolveOptionalUserFromReq(req);
+  const actor = await resolveOptionalUserFromReq(req, res);
   const draftAuthorized = Boolean(draftToken && record.draftToken && draftToken === record.draftToken);
 
   if (!actor && !draftAuthorized) {
@@ -3151,7 +3161,8 @@ function countOLevelCreditsFromSitting(academicDetails: Record<string, any>) {
 apiRouter.post('/admissions/apply', async (req: AuthenticatedRequest, res: Response) => {
   const state = db.getState();
   const body = req.body || {};
-  let user = await resolveOptionalUserFromReq(req);
+  let user = await resolveOptionalUserFromReq(req, res);
+  if (res.headersSent) return;
   let issuedToken: string | undefined;
   let createdApplicantUser = false;
 
@@ -9170,7 +9181,7 @@ apiRouter.post(
   async (req: AuthenticatedRequest, res: Response) => {
     const state = db.getState();
     const body = req.body || {};
-    const actor = await resolveOptionalUserFromReq(req);
+    const actor = await resolveOptionalUserFromReq(req, res);
     const level = String(body.level || '');
     const email = String(body.email || actor?.email || '').trim().toLowerCase();
     if (!['Basic', 'ND', 'HND'].includes(level)) {
