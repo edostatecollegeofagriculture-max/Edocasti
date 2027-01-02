@@ -82,3 +82,11 @@ Before any upload or database write, complete a local-only binary availability a
 ## Follow-up diagnostic for missing admission files
 
 Run `npm run diagnose:sqlite-missing-admission-files:readonly` after the initial local-file audit reports missing files. This diagnostic checks whether the missing generated stored-name references exist elsewhere under `data/uploads`, and whether matching references appear in application/student document state by record ID, stored name, or original filename. It reports only aggregate counts and field paths. It does not print filenames, identifiers, URLs, filesystem paths, record values, or file contents, and it performs no writes or external service connections. Original-filename matches are clues only; they do not prove two records refer to the same binary.
+
+## Full local-only media availability audit
+
+Run `npm run audit:sqlite-all-media:readonly` after pulling the migration branch. This scans the SQLite state and the local `data/uploads` tree. It validates that embedded data URLs can be decoded in memory, totals their decoded byte sizes, counts unique SHA-256 content fingerprints without printing them, checks generated `storedName` references against the admissions directory, and checks other filename references by basename across the uploads tree.
+
+The report contains field paths and aggregate counts only. It never prints record values, filenames, URLs, filesystem paths, embedded payloads, or hashes. It does not create temporary files, modify SQLite, contact Neon, or contact Cloudinary.
+
+Important limitations: a filename match is only a candidate match, not proof that it is the correct document; repeated filenames may refer to different files. A syntactically valid data URL is not yet proof that its bytes match the declared MIME type or represent a safely renderable image/document. The audit is a local availability/reconciliation gate, not an upload or migration. Review its aggregate results before implementing a dry-run transfer.
