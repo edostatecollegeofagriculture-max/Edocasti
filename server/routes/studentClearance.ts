@@ -52,6 +52,34 @@ function userForStudent(state: Record<string, any>, student: Record<string, any>
   );
 }
 
+async function persistPostgresPendingClearancePayment(
+  student: Record<string, any>,
+  attempt: { reference: string; obligationId: string },
+  actorUserId: string,
+  ipAddress: string,
+): Promise<void> {
+  const existing = await postgresClearanceRepository.findClearanceRecord(String(student.id));
+  if (String(existing?.status || '').toUpperCase() === 'REVOKED') {
+    throw new ClearanceError('This clearance has been revoked.', 'CLEARANCE_REVOKED', 409);
+  }
+  const clearanceState = { studentClearances: existing ? [existing] : [] };
+  const record = getOrCreateClearanceRecord(clearanceState, student, 'PAYMENT_REQUIRED');
+  record.paymentStatus = 'PENDING';
+  record.paymentReference = attempt.reference;
+  record.paymentInitializedAt = utcNowIso();
+  record.acceptanceFeeObligationId = attempt.obligationId;
+  await postgresClearanceRepository.saveClearanceRecord(record, {
+    actorUserId,
+    action: 'CLEARANCE_ACCEPTANCE_FEE_PAYMENT_INITIALIZED',
+    details: {
+      studentId: String(student.id),
+      obligationId: attempt.obligationId,
+      reference: attempt.reference,
+    },
+    ipAddress,
+  });
+}
+
 function clientIp(req: AuthenticatedRequest): string {
   const forwarded = req.headers['x-forwarded-for'];
   const raw = Array.isArray(forwarded)
@@ -156,6 +184,16 @@ async function initializeClearancePayment(
     const user = db.getDatabaseAdapter() === 'postgres'
       ? postgresContext?.user
       : userForStudent(state, student);
+    if (db.getDatabaseAdapter() === 'postgres' &&
+        (!postgresContext?.application ||
+         String(postgresContext.application.status || '').toUpperCase() !== 'ACCEPTED' ||
+         String(postgresContext.application.admissionDecisionStatus || '').toUpperCase() !== 'ADMITTED')) {
+      return res.status(409).json({
+        success: false,
+        code: 'NOT_ACCEPTED',
+        message: 'This account is not linked to an accepted admission decision.',
+      });
+    }
     if (!user?.email) {
       return res.status(400).json({
         success: false,
@@ -212,6 +250,7 @@ async function initializeClearancePayment(
             message: 'The existing checkout is still being initialized. Retry shortly.',
           });
         }
+        await persistPostgresPendingClearancePayment(student, attempt, req.user.id, clientIp(req));
         return res.json({
           success: true,
           authorizationUrl: attempt.authorizationUrl,
@@ -230,6 +269,7 @@ async function initializeClearancePayment(
         await updatePostgresPaystackAttemptCheckout(
           attempt.reference, checkout.authorizationUrl, checkout.accessCode || null
         );
+        await persistPostgresPendingClearancePayment(student, attempt, req.user.id, clientIp(req));
         return res.status(201).json({
           success: true,
           authorizationUrl: checkout.authorizationUrl,
