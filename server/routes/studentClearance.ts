@@ -29,20 +29,14 @@ import {
 } from '../services/studentClearance';
 import { generateStudentClearancePdf } from '../services/studentClearancePdf';
 import { sendJsonAfterPersistence } from './persistenceResponse';
+import { postgresClearanceRepository } from '../persistence/postgresClearanceRepository';
+import {
+  createOrReusePostgresPaystackAttempt,
+  updatePostgresPaystackAttemptCheckout,
+  closePostgresPaystackAttempt,
+} from '../services/postgresPaystackRepository';
 
 const studentClearanceRouter = Router();
-
-// The clearance routes still depend on mutable application-state records for
-// admission decisions, fee resets, and issued/revoked clearance snapshots.
-// Never let PostgreSQL requests fall through to a process-local state copy.
-studentClearanceRouter.use((req, res, next) => {
-  if (db.getDatabaseAdapter() !== 'postgres') return next();
-  return res.status(503).json({
-    success: false,
-    code: 'POSTGRES_CLEARANCE_REPOSITORY_REQUIRED',
-    message: 'PostgreSQL clearance is temporarily unavailable until admission and clearance records are served by the transactional PostgreSQL repository.',
-  });
-});
 
 const initializationLocks = new Set<string>();
 
@@ -135,7 +129,10 @@ async function initializeClearancePayment(
     }
 
     const state = db.getState();
-    const student = studentForUser(state, req.user.id);
+    const postgresContext = db.getDatabaseAdapter() === 'postgres'
+      ? await postgresClearanceRepository.findContextByUserId(req.user.id)
+      : null;
+    const student = postgresContext?.student || studentForUser(state, req.user.id);
     if (!student) {
       return res.status(404).json({
         success: false,
@@ -143,7 +140,7 @@ async function initializeClearancePayment(
         message: 'Student profile not found.',
       });
     }
-    const user = userForStudent(state, student);
+    const user = postgresContext?.user || userForStudent(state, student);
     if (!user?.email) {
       return res.status(400).json({
         success: false,
@@ -162,8 +159,10 @@ async function initializeClearancePayment(
       });
     }
 
-    lockKey = `clearance:${String(student.id)}:${resolution.obligationId}`;
-    if (initializationLocks.has(lockKey)) {
+    if (db.getDatabaseAdapter() !== 'postgres') {
+      lockKey = `clearance:${String(student.id)}:${resolution.obligationId}`;
+    }
+    if (lockKey && initializationLocks.has(lockKey)) {
       lockKey = null;
       return res.status(409).json({
         success: false,
@@ -172,10 +171,65 @@ async function initializeClearancePayment(
           'Acceptance-fee checkout is already being initialized. Retry shortly.',
       });
     }
-    initializationLocks.add(lockKey);
+    if (lockKey) initializationLocks.add(lockKey);
 
     const amountKobo = toPaystackKobo(outstanding);
     const reference = createPaystackReference();
+
+    if (db.getDatabaseAdapter() === 'postgres') {
+      const created = await createOrReusePostgresPaystackAttempt({
+        reference,
+        idempotencyKey,
+        studentId: String(student.id),
+        actorUserId: req.user.id,
+        obligationId: resolution.obligationId,
+        email: String(user.email),
+        amount: outstanding,
+        mode: config.mode,
+        ipAddress: clientIp(req),
+      });
+      const attempt = created.attempt;
+      if (created.reused) {
+        if (!attempt.authorizationUrl) {
+          return res.status(409).json({
+            success: false,
+            code: 'CLEARANCE_CHECKOUT_PENDING',
+            message: 'The existing checkout is still being initialized. Retry shortly.',
+          });
+        }
+        return res.json({
+          success: true,
+          authorizationUrl: attempt.authorizationUrl,
+          reference: attempt.reference,
+          amount: attempt.amount,
+          currency: 'NGN',
+          mode: attempt.mode,
+          reusedPendingAttempt: true,
+        });
+      }
+      try {
+        const checkout = await initializePaystackTransaction(
+          { email: String(user.email), amountKobo, reference: attempt.reference, studentId: String(student.id) },
+          config
+        );
+        await updatePostgresPaystackAttemptCheckout(
+          attempt.reference, checkout.authorizationUrl, checkout.accessCode || null
+        );
+        return res.status(201).json({
+          success: true,
+          authorizationUrl: checkout.authorizationUrl,
+          reference: attempt.reference,
+          amount: outstanding,
+          currency: 'NGN',
+          mode: config.mode,
+        });
+      } catch (error) {
+        await closePostgresPaystackAttempt(attempt.reference, 'FAILED', req.user.id, clientIp(req)).catch(
+          (closeError) => console.error('[EDOCASTI] Failed to close the PostgreSQL clearance attempt:', closeError instanceof Error ? closeError.message : 'Unknown close error')
+        );
+        throw error;
+      }
+    }
 
     if (db.getDatabaseAdapter() === 'mysql') {
       const attempt = await createRelationalPaystackAttempt({
