@@ -27,7 +27,7 @@ export interface ResetPostgresFeeObligationResult {
 
 function decimalCents(value: unknown, field: string): bigint {
   const text = String(value ?? '');
-  const match = /^(0|[1-9]\\d*)(?:\\.(\\d{1,2}))?$/.exec(text);
+  const match = /^(0|[1-9]\d*)(?:\.(\d{1,2}))?$/.exec(text);
   if (!match) throw new Error(`[EDOCASTI] ${field} is not a valid exact decimal amount.`);
   return BigInt(match[1]) * 100n + BigInt((match[2] || '').padEnd(2, '0') || '0');
 }
