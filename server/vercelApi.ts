@@ -151,6 +151,27 @@ function createHostedApp() {
                 (table_name = 'departments' AND column_name IN ('id', 'name'))
                 OR
                 (table_name = 'schools' AND column_name IN ('id', 'name'))
+                OR
+                (table_name = 'student_fee_obligations' AND column_name IN (
+                  'id', 'student_id', 'programme_id', 'session', 'level',
+                  'fee_catalog_item_id', 'fee_name_snapshot', 'fee_category_snapshot',
+                  'fee_type_snapshot', 'amount_due', 'amount_paid', 'balance',
+                  'status', 'due_date', 'source', 'generated_at'
+                ))
+                OR
+                (table_name = 'student_payments' AND column_name IN (
+                  'id', 'receipt_number', 'student_id', 'amount', 'method', 'recorded_at'
+                ))
+                OR
+                (table_name = 'student_payment_allocations' AND column_name IN (
+                  'id', 'payment_id', 'obligation_id', 'fee_catalog_item_id',
+                  'fee_name_snapshot', 'fee_category_snapshot', 'amount_allocated'
+                ))
+                OR
+                (table_name = 'payment_provider_attempts' AND column_name IN (
+                  'id', 'provider', 'provider_reference', 'status', 'student_id',
+                  'obligation_id', 'amount', 'provider_transaction_id', 'payment_id', 'verified_at'
+                ))
               )`,
         );
         const found = new Set((result.rows || []).map((row: any) => `${row.table_name}.${row.column_name}`));
@@ -166,13 +187,26 @@ function createHostedApp() {
           'programmes.id', 'programmes.name',
           'departments.id', 'departments.name',
           'schools.id', 'schools.name',
+          ...['id', 'student_id', 'programme_id', 'session', 'level',
+            'fee_catalog_item_id', 'fee_name_snapshot', 'fee_category_snapshot',
+            'fee_type_snapshot', 'amount_due', 'amount_paid', 'balance',
+            'status', 'due_date', 'source', 'generated_at']
+            .map(column => `student_fee_obligations.${column}`),
+          ...['id', 'receipt_number', 'student_id', 'amount', 'method', 'recorded_at']
+            .map(column => `student_payments.${column}`),
+          ...['id', 'payment_id', 'obligation_id', 'fee_catalog_item_id',
+            'fee_name_snapshot', 'fee_category_snapshot', 'amount_allocated']
+            .map(column => `student_payment_allocations.${column}`),
+          ...['id', 'provider', 'provider_reference', 'status', 'student_id',
+            'obligation_id', 'amount', 'provider_transaction_id', 'payment_id', 'verified_at']
+            .map(column => `payment_provider_attempts.${column}`),
         ];
         return required.every(column => found.has(column));
       });
       return res.status(schemaReady ? 200 : 503).json({
         status: schemaReady ? 'UP' : 'NOT_READY',
         database: 'NEON_CONNECTED',
-        persistence: schemaReady ? 'RELATIONAL_AUTH_AND_STUDENT_SCHEMA_READY' : 'RELATIONAL_AUTH_OR_STUDENT_SCHEMA_INCOMPLETE',
+        persistence: schemaReady ? 'RELATIONAL_AUTH_STUDENT_AND_FEE_SCHEMA_READY' : 'RELATIONAL_AUTH_STUDENT_OR_FEE_SCHEMA_INCOMPLETE',
       });
     } catch {
       return res.status(503).json({ status: 'NOT_READY', database: 'NEON_IDENTITY_OR_CONNECTION_FAILED' });
