@@ -1,27 +1,25 @@
-# PostgreSQL legacy-state fallback guards
+# PostgreSQL legacy-state fallback boundaries
 
-## Why these guards exist
+## Clearance route migration
 
-The PostgreSQL runtime is not yet approved for production. The current clearance routes still depend on the mutable application-state object for admission decisions, fee-status correction history, and issued/revoked clearance records. The Super Admin fee-status correction route also mutates that state and obligation snapshots rather than performing one authoritative PostgreSQL transaction.
+The student clearance routes now use the PostgreSQL clearance repository for relational student/admission context, current clearance records, fee-status correction reads, and durable clearance writes. PostgreSQL Paystack checkout initialization uses the existing idempotent provider-attempt repository. Clearance route success responses no longer depend on flushing the process-local JSON state.
 
-A serverless PostgreSQL request must not silently use a process-local JSON state snapshot for those workflows. Such a fallback can be stale across Vercel instances and can lose or conflict with concurrent changes.
+The clearance route cutover depends on manual migration `019_postgres_clearance_records_and_corrections.sql`. Do not enable PostgreSQL clearance before that migration has been applied to the intended non-production database and its backfilled row counts/payloads have been reconciled.
 
-## Behavior
+Issued clearance records are returned without rewriting their stored snapshot. Revoked clearances cannot be reactivated. Historical issued records without a complete `formSnapshot` are not regenerated from current student data.
 
-- All `/student/clearance/*` routes return HTTP 503 with `POSTGRES_CLEARANCE_REPOSITORY_REQUIRED` when the selected adapter is PostgreSQL.
-- The Super Admin fee-status correction route returns HTTP 503 with `POSTGRES_FEE_CORRECTION_REPOSITORY_REQUIRED` on PostgreSQL before reading or mutating legacy state.
-- Other adapters retain their existing behavior.
-- Existing verified-payment evidence and settlement logic are not changed.
-- No payment rows, fee allocations, invoices, student records, or clearance snapshots are modified.
+## Remaining finance boundary
 
-These are temporary fail-closed compatibility guards, not completion of the PostgreSQL clearance migration. Remove them only after relational admission/clearance repositories, fee-correction transactions, historical-data reconciliation, and route integration tests are complete.
+The Super Admin fee-status correction route still returns HTTP 503 with `POSTGRES_FEE_CORRECTION_REPOSITORY_REQUIRED` on PostgreSQL. Its current workflow changes fee obligations, acceptance flags, related invoices, and pending payment attempts, while preserving payment/allocation history. It must be reimplemented as one atomic PostgreSQL transaction before this route can be enabled.
+
+Other adapters retain their existing behavior. No payment rows, fee allocations, invoices, student records, or historical clearance snapshots are changed by the source-code migration.
 
 ## Validation
 
-Run:
-
 ```powershell
 npm run test:postgres-legacy-state-guards
+npm run test:postgres-clearance-repository
+npm run test:clearance
 ```
 
-The test statically verifies that the PostgreSQL guards execute before state-backed route logic. It does not connect to a database.
+The repository contract test uses a mocked PostgreSQL client. It does not connect to a database or execute migration 019.
