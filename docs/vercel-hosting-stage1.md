@@ -74,3 +74,33 @@ No production environment variables, database schema, data, payment settings or 
 ### Student schema alignment check
 
 The static contract `npm run test:postgres-student-schema-contract` compares the hosted student repository projection and readiness requirements against the checked-in core schema migration 010 and auth-session migration 018. It also asserts that the hosted summary response does not serialize the internal user ID or sensitive student fields. This is source/migration inspection only: it does not connect to Neon or prove that a deployed database has had those migrations applied.
+
+
+### Disposable Neon student-schema verification
+
+A guarded, read-only integration check is available as `npm run test:postgres-student-schema-neon-readonly`. It accepts only a dedicated Neon database named `edocasti_student_schema_test`, an exact expected hostname and role, explicit TLS, and a separate acknowledgement variable. It never falls back to `DATABASE_URL`.
+
+The check verifies the actual database and role identity, confirms PostgreSQL read-only mode, reads `information_schema.columns` for the hosted auth/student tables, then invokes the actual student repository with two fixed synthetic identifiers that must return no rows. It does not read real student records, create or modify schema, insert fixtures, or run migrations. The test connection is configured read-only at session level; use a dedicated disposable test branch and a read-only database role.
+
+PowerShell setup (keep the URL private; do not paste it into chat or commit it):
+
+```powershell
+$env:EDOCASTI_STUDENT_SCHEMA_NEON_TEST_DATABASE_URL = Read-Host "Dedicated disposable Neon test URL"
+$env:EDOCASTI_STUDENT_SCHEMA_NEON_TEST_EXPECTED_HOST = "your-exact-neon-host.neon.tech"
+$env:EDOCASTI_STUDENT_SCHEMA_NEON_TEST_EXPECTED_DATABASE_NAME = "edocasti_student_schema_test"
+$env:EDOCASTI_STUDENT_SCHEMA_NEON_TEST_EXPECTED_USER = "your-read-only-test-role"
+$env:EDOCASTI_STUDENT_SCHEMA_NEON_TEST_ALLOW_REMOTE = "I_ACKNOWLEDGE_THIS_IS_A_DISPOSABLE_NEON_STUDENT_SCHEMA_TEST_BRANCH"
+
+npm run test:postgres-student-schema-neon-readonly
+
+Remove the shell variables afterward:
+
+```powershell
+Remove-Item Env:EDOCASTI_STUDENT_SCHEMA_NEON_TEST_DATABASE_URL -ErrorAction SilentlyContinue
+Remove-Item Env:EDOCASTI_STUDENT_SCHEMA_NEON_TEST_EXPECTED_HOST -ErrorAction SilentlyContinue
+Remove-Item Env:EDOCASTI_STUDENT_SCHEMA_NEON_TEST_EXPECTED_DATABASE_NAME -ErrorAction SilentlyContinue
+Remove-Item Env:EDOCASTI_STUDENT_SCHEMA_NEON_TEST_EXPECTED_USER -ErrorAction SilentlyContinue
+Remove-Item Env:EDOCASTI_STUDENT_SCHEMA_NEON_TEST_ALLOW_REMOTE -ErrorAction SilentlyContinue
+```
+
+Do not run this against production or a database containing real student data. Provision the dedicated test branch and read-only role separately; do not reuse the previously exposed database credential.
