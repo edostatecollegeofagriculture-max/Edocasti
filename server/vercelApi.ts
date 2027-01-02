@@ -173,7 +173,7 @@ function createHostedApp() {
       }
       if (!bcrypt.compareSync(password, user.passwordHash)) {
         const attempt = await postgresUserCredentialRepository.recordFailedLoginAttempt(user.id, user.passwordHash);
-        return res.status(401).json({ success: false, message: attempt?.isLocked ? 'Account locked after 5 failed attempts.' : 'Invalid email or password.' });
+        return res.status(401).json({ success: false, message: 'Invalid email or password.' });
       }
       const updated = await postgresUserCredentialRepository.recordSuccessfulLogin(user.id, user.passwordHash);
       if (!updated) return res.status(401).json({ success: false, message: 'Credentials changed during sign-in. Please try again.' });
