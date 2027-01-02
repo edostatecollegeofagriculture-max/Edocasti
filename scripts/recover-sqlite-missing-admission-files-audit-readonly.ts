@@ -17,7 +17,6 @@ function validName(v:string):boolean{return path.basename(v)===v&&v!=='.'&&v!=='
 function discoverRoots():Array<{category:string;path:string}>{
  const roots:Array<{category:string;path:string}>=[];
  const add=(category:string,p:string)=>{const full=path.resolve(p);if(full!==projectRoot&&!full.startsWith(projectRoot+path.sep))return;if(!roots.some(r=>r.path===full))roots.push({category,path:full});};
- add('project-root-non-data',projectRoot);
  add('backups-folder',path.join(projectRoot,'backups'));
  add('historical-backup-folder',path.join(projectRoot,'_backup'));
  add('data-backup-folder',path.join(projectRoot,'data','backups'));
