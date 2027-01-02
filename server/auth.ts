@@ -188,20 +188,28 @@ export function createPostgresSessionAuthMiddleware(
       return res.status(403).json({ success: false, message: 'User account is locked due to security policy.' });
     }
     const tokenImpersonator = typeof decoded.impersonatedBy === 'string' ? decoded.impersonatedBy : null;
+    const tokenImpersonatorSession = typeof decoded.impersonatorSessionId === 'string' ? decoded.impersonatorSessionId : null;
     if ((session.impersonatedBy || null) !== tokenImpersonator) {
       return res.status(401).json({ success: false, message: 'Authentication session does not match its token.' });
     }
     if (tokenImpersonator) {
+      if (!tokenImpersonatorSession) {
+        return res.status(401).json({ success: false, message: 'The initiating administrator session is missing.' });
+      }
       let impersonatingAdmin: Awaited<ReturnType<typeof credentialRepository.findCredentialsById>> = null;
+      let initiatingSession: Awaited<ReturnType<typeof authRepository.findActiveSession>> = null;
       try {
+        initiatingSession = await authRepository.findActiveSession(tokenImpersonatorSession, tokenImpersonator);
         impersonatingAdmin = await credentialRepository.findCredentialsById(tokenImpersonator);
       } catch (error) {
         console.error('[EDOCASTI] PostgreSQL impersonator lookup failed:', error instanceof Error ? error.message : 'Unknown error');
         return res.status(503).json({ success: false, message: 'Authentication service is temporarily unavailable.' });
       }
-      if (!impersonatingAdmin || !impersonatingAdmin.isActive || impersonatingAdmin.isLocked || impersonatingAdmin.role !== 'SUPER_ADMIN') {
-        return res.status(401).json({ success: false, message: 'The administrator who initiated this impersonation is no longer authorized.' });
+      if (!initiatingSession || !impersonatingAdmin || !impersonatingAdmin.isActive || impersonatingAdmin.isLocked || impersonatingAdmin.role !== 'SUPER_ADMIN') {
+        return res.status(401).json({ success: false, message: 'The administrator session that initiated this impersonation is no longer authorized.' });
       }
+    } else if (tokenImpersonatorSession) {
+      return res.status(401).json({ success: false, message: 'Impersonation session claims are inconsistent.' });
     }
     req.user = user;
     req.authSessionId = session.id;
