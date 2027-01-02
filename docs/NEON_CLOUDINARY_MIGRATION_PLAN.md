@@ -90,3 +90,11 @@ Run `npm run audit:sqlite-all-media:readonly` after pulling the migration branch
 The report contains field paths and aggregate counts only. It never prints record values, filenames, URLs, filesystem paths, embedded payloads, or hashes. It does not create temporary files, modify SQLite, contact Neon, or contact Cloudinary.
 
 Important limitations: a filename match is only a candidate match, not proof that it is the correct document; repeated filenames may refer to different files. A syntactically valid data URL is not yet proof that its bytes match the declared MIME type or represent a safely renderable image/document. The audit is a local availability/reconciliation gate, not an upload or migration. Review its aggregate results before implementing a dry-run transfer.
+
+## Private dry-run media migration manifest
+
+After the read-only media availability audit, run `npm run manifest:sqlite-media:dry-run`. The command reads the SQLite singleton in read-only mode, decodes Data URLs in memory, groups identical content by SHA-256, records declared and signature-detected MIME types, inspects the 22 admission-document metadata records against local files, and links available document metadata to application/student/audit-log references where stable IDs or unique original filenames match.
+
+It writes a private local manifest to `data/media-migration-manifest.private.json`. The `data/` directory is gitignored. The manifest intentionally contains record IDs, filenames, relative file paths, and content fingerprints for local reconciliation; do not commit it or post its contents publicly. The terminal output contains aggregate counts only.
+
+This is a dry run: it does not upload files, change SQLite rows, connect to Neon, or connect to Cloudinary. Review every MIME mismatch and missing file before authorizing a separate upload phase. A matching MIME signature is a basic file-type check, not a malware scan or guarantee that a file is safe to render.
