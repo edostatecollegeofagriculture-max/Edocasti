@@ -31,6 +31,19 @@ import { generateStudentClearancePdf } from '../services/studentClearancePdf';
 import { sendJsonAfterPersistence } from './persistenceResponse';
 
 const studentClearanceRouter = Router();
+
+// The clearance routes still depend on mutable application-state records for
+// admission decisions, fee resets, and issued/revoked clearance snapshots.
+// Never let PostgreSQL requests fall through to a process-local state copy.
+studentClearanceRouter.use((req, res, next) => {
+  if (db.getDatabaseAdapter() !== 'postgres') return next();
+  return res.status(503).json({
+    success: false,
+    code: 'POSTGRES_CLEARANCE_REPOSITORY_REQUIRED',
+    message: 'PostgreSQL clearance is temporarily unavailable until admission and clearance records are served by the transactional PostgreSQL repository.',
+  });
+});
+
 const initializationLocks = new Set<string>();
 
 function studentForUser(state: Record<string, any>, userId: string) {
