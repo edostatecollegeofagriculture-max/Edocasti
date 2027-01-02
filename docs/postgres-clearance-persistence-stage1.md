@@ -1,4 +1,4 @@
-# PostgreSQL clearance persistence foundation
+# PostgreSQL clearance persistence and route integration
 
 ## Schema
 
@@ -9,28 +9,37 @@
 - `fee_status_corrections`, preserving each complete correction record and its timestamp.
 - `ecasti_application_settings`, initially used for current session and semester values.
 
-The migration backfills clearance records, fee corrections, and the two required settings from the existing `ecasti_application_state` JSONB envelope when that table exists. Invalid clearance records fail the migration rather than being silently skipped. No payment, allocation, invoice, or historical document snapshot is rewritten.
+The migration backfills clearance records, fee corrections, and required settings from the existing `ecasti_application_state` JSONB envelope when that table exists. Malformed clearance records fail the migration rather than being silently skipped. No payment, allocation, invoice, or historical document snapshot is rewritten.
 
-## Repository
+## Implemented PostgreSQL paths
 
-`PostgresClearanceRepository` provides:
+`PostgresClearanceRepository` provides read-only joined student/admission/programme/department context, read-only correction and clearance lookups, settings reads, transactional per-student clearance writes, and append-only audit insertion in the same transaction.
 
-- Read-only joined student/admission/programme/department context with ambiguity rejection.
-- Read-only clearance and fee-correction lookups.
-- Read-only current session/semester settings.
-- Transactional per-student clearance record creation/update protected by an advisory transaction lock.
-- Immutable status protections: a revoked record cannot be reactivated and an issued record cannot be downgraded; existing document fields are merged rather than discarded.
+The student clearance router now:
 
-## Important boundary
+- Reads student, user, accepted application, programme and department from relational PostgreSQL tables; ambiguous multiple applications fail closed.
+- Requires both `application_status = ACCEPTED` and the separately stored `admission_decision_status = ADMITTED`.
+- Reads fee corrections and verified Paystack payment evidence from relational repositories.
+- Persists clearance initiation, eligibility-form access, PDF issuance and form snapshots to `student_clearances`.
+- Uses the existing PostgreSQL Paystack provider-attempt repository for checkout initialization and idempotency.
+- Avoids reading or flushing the process-local JSON application state on PostgreSQL.
+- Preserves issued clearance payloads without rewriting them; revoked clearances cannot be reactivated.
 
-This is a repository and schema foundation, not yet the complete clearance route cutover. The PostgreSQL route guard remains in place until the service and route layer uses this repository for eligibility, payment initialization, form generation, PDF issuance, and durable audit. Fee-status correction writes also remain blocked on PostgreSQL until the entire administrative reset—including obligation reset and pending-attempt closure—is implemented atomically.
+Historical issued records without a stored `formSnapshot` are not regenerated from current student data. This is intentional: the system must not silently substitute current values for an old issued document.
 
-Do not execute this migration against production as part of this code change. First validate it on a disposable Neon branch containing the actual imported state envelope and relational schema, reconcile row counts and payload checksums, then plan production migration separately.
+## Remaining finance boundary
 
-## Local contract test
+The Super Admin fee-status correction route remains blocked on PostgreSQL with `POSTGRES_FEE_CORRECTION_REPOSITORY_REQUIRED`. That workflow must atomically reset the fee obligation, preserve payment/allocation history, abandon matching pending provider attempts, append the correction record, and write the audit event. Do not remove that guard until all those operations are implemented and concurrency-tested together.
+
+## Migration and validation
+
+Do not execute migration 019 against production as part of this code change. Validate it first on a disposable Neon branch with the actual imported state envelope and relational schema. Reconcile counts and payload checksums for admission decisions, clearance records, fee corrections, and settings before switching production traffic.
 
 ```powershell
 npm run test:postgres-clearance-repository
+npm run test:postgres-legacy-state-guards
+npm run test:clearance
+npm run lint
 ```
 
-The test uses a mocked PostgreSQL client and does not connect to a database or execute SQL.
+The repository contract test uses a mocked PostgreSQL client and does not connect to a database or execute migration 019.
