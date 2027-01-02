@@ -18,6 +18,9 @@ function fixture(responses: Array<Record<string, unknown>[]>) {
       if (normalized.startsWith('SELECT CURRENT_DATABASE()')) {
         return { rows: [{ database_name: expectedDatabase }], rowCount: 1 };
       }
+      if (['BEGIN', 'COMMIT', 'ROLLBACK', 'SET TRANSACTION READ ONLY'].includes(normalized)) {
+        return { rows: [], rowCount: 0 };
+      }
       const rows = responses.shift() ?? [];
       return { rows, rowCount: rows.length };
     },
@@ -42,7 +45,7 @@ async function main() {
     console.log('[PASS] Migration 018 defines additive session and hashed reset-token tables with restrictive user references.');
 
     const repository = new PostgresAuthRepository();
-    const sessionFixture = fixture([[], [{
+    const sessionFixture = fixture([[{
       id: 'jti-001', user_id: 'user-001', issued_at: '2027-01-01T00:00:00Z',
       expires_at: '2027-01-01T08:00:00Z', revoked_at: null, impersonated_by: null,
     }]]);
