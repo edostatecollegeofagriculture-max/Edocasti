@@ -137,6 +137,17 @@ function createHostedApp() {
                 (table_name = 'auth_sessions' AND column_name IN (
                   'id', 'user_id', 'issued_at', 'expires_at', 'revoked_at', 'impersonated_by'
                 ))
+                OR
+                (table_name = 'students' AND column_name IN (
+                  'id', 'matric_number', 'user_id', 'programme_id', 'department_id',
+                  'school_id', 'level', 'session_admitted', 'academic_status'
+                ))
+                OR
+                (table_name = 'programmes' AND column_name IN ('id', 'name'))
+                OR
+                (table_name = 'departments' AND column_name IN ('id', 'name'))
+                OR
+                (table_name = 'schools' AND column_name IN ('id', 'name'))
               )`,
         );
         const found = new Set((result.rows || []).map((row: any) => `${row.table_name}.${row.column_name}`));
@@ -146,13 +157,19 @@ function createHostedApp() {
             'created_at', 'last_login'].map(column => `users.${column}`),
           ...['id', 'user_id', 'issued_at', 'expires_at', 'revoked_at', 'impersonated_by']
             .map(column => `auth_sessions.${column}`),
+          ...['id', 'matric_number', 'user_id', 'programme_id', 'department_id',
+            'school_id', 'level', 'session_admitted', 'academic_status']
+            .map(column => `students.${column}`),
+          'programmes.id', 'programmes.name',
+          'departments.id', 'departments.name',
+          'schools.id', 'schools.name',
         ];
         return required.every(column => found.has(column));
       });
       return res.status(schemaReady ? 200 : 503).json({
         status: schemaReady ? 'UP' : 'NOT_READY',
         database: 'NEON_CONNECTED',
-        persistence: schemaReady ? 'RELATIONAL_AUTH_SCHEMA_READY' : 'RELATIONAL_AUTH_SCHEMA_INCOMPLETE',
+        persistence: schemaReady ? 'RELATIONAL_AUTH_AND_STUDENT_SCHEMA_READY' : 'RELATIONAL_AUTH_OR_STUDENT_SCHEMA_INCOMPLETE',
       });
     } catch {
       return res.status(503).json({ status: 'NOT_READY', database: 'NEON_IDENTITY_OR_CONNECTION_FAILED' });
