@@ -24,6 +24,7 @@ function discoverRoots():Array<{category:string;path:string}>{
   for(const entry of fs.readdirSync(projectRoot,{withFileTypes:true})){
    if(!entry.isDirectory()||entry.isSymbolicLink())continue;
    if(/^EDOCASTI-(?:backup-|.*-Update(?:-|$))/i.test(entry.name))add('named-project-backup',path.join(projectRoot,entry.name));
+   if(/^PHASE[0-9]+-.*-SAFETY-BACKUP/i.test(entry.name))add('phase-safety-backup',path.join(projectRoot,entry.name));
   }
  }catch{}
  return roots;
@@ -57,6 +58,35 @@ function scan(root:{category:string;path:string},stored:Set<string>,original:Set
  }
  return{category:root.category,exists:true,filesScanned,exactStoredNameMatches,originalFilenameMatches,unreadableDirectories,skippedArchives};
 }
+function scanJsonBackupFile(filePath:string,stored:Set<string>,original:Set<string>):RootResult{
+ const category='state-json-backup';
+ let exactStoredNameMatches=0,originalFilenameMatches=0,filesScanned=0;
+ if(!fs.existsSync(filePath))return{category,exists:false,filesScanned,exactStoredNameMatches,originalFilenameMatches,unreadableDirectories:0,skippedArchives:0};
+ try{
+  const st=fs.lstatSync(filePath);
+  if(!st.isFile()||st.isSymbolicLink())return{category,exists:false,filesScanned,exactStoredNameMatches,originalFilenameMatches,unreadableDirectories:0,skippedArchives:0};
+  filesScanned=1;
+  const parsed=JSON.parse(fs.readFileSync(filePath,'utf8')) as unknown;
+  const seen=new Set<object>();
+  const visit=(value:unknown):void=>{
+   if(typeof value==='string'){
+    const normalized=value.trim().replace(/\\\\/g,'/');
+    const base=path.posix.basename(normalized).toLowerCase();
+    if(stored.has(base))exactStoredNameMatches++;
+    if(original.has(base))originalFilenameMatches++;
+    return;
+   }
+   if(!value||typeof value!=='object'||seen.has(value as object))return;
+   seen.add(value as object);
+   if(Array.isArray(value)){for(const item of value)visit(item);return;}
+   for(const item of Object.values(value as Record<string,unknown>))visit(item);
+  };
+  visit(parsed);
+  return{category,exists:true,filesScanned,exactStoredNameMatches,originalFilenameMatches,unreadableDirectories:0,skippedArchives:0};
+ }catch{
+  return{category,exists:true,filesScanned,exactStoredNameMatches,originalFilenameMatches,unreadableDirectories:1,skippedArchives:0};
+ }
+}
 function main():void{
  if(!fs.existsSync(databasePath))throw new Error('SQLite source file not found.');
  const db=new DatabaseSync(databasePath,{readOnly:true});
@@ -76,6 +106,10 @@ function main():void{
   const stored=new Set(missing.map(x=>x.storedName.toLowerCase()));
   const original=new Set(missing.map(x=>x.originalName?.toLowerCase()).filter((x):x is string=>Boolean(x)));
   const roots=discoverRoots().map(root=>scan(root,stored,original));
+  const stateBackupFiles=fs.readdirSync(projectRoot,{withFileTypes:true})
+   .filter(e=>e.isFile()&&!e.isSymbolicLink()&&/^backup-ecasti-state-.*\\.json$/i.test(e.name))
+   .map(e=>scanJsonBackupFile(path.join(projectRoot,e.name),stored,original));
+  roots.push(...stateBackupFiles);
   const exactTotals=roots.reduce((n,r)=>n+r.exactStoredNameMatches,0);
   const originalTotals=roots.reduce((n,r)=>n+r.originalFilenameMatches,0);
   const archiveTotals=roots.reduce((n,r)=>n+r.skippedArchives,0);
