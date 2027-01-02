@@ -191,7 +191,7 @@ function main(): void {
       invalidReferenceCount,
       missingFromAdmissionsCount: missingInAdmissions.length,
       widerUploadsTree: treeMatches,
-      matchingStoredNameReferencesElsewhereInState: exactStoredNameStateMatches.total,
+      matchingStoredNameReferencesElsewhereInState: {\n        total: exactStoredNameStateMatches.total,\n        fields: exactStoredNameStateMatches.fields,\n      },
       matchingDocumentRecordIdsInApplicationStudentState: {
         total: countFields(applicationStudentPaths(idStateMatches.fields)),
         fields: applicationStudentPaths(idStateMatches.fields),
