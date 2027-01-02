@@ -468,8 +468,11 @@ studentClearanceRouter.post(
         });
       }
 
-      const record = getOrCreateClearanceRecord(
-        state,
+      const clearanceState = db.getDatabaseAdapter() === 'postgres'
+        ? { studentClearances: evaluation.clearanceRecord ? [evaluation.clearanceRecord] : [] }
+        : state;
+      let record = getOrCreateClearanceRecord(
+        clearanceState,
         evaluation.student,
         evaluation.eligible ? 'ELIGIBLE' : 'PAYMENT_REQUIRED'
       );
@@ -480,19 +483,29 @@ studentClearanceRouter.post(
       } else {
         record.paymentStatus = 'PENDING';
       }
-      db.saveState();
-      db.logAudit({
-        action: 'POST_ADMISSION_CLEARANCE_INITIATED',
-        resource: 'STUDENT_CLEARANCE',
-        userId: req.user!.id,
-        userEmail: req.user!.email,
-        details: {
-          studentId: String(evaluation.student.id),
-          status: evaluation.status,
-          acceptanceFeeAmount: evaluation.acceptanceFee?.amount || null,
-        },
-        ipAddress: clientIp(req),
-      });
+      const auditDetails = {
+        studentId: String(evaluation.student.id),
+        status: evaluation.status,
+        acceptanceFeeAmount: evaluation.acceptanceFee?.amount || null,
+      };
+      if (db.getDatabaseAdapter() === 'postgres') {
+        record = await postgresClearanceRepository.saveClearanceRecord(record, {
+          actorUserId: req.user!.id,
+          action: 'POST_ADMISSION_CLEARANCE_INITIATED',
+          details: auditDetails,
+          ipAddress: clientIp(req),
+        });
+      } else {
+        db.saveState();
+        db.logAudit({
+          action: 'POST_ADMISSION_CLEARANCE_INITIATED',
+          resource: 'STUDENT_CLEARANCE',
+          userId: req.user!.id,
+          userEmail: req.user!.email,
+          details: auditDetails,
+          ipAddress: clientIp(req),
+        });
+      }
       return await sendJsonAfterPersistence(res, {
         success: true,
         eligibility: evaluation,
@@ -546,44 +559,47 @@ studentClearanceRouter.get(
           eligibility: evaluation,
         });
       }
-      const existingRecord = (state.studentClearances || []).find(
-        (item: any) =>
-          String(item.studentId) === String(evaluation.student.id)
-      );
-      const candidateRecord = existingRecord || {
-        clearanceReference: `CLR/EDOCASTI/${new Date().getUTCFullYear()}/${crypto
-          .randomBytes(4)
-          .toString('hex')
-          .toUpperCase()}`,
-        documentReference: null,
-      };
-      const form = buildClearanceFormData(
-        state,
-        evaluation,
-        candidateRecord
-      );
-      const record = getOrCreateClearanceRecord(
-        state,
-        evaluation.student,
-        'ELIGIBLE'
-      );
+      const clearanceState = db.getDatabaseAdapter() === 'postgres'
+        ? { studentClearances: evaluation.clearanceRecord ? [evaluation.clearanceRecord] : [] }
+        : state;
+      const record = getOrCreateClearanceRecord(clearanceState, evaluation.student, 'ELIGIBLE');
+      if (String(record.status).toUpperCase() === 'ISSUED' && !record.formSnapshot) {
+        return res.status(409).json({
+          success: false,
+          code: 'CLEARANCE_HISTORICAL_SNAPSHOT_UNAVAILABLE',
+          message: 'This clearance was issued before a complete form snapshot was stored. It cannot be regenerated from current student data.',
+        });
+      }
+      const form = String(record.status).toUpperCase() === 'ISSUED' && record.formSnapshot
+        ? record.formSnapshot
+        : buildClearanceFormData(state, evaluation, record);
       record.eligibleAt = record.eligibleAt || utcNowIso();
       record.paymentReference = evaluation.payment?.reference || null;
       record.paymentVerifiedAt = evaluation.payment?.verifiedAt || null;
       record.documentReference = form.documentReference;
-      db.saveState();
-      db.logAudit({
-        action: 'CLEARANCE_ELIGIBILITY_FORM_ACCESSED',
-        resource: 'STUDENT_CLEARANCE',
-        userId: req.user!.id,
-        userEmail: req.user!.email,
-        details: {
-          studentId: String(evaluation.student.id),
-          clearanceReference: record.clearanceReference,
-          documentReference: form.documentReference,
-        },
-        ipAddress: clientIp(req),
-      });
+      const auditDetails = {
+        studentId: String(evaluation.student.id),
+        clearanceReference: record.clearanceReference,
+        documentReference: form.documentReference,
+      };
+      if (db.getDatabaseAdapter() === 'postgres') {
+        await postgresClearanceRepository.saveClearanceRecord(record, {
+          actorUserId: req.user!.id,
+          action: 'CLEARANCE_ELIGIBILITY_FORM_ACCESSED',
+          details: auditDetails,
+          ipAddress: clientIp(req),
+        });
+      } else {
+        db.saveState();
+        db.logAudit({
+          action: 'CLEARANCE_ELIGIBILITY_FORM_ACCESSED',
+          resource: 'STUDENT_CLEARANCE',
+          userId: req.user!.id,
+          userEmail: req.user!.email,
+          details: auditDetails,
+          ipAddress: clientIp(req),
+        });
+      }
       return await sendJsonAfterPersistence(res, {
         success: true,
         form,
@@ -609,28 +625,21 @@ studentClearanceRouter.get(
           eligibility: evaluation,
         });
       }
-      const existingRecord = (state.studentClearances || []).find(
-        (item: any) =>
-          String(item.studentId) === String(evaluation.student.id)
-      );
-      const candidateRecord = existingRecord || {
-        clearanceReference: `CLR/EDOCASTI/${new Date().getUTCFullYear()}/${crypto
-          .randomBytes(4)
-          .toString('hex')
-          .toUpperCase()}`,
-        documentReference: null,
-      };
-      const form = buildClearanceFormData(
-        state,
-        evaluation,
-        candidateRecord
-      );
+      const clearanceState = db.getDatabaseAdapter() === 'postgres'
+        ? { studentClearances: evaluation.clearanceRecord ? [evaluation.clearanceRecord] : [] }
+        : state;
+      const record = getOrCreateClearanceRecord(clearanceState, evaluation.student, 'ELIGIBLE');
+      if (String(record.status).toUpperCase() === 'ISSUED' && !record.formSnapshot) {
+        return res.status(409).json({
+          success: false,
+          code: 'CLEARANCE_HISTORICAL_SNAPSHOT_UNAVAILABLE',
+          message: 'This clearance was issued before a complete form snapshot was stored. It cannot be regenerated from current student data.',
+        });
+      }
+      const form = String(record.status).toUpperCase() === 'ISSUED' && record.formSnapshot
+        ? record.formSnapshot
+        : buildClearanceFormData(state, evaluation, record);
       const pdf = await generateStudentClearancePdf(form);
-      const record = getOrCreateClearanceRecord(
-        state,
-        evaluation.student,
-        'ELIGIBLE'
-      );
       record.eligibleAt = record.eligibleAt || utcNowIso();
       record.paymentReference = evaluation.payment?.reference || null;
       record.paymentVerifiedAt = evaluation.payment?.verifiedAt || null;
@@ -638,20 +647,31 @@ studentClearanceRouter.get(
       record.issuedAt = record.issuedAt || utcNowIso();
       record.documentReference = form.documentReference;
       record.pdfGeneratedAt = utcNowIso();
-      db.saveState();
-      db.logAudit({
-        action: 'CLEARANCE_ELIGIBILITY_FORM_PDF_GENERATED',
-        resource: 'STUDENT_CLEARANCE',
-        userId: req.user!.id,
-        userEmail: req.user!.email,
-        details: {
-          studentId: String(evaluation.student.id),
-          clearanceReference: record.clearanceReference,
-          documentReference: form.documentReference,
-          paymentReference: evaluation.payment?.reference || null,
-        },
-        ipAddress: clientIp(req),
-      });
+      record.formSnapshot = form;
+      const auditDetails = {
+        studentId: String(evaluation.student.id),
+        clearanceReference: record.clearanceReference,
+        documentReference: form.documentReference,
+        paymentReference: evaluation.payment?.reference || null,
+      };
+      if (db.getDatabaseAdapter() === 'postgres') {
+        await postgresClearanceRepository.saveClearanceRecord(record, {
+          actorUserId: req.user!.id,
+          action: 'CLEARANCE_ELIGIBILITY_FORM_PDF_GENERATED',
+          details: auditDetails,
+          ipAddress: clientIp(req),
+        });
+      } else {
+        db.saveState();
+        db.logAudit({
+          action: 'CLEARANCE_ELIGIBILITY_FORM_PDF_GENERATED',
+          resource: 'STUDENT_CLEARANCE',
+          userId: req.user!.id,
+          userEmail: req.user!.email,
+          details: auditDetails,
+          ipAddress: clientIp(req),
+        });
+      }
       await db.flushPendingWrites();
 
       res.setHeader('Content-Type', 'application/pdf');
