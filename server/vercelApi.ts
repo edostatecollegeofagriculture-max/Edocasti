@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import jwt, { type JwtPayload } from 'jsonwebtoken';
 import { isPostgresConfigured, testPostgresConnection } from './neon';
+import { withPostgresTransaction } from './persistence/postgresTransaction';
 import { postgresAuthRepository } from './persistence/postgresAuthRepository';
 import { postgresUserCredentialRepository } from './persistence/postgresUserCredentialRepository';
 
@@ -116,10 +117,41 @@ function createHostedApp() {
     }
     try {
       const connected = await testPostgresConnection();
-      return res.status(connected ? 200 : 503).json({
-        status: connected ? 'UP' : 'NOT_READY',
-        database: connected ? 'NEON_CONNECTED' : 'NEON_UNAVAILABLE',
-        persistence: 'RELATIONAL_AUTH_ONLY',
+      if (!connected) {
+        return res.status(503).json({ status: 'NOT_READY', database: 'NEON_UNAVAILABLE' });
+      }
+      const schemaReady = await withPostgresTransaction(async (tx) => {
+        await tx.query('SET TRANSACTION READ ONLY');
+        const result = await tx.query(
+          `SELECT table_name, column_name
+             FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND (
+                (table_name = 'users' AND column_name IN (
+                  'id', 'email', 'password_hash', 'full_name', 'role', 'is_active',
+                  'is_locked', 'failed_login_attempts', 'department_id', 'school_id',
+                  'created_at', 'last_login'
+                ))
+                OR
+                (table_name = 'auth_sessions' AND column_name IN (
+                  'id', 'user_id', 'issued_at', 'expires_at', 'revoked_at', 'impersonated_by'
+                ))
+              )`,
+        );
+        const found = new Set((result.rows || []).map((row: any) => `${row.table_name}.${row.column_name}`));
+        const required = [
+          ...['id', 'email', 'password_hash', 'full_name', 'role', 'is_active',
+            'is_locked', 'failed_login_attempts', 'department_id', 'school_id',
+            'created_at', 'last_login'].map(column => `users.${column}`),
+          ...['id', 'user_id', 'issued_at', 'expires_at', 'revoked_at', 'impersonated_by']
+            .map(column => `auth_sessions.${column}`),
+        ];
+        return required.every(column => found.has(column));
+      });
+      return res.status(schemaReady ? 200 : 503).json({
+        status: schemaReady ? 'UP' : 'NOT_READY',
+        database: 'NEON_CONNECTED',
+        persistence: schemaReady ? 'RELATIONAL_AUTH_SCHEMA_READY' : 'RELATIONAL_AUTH_SCHEMA_INCOMPLETE',
       });
     } catch {
       return res.status(503).json({ status: 'NOT_READY', database: 'NEON_IDENTITY_OR_CONNECTION_FAILED' });
