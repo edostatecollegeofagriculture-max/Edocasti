@@ -99,7 +99,7 @@ async function main() {
   );
   users.set(target.id, { ...target, isActive: true, isLocked: true });
   await assert.rejects(
-    () => createPostgresImpersonationSession(admin, target.id, { credentials, auth }),
+    () => createPostgresImpersonationSession(admin, target.id, adminSession.id, { credentials, auth }),
     (error: unknown) => error instanceof PostgresImpersonationError && error.code === 'LOCKED',
   );
   users.set(target.id, target);
