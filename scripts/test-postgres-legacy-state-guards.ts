@@ -19,9 +19,12 @@ console.log('[PASS] PostgreSQL clearance routes use relational context, durable 
 const correctionRoute = apiRoute.indexOf("'/finance/students/:studentId/fee-items/:feeItemId/status-correction'");
 assert.ok(correctionRoute >= 0, 'fee status correction route must exist');
 const correctionStateRead = apiRoute.indexOf('const state = db.getState();', correctionRoute);
-const correctionGuard = apiRoute.indexOf("db.getDatabaseAdapter() === 'postgres'", correctionRoute);
-assert.ok(correctionGuard > correctionRoute && correctionGuard < correctionStateRead, 'PostgreSQL fee correction guard must run before reading legacy application state');
-assert.ok(apiRoute.slice(correctionGuard, correctionStateRead).includes('POSTGRES_FEE_CORRECTION_REPOSITORY_REQUIRED'));
-console.log('[PASS] PostgreSQL fee-status corrections fail closed before legacy state mutation.');
+const correctionHandlerEnd = apiRoute.indexOf("apiRouter.post('/finance/pay-item'", correctionRoute);
+const correctionHandler = apiRoute.slice(correctionRoute, correctionHandlerEnd);
+assert.ok(correctionHandler.includes('resetPostgresFeeObligation'), 'PostgreSQL fee correction must use the atomic relational repository');
+assert.ok(correctionHandler.includes('body.obligationId'), 'PostgreSQL fee correction must require exact obligation identity');
+assert.ok(correctionHandler.indexOf("db.getDatabaseAdapter() === 'postgres'") < correctionStateRead, 'PostgreSQL correction must branch before legacy state access');
+assert.ok(!correctionHandler.includes('POSTGRES_FEE_CORRECTION_REPOSITORY_REQUIRED'), 'temporary PostgreSQL fee correction block must be removed after repository integration');
+console.log('[PASS] PostgreSQL fee-status corrections use exact obligation identity and the atomic repository before legacy state access.');
 
 console.log('RESULT: PostgreSQL legacy-state fallback guard tests passed.');
