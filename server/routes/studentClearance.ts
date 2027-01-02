@@ -194,6 +194,14 @@ async function initializeClearancePayment(
         message: 'This account is not linked to an accepted admission decision.',
       });
     }
+    if (db.getDatabaseAdapter() === 'postgres' &&
+        String(postgresContext?.clearanceRecord?.status || '').toUpperCase() === 'REVOKED') {
+      return res.status(409).json({
+        success: false,
+        code: 'CLEARANCE_REVOKED',
+        message: 'This clearance has been revoked.',
+      });
+    }
     if (!user?.email) {
       return res.status(400).json({
         success: false,
