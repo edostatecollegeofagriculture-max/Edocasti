@@ -461,7 +461,7 @@ studentClearanceRouter.post(
   authenticateToken,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const state = db.getState();
+      const state = db.getDatabaseAdapter() === 'postgres' ? {} : db.getState();
       const evaluation = await evaluateStudentClearance(state, req.user!);
       if (
         evaluation.status === 'CONFIGURATION_ERROR' ||
@@ -538,7 +538,7 @@ studentClearanceRouter.get(
   async (req: AuthenticatedRequest, res: Response) => {
     try {
       const evaluation = await evaluateStudentClearance(
-        db.getState(),
+        db.getDatabaseAdapter() === 'postgres' ? {} : db.getState(),
         req.user!
       );
       return res.json({
@@ -563,7 +563,7 @@ studentClearanceRouter.get(
   authenticateToken,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const state = db.getState();
+      const state = db.getDatabaseAdapter() === 'postgres' ? {} : db.getState();
       const evaluation = await evaluateStudentClearance(state, req.user!);
       if (!evaluation.eligible) {
         res.status(409);
@@ -630,7 +630,7 @@ studentClearanceRouter.get(
   authenticateToken,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const state = db.getState();
+      const state = db.getDatabaseAdapter() === 'postgres' ? {} : db.getState();
       const evaluation = await evaluateStudentClearance(state, req.user!);
       if (!evaluation.eligible) {
         return res.status(409).json({
