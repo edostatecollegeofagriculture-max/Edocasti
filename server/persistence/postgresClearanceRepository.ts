@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { withPostgresTransaction } from './postgresTransaction';
 
 export interface PostgresClearanceContext {
@@ -168,7 +169,10 @@ export class PostgresClearanceRepository {
     });
   }
 
-  async saveClearanceRecord(record: Record<string, unknown>): Promise<Record<string, unknown>> {
+  async saveClearanceRecord(
+    record: Record<string, unknown>,
+    audit?: { actorUserId: string; action: string; details: Record<string, unknown>; ipAddress?: string | null },
+  ): Promise<Record<string, unknown>> {
     const id = requiredText(record.id, 'clearance id');
     const studentId = requiredText(record.studentId, 'clearance student id');
     const clearanceReference = requiredText(record.clearanceReference, 'clearance reference');
@@ -209,6 +213,7 @@ export class PostgresClearanceRepository {
             WHERE student_id = $1 RETURNING payload`,
           [studentId, nextStatus, JSON.stringify(merged)],
         );
+        if (audit) await this.insertAudit(transaction, audit, studentId);
         return objectPayload((updated.rows[0] as Row).payload, 'updated clearance payload');
       }
       const inserted = await transaction.query(
@@ -216,8 +221,27 @@ export class PostgresClearanceRepository {
          VALUES ($1, $2, $3, $4, $5::jsonb) RETURNING payload`,
         [id, studentId, status, clearanceReference, JSON.stringify(payload)],
       );
+      if (audit) await this.insertAudit(transaction, audit, studentId);
       return objectPayload((inserted.rows[0] as Row).payload, 'inserted clearance payload');
     });
+  }
+
+  private async insertAudit(
+    transaction: import('./postgresTransaction').PostgresRepositoryTransaction,
+    audit: { actorUserId: string; action: string; details: Record<string, unknown>; ipAddress?: string | null },
+    studentId: string,
+  ): Promise<void> {
+    const actorUserId = requiredText(audit.actorUserId, 'audit actor user id');
+    const action = requiredText(audit.action, 'audit action');
+    if (!audit.details || typeof audit.details !== 'object' || Array.isArray(audit.details)) {
+      throw new Error('[EDOCASTI] Clearance audit details must be an object.');
+    }
+    await transaction.query(
+      `INSERT INTO fee_audit_logs
+        (id, actor_user_id, action, resource_type, resource_id, details, ip_address)
+       VALUES ($1, $2, $3, 'STUDENT_CLEARANCE', $4, $5::jsonb, $6)`,
+      [crypto.randomUUID(), actorUserId, action, studentId, JSON.stringify(audit.details), audit.ipAddress || null],
+    );
   }
 }
 
