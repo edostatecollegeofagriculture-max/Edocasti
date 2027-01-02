@@ -43,6 +43,8 @@ Enabled routes:
 - `POST /api/v1/auth/logout` — revokes the durable session.
 - `POST /api/v1/auth/change-password` — changes the password and revokes existing sessions.
 
+A second read-only student route is enabled: `GET /api/v1/students/:studentId/fee-evidence`. It requires a live durable session and a non-impersonated `SUPER_ADMIN` account. It first confirms the student exists through the core student repository, then reads fee obligations, payment allocations and provider-attempt evidence through the read-only fee evidence repository. It does not mutate balances, allocate payments, settle transactions or grant clearance. Paystack evidence is reported as verified only when the linked provider-attempt ledger satisfies the repository's ownership and amount checks; staff-recorded payments remain review-required. The route returns `503` if the required fee schema is unavailable.
+
 The first read-only student route is now enabled: `GET /api/v1/students/:studentId/summary`. It requires a live durable session and the exact `SUPER_ADMIN` role, returns only the approved student summary fields, and uses the PostgreSQL student repository in a read-only transaction. It does not return the linked user ID, credentials, contact details, date of birth, payment data or fee records. Other staff roles and student self-service are intentionally not enabled until the role matrix and ownership mapping are verified.
 
 All other `/api/*` routes return `503 API_ROUTE_NOT_MIGRATED`. Applicant registration, profile updates, password-reset delivery, fee workflows, academic records, document operations and payment routes remain disabled on this Vercel API until separately migrated and tested.
