@@ -732,6 +732,7 @@ export async function evaluateStudentClearance(
   let student: Record<string, any> | undefined;
   let application: Record<string, any> | undefined;
   let formContext: StudentClearanceEvaluation['formContext'];
+  let relationalClearanceRecord: Record<string, any> | null = null;
 
   if (db.getDatabaseAdapter() === 'postgres') {
     const context = await postgresClearanceRepository.findContextByUserId(String(user.id || ''));
@@ -740,6 +741,7 @@ export async function evaluateStudentClearance(
     }
     student = context.student as Record<string, any>;
     application = (context.application || {}) as Record<string, any>;
+    relationalClearanceRecord = context.clearanceRecord as Record<string, any> | null;
     formContext = {
       user: context.user as Record<string, any>,
       programme: context.programme as Record<string, any>,
@@ -801,7 +803,7 @@ export async function evaluateStudentClearance(
   }
 
   const record = db.getDatabaseAdapter() === 'postgres'
-    ? await postgresClearanceRepository.findClearanceRecord(String(student.id))
+    ? relationalClearanceRecord
     : (evaluationState.studentClearances || []).find((item: any) => String(item.studentId) === String(student!.id));
   if (record && text(record.status).toUpperCase() === 'REVOKED') {
     return {
