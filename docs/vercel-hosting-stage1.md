@@ -69,3 +69,8 @@ Enabled route:
 The health check now verifies the required `students`, `users`, `programmes`, `departments`, `schools`, and `auth_sessions` columns. This check reads `information_schema` only. It does not create or alter schema. The student repository contract tests use mocked PostgreSQL connections; they do not prove that a particular Neon database has the expected core-table schema. Validate that schema against a dedicated disposable Neon project before using this route in a Preview deployment.
 
 No production environment variables, database schema, data, payment settings or deployment were changed.
+
+
+### Student schema alignment check
+
+The static contract `npm run test:postgres-student-schema-contract` compares the hosted student repository projection and readiness requirements against the checked-in core schema migration 010 and auth-session migration 018. It also asserts that the hosted summary response does not serialize the internal user ID or sensitive student fields. This is source/migration inspection only: it does not connect to Neon or prove that a deployed database has had those migrations applied.
