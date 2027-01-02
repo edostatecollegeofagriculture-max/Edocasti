@@ -134,6 +134,17 @@ async function main() {
 
     console.log('[PASS] Credential lookup returns the password hash only in the restricted repository projection and supports the existing email alias.');
 
+    const idLookupFixture = createPool();
+    setPgPoolOverrideForTesting(idLookupFixture.pool);
+    const byId = await repository.findCredentialsById('user-auth-001');
+    assert.equal(byId?.id, credentialRow.id);
+    const idSelect = idLookupFixture.statements.find((entry) => entry.sql.startsWith('SELECT ID, EMAIL, PASSWORD_HASH,'));
+    assert.ok(idSelect?.sql.includes('WHERE ID = $1'));
+    assert.deepEqual(idSelect?.params, ['user-auth-001']);
+    assert.ok(idLookupFixture.statements.findIndex((entry) => entry.sql === 'SET TRANSACTION READ ONLY') <
+      idLookupFixture.statements.findIndex((entry) => entry.sql.startsWith('SELECT ID, EMAIL, PASSWORD_HASH,')));
+    console.log('[PASS] Restricted credential lookup by user ID is parameterized and read-only.');
+
     const duplicateFixture = createPool({ selectRows: [credentialRow, { ...credentialRow, id: 'user-auth-002' }] });
     setPgPoolOverrideForTesting(duplicateFixture.pool);
     await assert.rejects(() => repository.findCredentialsByEmail('staff@example.edu.ng'), /ambiguous.*duplicate email/i);
