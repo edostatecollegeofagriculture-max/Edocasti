@@ -82,6 +82,7 @@ export class PostgresAuthRepository {
                    AND admin_session.id = $6
                    AND admin_session.revoked_at IS NULL
                    AND admin_session.expires_at > CURRENT_TIMESTAMP
+                   AND admin_session.impersonated_by IS NULL
                )
              )
            )
