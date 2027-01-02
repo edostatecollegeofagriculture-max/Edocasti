@@ -36,7 +36,7 @@ Legacy JWTs without `jti` still use the old process-local user lookup for transi
 
 1. The existing PostgreSQL schema does not contain a username column. This path accepts institutional email addresses only and rejects username-only login attempts.
 2. There is no outbound password-reset email integration. In non-production environments, a reset token may be returned as a staging preview. Production does not expose the token and requires a separately configured helpdesk/email delivery process before password reset can be considered operational.
-3. Applicant registration and profile editing remain blocked while this opt-in path is enabled.
+3. The `/auth/register-applicant` and `/auth/profile` endpoints are blocked in this mode. The separate public admissions-application workflow can still create legacy-state applicant records and issue legacy tokens; that path has not been migrated and must be reviewed before any broader cutover.
 4. Several domain handlers still read or mutate the legacy JSON application state. The presence of a PostgreSQL-authenticated user does not certify those domains as PostgreSQL-ready.
 5. Existing IP/request throttling remains process-local; distributed rate limiting across serverless instances is a separate requirement.
 6. Authentication audit events are not yet written to a dedicated relational audit repository in this stage.
