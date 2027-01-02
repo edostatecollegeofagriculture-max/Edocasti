@@ -3,7 +3,7 @@
 ## What this stage enables
 
 - Vercel can build and host the Vite frontend from `dist`.
-- Requests under `/api/*` reach a Vercel Node function. Durable authentication and the Super Admin read-only student summary are enabled; unmigrated routes receive an explicit JSON `503 API_ROUTE_NOT_MIGRATED` response.
+- Requests under `/api/*` reach a Vercel Node function. Durable authentication, the Super Admin read-only student summary and read-only fee-evidence routes are enabled; unmigrated routes receive an explicit JSON `503 API_ROUTE_NOT_MIGRATED` response.
 - The API boundary performs no database connections, schema migrations, provider requests, or data mutations.
 - The existing Render API base URL is not removed or overwritten by this repository change.
 
@@ -18,7 +18,7 @@ The PostgreSQL relational repositories are being introduced incrementally, but n
 | Layer | Status |
 |---|---|
 | Vercel static frontend build | Configured |
-| Vercel API function boundary | Isolated PostgreSQL auth endpoints plus Super Admin read-only student summary |
+| Vercel API function boundary | Isolated PostgreSQL auth endpoints plus Super Admin read-only student summary and fee evidence |
 | Relational PostgreSQL foundations | Partial; durable login/session/logout/password-change endpoints wired; remaining routes blocked |
 | Cloudinary signed upload integration | Not yet implemented |
 | Production DB configuration or migration | Not performed |
@@ -37,7 +37,7 @@ The PostgreSQL relational repositories are being introduced incrementally, but n
 The Vercel function now invokes a separate Express application in `server/vercelApi.ts`. It deliberately does not import `server/app.ts`, `server/db.ts`, the legacy JSON/SQLite/MySQL state engine, or the startup migration runner.
 
 Enabled routes:
-- `GET /api/health` — checks the configured Neon connection, database identity, and required auth/student relational columns without running migrations.
+- `GET /api/health` — checks the configured Neon connection, database identity, and required auth, student, fee-obligation, payment, allocation and Paystack-attempt columns without running migrations.
 - `POST /api/v1/auth/login` — email/password authentication, existing five-attempt lockout, durable session creation.
 - `GET /api/v1/auth/me` — validates the JWT and durable session on each request, including the initiating Super Admin session for impersonation.
 - `POST /api/v1/auth/logout` — revokes the durable session.
@@ -56,7 +56,7 @@ The runtime refuses to start API operations unless:
 - `JWT_SECRET` is at least 32 characters; and
 - `EDOCASTI_ALLOW_STARTUP_MIGRATIONS=false`.
 
-The Neon client additionally checks the connected database name before each repository connection. No migration is run by the Vercel function. The health endpoint is a connection check, not proof that the full platform is ready.
+The Neon client additionally checks the connected database name before each repository connection. No migration is run by the Vercel function. The health endpoint verifies the schema required by the currently enabled hosted auth, student-summary and fee-evidence routes. It is not proof that the full platform or any still-disabled workflow is ready.
 
 This stage is code-only. Do not configure Vercel production secrets or deploy it until the exposed Neon credential has been rotated, a new approved connection has been provisioned, and the isolated Preview validation plan is approved.
 
@@ -106,3 +106,10 @@ Remove-Item Env:EDOCASTI_STUDENT_SCHEMA_NEON_TEST_ALLOW_REMOTE -ErrorAction Sile
 ```
 
 Do not run this against production or a database containing real student data. Provision the dedicated test branch and read-only role separately; do not reuse the previously exposed database credential.
+
+
+### Fee-evidence schema readiness
+
+The health endpoint now verifies every column queried by the enabled read-only fee-evidence repository in migrations 001 and 017: student fee obligations, payments, payment allocations and Paystack provider attempts. If any required table or column is absent, health returns `503 NOT_READY` rather than reporting the enabled route set as ready. This is an `information_schema.columns` read only; it does not apply migrations or change data.
+
+The source contract test `npm run test:postgres-student-schema-contract` compares those required columns against migrations 001 and 017. This is static inspection, not a live Neon schema test.
