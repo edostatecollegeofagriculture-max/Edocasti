@@ -98,3 +98,11 @@ After the read-only media availability audit, run `npm run manifest:sqlite-media
 It writes a private local manifest to `data/media-migration-manifest.private.json`. The `data/` directory is gitignored. The manifest intentionally contains record IDs, filenames, relative file paths, and content fingerprints for local reconciliation; do not commit it or post its contents publicly. The terminal output contains aggregate counts only.
 
 This is a dry run: it does not upload files, change SQLite rows, connect to Neon, or connect to Cloudinary. Review every MIME mismatch and missing file before authorizing a separate upload phase. A matching MIME signature is a basic file-type check, not a malware scan or guarantee that a file is safe to render.
+
+## Read-only recovery search for missing admission uploads
+
+Run `npm run recover:sqlite-missing-admission:readonly` after pulling the migration branch. This checks the local `backups/`, `_backup/`, `data/backups/`, and matching named EDOCASTI backup/update directories for exact generated stored filenames and original filenames associated with admission documents that are missing from `data/uploads/admissions`.
+
+The report prints only backup-root categories and counts. Exact generated-name matches are stronger recovery leads; original-filename matches are weaker because filenames can collide. Archive files are counted but not extracted or inspected. No file contents are read, no files are copied, renamed, deleted, or modified, and SQLite is opened read-only. No Neon or Cloudinary connection is opened.
+
+If a candidate is found, verify it against the private manifest's expected size and SHA-256 fingerprint before restoring it. For these two missing files, the expected fingerprint is not available from the missing source file, so matching the stored filename alone is not sufficient proof. Do not overwrite an existing file or alter document metadata as part of this audit.
