@@ -77,3 +77,8 @@ Do not switch the application to the existing partial PostgreSQL state adapter a
 ## Next implementation gate
 
 Before any upload or database write, complete a local-only binary availability audit and implement a Cloudinary adapter with tests for private/public delivery policy, signed upload authorization, deletion authorization, and failure handling. Then run a dry-run migration and review its report.
+
+
+## Follow-up diagnostic for missing admission files
+
+Run `npm run diagnose:sqlite-missing-admission-files:readonly` after the initial local-file audit reports missing files. This diagnostic checks whether the missing generated stored-name references exist elsewhere under `data/uploads`, and whether matching references appear in application/student document state by record ID, stored name, or original filename. It reports only aggregate counts and field paths. It does not print filenames, identifiers, URLs, filesystem paths, record values, or file contents, and it performs no writes or external service connections. Original-filename matches are clues only; they do not prove two records refer to the same binary.
