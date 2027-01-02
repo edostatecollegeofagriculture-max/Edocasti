@@ -30,7 +30,7 @@ These are payment-provider navigation URLs, not media assets. Preserve them as p
 
 Filename references occur in student post-admission documents, application uploaded-document metadata, audit details, and uploaded-documents metadata.
 
-A filename is not the file itself. The current inventory did not establish that corresponding binary files still exist or where they are stored. Locate and verify the actual file source before attempting transfer. Do not fabricate a Cloudinary asset for a missing file.
+A filename is not the file itself. The current inventory did not establish that corresponding binary files still exist or where they are stored. Locate and verify the actual file source before attempting transfer. Do not fabricate a Cloudinary asset for a missing file. Repository inspection found that the legacy admission upload handler writes uploaded binary files under data/uploads/admissions and records a generated storedName in uploadedDocuments. A new read-only audit compares those metadata references with that local directory and reports only matching, missing, duplicate, invalid, and unreferenced counts. Application/student document arrays also carry document URL fields, so their data URLs or references must be audited separately from this local-folder check.
 
 ## Proposed Cloudinary asset model
 
