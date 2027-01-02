@@ -18,6 +18,7 @@ type Classification =
   | 'blob-url'
   | 'absolute-file-path'
   | 'relative-file-path'
+  | 'file-name-reference'
   | 'large-base64-like-string';
 
 const FILE_EXTENSION = /\.(?:png|jpe?g|gif|webp|svg|pdf|docx?|xlsx?|pptx?|txt|csv|zip)$/i;
@@ -29,7 +30,7 @@ const POSIX_MEDIA_PATH = /^\/(?:uploads?|storage|public|assets|documents?)\//i;
 const RELATIVE_MEDIA_PATH = /^(?:\.\.\/|\.\/)?(?:uploads?|storage|documents?|assets)\//i;
 const BASE64_LIKE = /^[A-Za-z0-9+/]+={0,2}$/;
 
-function classify(value: string): Classification | null {
+function classify(value: string, fieldName: string): Classification | null {
   const clean = value.trim();
   if (!clean) return null;
   if (DATA_URL.test(clean)) return 'data-url';
@@ -37,6 +38,7 @@ function classify(value: string): Classification | null {
   if (BLOB_URL.test(clean)) return 'blob-url';
   if (WINDOWS_ABSOLUTE.test(clean) || POSIX_MEDIA_PATH.test(clean)) return 'absolute-file-path';
   if (RELATIVE_MEDIA_PATH.test(clean) && FILE_EXTENSION.test(clean)) return 'relative-file-path';
+  if (/(?:file|path|url|signature|stamp|logo|image|document)/i.test(fieldName) && FILE_EXTENSION.test(clean)) return 'file-name-reference';
   if (clean.length >= 1024 && BASE64_LIKE.test(clean)) return 'large-base64-like-string';
   return null;
 }
@@ -63,7 +65,8 @@ function main(): void {
     function inspect(value: unknown, fieldPath: string): void {
       if (typeof value === 'string') {
         stringsScanned += 1;
-        const kind = classify(value);
+        const fieldName = fieldPath.split('.').pop() || fieldPath;
+        const kind = classify(value, fieldName);
         if (!kind) return;
         const entry = inventory[fieldPath] ||= { occurrences: 0, classifications: {} };
         entry.occurrences += 1;
@@ -72,7 +75,7 @@ function main(): void {
         return;
       }
       if (Array.isArray(value)) {
-        value.forEach((item, index) => inspect(item, `${fieldPath}[]`));
+        value.forEach((item) => inspect(item, `${fieldPath}[]`));
         return;
       }
       if (isObject(value)) {
