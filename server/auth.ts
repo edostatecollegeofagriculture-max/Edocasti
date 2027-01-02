@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { db } from './db';
+import { postgresAuthRepository } from './persistence/postgresAuthRepository';
+import { postgresUserCredentialRepository } from './persistence/postgresUserCredentialRepository';
 
 function getJwtSecret(): string {
   const secret = process.env.JWT_SECRET || '';
@@ -27,6 +29,7 @@ export const INSTITUTION_WIDE_ROLES = new Set([
 export interface AuthenticatedRequest extends Request {
   user?: Record<string, any>;
   impersonatedBy?: string;
+  authSessionId?: string;
 }
 
 export function getDepartmentSchoolId(state: Record<string, any>, departmentId?: string | null): string | null {
@@ -142,32 +145,73 @@ export function generateToken(user: Record<string, any>, impersonatedBy?: string
   return jwt.sign(payload, JWT_SECRET, { algorithm: 'HS256', expiresIn: '8h' });
 }
 
-export function authenticateToken(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+export async function authenticateToken(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
   if (!token) {
     return res.status(401).json({ success: false, message: 'Authentication required. No token provided.' });
   }
 
+  let decoded: jwt.JwtPayload;
   try {
-    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as jwt.JwtPayload;
-    const userId = decoded.sub;
-    const user = (db.getState().users || []).find((u: any) => u.id === userId);
-    if (!user) {
-      return res.status(401).json({ success: false, message: 'User record not found.' });
-    }
-    if (user.isActive === false) {
-      return res.status(403).json({ success: false, message: 'User account is deactivated. Contact administrator.' });
-    }
-    if (user.isLocked) {
-      return res.status(403).json({ success: false, message: 'User account is locked due to security policy.' });
-    }
-    req.user = user;
-    req.impersonatedBy = typeof decoded.impersonatedBy === 'string' ? decoded.impersonatedBy : undefined;
-    return next();
+    decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as jwt.JwtPayload;
   } catch {
     return res.status(401).json({ success: false, message: 'Invalid or expired token.' });
   }
+
+  const userId = typeof decoded.sub === 'string' ? decoded.sub : '';
+  const sessionId = typeof decoded.jti === 'string' ? decoded.jti : '';
+
+  // Tokens issued through the PostgreSQL authentication flow are checked
+  // against durable session state on every protected request.
+  if (sessionId) {
+    if (!userId) {
+      return res.status(401).json({ success: false, message: 'Invalid authentication session.' });
+    }
+    try {
+      const session = await postgresAuthRepository.findActiveSession(sessionId, userId);
+      if (!session) {
+        return res.status(401).json({ success: false, message: 'Session is expired or has been revoked.' });
+      }
+      const user = await postgresUserCredentialRepository.findCredentialsById(userId);
+      if (!user) {
+        return res.status(401).json({ success: false, message: 'User record not found.' });
+      }
+      if (!user.isActive) {
+        return res.status(403).json({ success: false, message: 'User account is deactivated. Contact administrator.' });
+      }
+      if (user.isLocked) {
+        return res.status(403).json({ success: false, message: 'User account is locked due to security policy.' });
+      }
+      const tokenImpersonator = typeof decoded.impersonatedBy === 'string' ? decoded.impersonatedBy : null;
+      if ((session.impersonatedBy || null) !== tokenImpersonator) {
+        return res.status(401).json({ success: false, message: 'Authentication session does not match its token.' });
+      }
+      req.user = user;
+      req.authSessionId = session.id;
+      req.impersonatedBy = tokenImpersonator || undefined;
+      return next();
+    } catch (error) {
+      console.error('[EDOCASTI] PostgreSQL authentication session lookup failed:', error instanceof Error ? error.message : 'Unknown error');
+      return res.status(503).json({ success: false, message: 'Authentication service is temporarily unavailable.' });
+    }
+  }
+
+  // Transitional compatibility for existing tokens. New PostgreSQL-issued
+  // tokens always carry jti and never use this process-local lookup.
+  const user = (db.getState().users || []).find((u: any) => u.id === userId);
+  if (!user) {
+    return res.status(401).json({ success: false, message: 'User record not found.' });
+  }
+  if (user.isActive === false) {
+    return res.status(403).json({ success: false, message: 'User account is deactivated. Contact administrator.' });
+  }
+  if (user.isLocked) {
+    return res.status(403).json({ success: false, message: 'User account is locked due to security policy.' });
+  }
+  req.user = user;
+  req.impersonatedBy = typeof decoded.impersonatedBy === 'string' ? decoded.impersonatedBy : undefined;
+  return next();
 }
 
 export function requireRoles(...allowedRoles: string[]) {
