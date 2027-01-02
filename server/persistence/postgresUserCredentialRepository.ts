@@ -141,6 +141,20 @@ export class PostgresUserCredentialRepository {
     });
   }
 
+  async findCredentialsById(userId: string): Promise<PostgresUserCredential | null> {
+    const id = requiredText(userId, 'user id');
+    return withPostgresTransaction(async (transaction) => {
+      await transaction.query('SET TRANSACTION READ ONLY');
+      const result = await transaction.query(
+        `${CREDENTIAL_SELECT}
+         WHERE id = $1
+         LIMIT 1`,
+        [id],
+      );
+      return result.rows[0] ? mapCredential(result.rows[0]) : null;
+    });
+  }
+
   /**
    * Atomically increments the existing five-attempt lockout counter.
    * The password hash observed during verification is part of the predicate,
