@@ -34,6 +34,10 @@ function getConfig() {
   assert.equal(decodeURIComponent(parsed.pathname.replace(/^\\//, '')), DATABASE_NAME, 'Unexpected database name.');
   assert.equal(decodeURIComponent(parsed.username), expectedUser, 'Database role does not match expected role.');
   assert.ok(parsed.password, 'Dedicated test URL must include its password.');
+  for (const key of parsed.searchParams.keys()) {
+    assert.ok(['sslmode', 'channel_binding'].includes(key), `Unexpected connection parameter: ${key}`);
+    if (key === 'channel_binding') assert.equal(parsed.searchParams.get(key), 'require');
+  }
   assert.ok(['require', 'verify-full'].includes((parsed.searchParams.get('sslmode') || '').toLowerCase()),
     'TLS must be explicitly required.');
   for (const key of parsed.searchParams.keys()) {
