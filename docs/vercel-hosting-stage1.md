@@ -43,7 +43,7 @@ Enabled routes:
 - `POST /api/v1/auth/logout` — revokes the durable session.
 - `POST /api/v1/auth/change-password` — changes the password and revokes existing sessions.
 
-All other `/api/*` routes return `503 API_ROUTE_NOT_MIGRATED`. Applicant registration, profile updates, password-reset delivery, fee workflows, academic records, document operations and payment routes remain disabled on this Vercel API until separately migrated and tested.
+The first read-only student route is now enabled: `GET /api/v1/students/:studentId/summary`. It requires a live durable session and the exact `SUPER_ADMIN` role, returns only the approved student summary fields, and uses the PostgreSQL student repository in a read-only transaction. It does not return the linked user ID, credentials, contact details, date of birth, payment data or fee records. Other staff roles and student self-service are intentionally not enabled until the role matrix and ownership mapping are verified.\n\nAll other `/api/*` routes return `503 API_ROUTE_NOT_MIGRATED`. Applicant registration, profile updates, password-reset delivery, fee workflows, academic records, document operations and payment routes remain disabled on this Vercel API until separately migrated and tested.
 
 The runtime refuses to start API operations unless:
 - `DATABASE_URL` is a PostgreSQL URL on a `.neon.tech` host;
@@ -57,3 +57,13 @@ The Neon client additionally checks the connected database name before each repo
 This stage is code-only. Do not configure Vercel production secrets or deploy it until the exposed Neon credential has been rotated, a new approved connection has been provisioned, and the isolated Preview validation plan is approved.
 
 The API boundary can be expanded only when each new route is demonstrably durable and safe under concurrent serverless invocations.
+
+
+## Stage 3 — read-only student summary
+
+Enabled route:
+- `GET /api/v1/students/:studentId/summary` — requires a durable authenticated session and `SUPER_ADMIN`; returns a minimal student summary from PostgreSQL. The route is read-only and all other roles are denied.
+
+The health check now verifies the required `students`, `users`, `programmes`, `departments`, `schools`, and `auth_sessions` columns. This check reads `information_schema` only. It does not create or alter schema. The student repository contract tests use mocked PostgreSQL connections; they do not prove that a particular Neon database has the expected core-table schema. Validate that schema against a dedicated disposable Neon project before using this route in a Preview deployment.
+
+No production environment variables, database schema, data, payment settings or deployment were changed.
