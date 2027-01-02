@@ -55,6 +55,7 @@ export class PostgresAuthRepository {
     issuedAt: string;
     expiresAt: string;
     impersonatedBy?: string | null;
+    impersonatorSessionId?: string | null;
   }): Promise<PostgresAuthSession> {
     const id = requiredText(input.id, 'session id');
     const userId = requiredText(input.userId, 'session user id');
@@ -67,8 +68,25 @@ export class PostgresAuthRepository {
          SELECT $1, u.id, $3::timestamptz, $4::timestamptz, $5
          FROM users u
          WHERE u.id = $2 AND u.is_active = TRUE AND u.is_locked = FALSE
+           AND (
+             $5::text IS NULL OR (
+               $6::text IS NOT NULL AND EXISTS (
+                 SELECT 1
+                 FROM users admin
+                 JOIN auth_sessions admin_session
+                   ON admin_session.user_id = admin.id
+                 WHERE admin.id = $5
+                   AND admin.role = 'SUPER_ADMIN'
+                   AND admin.is_active = TRUE
+                   AND admin.is_locked = FALSE
+                   AND admin_session.id = $6
+                   AND admin_session.revoked_at IS NULL
+                   AND admin_session.expires_at > CURRENT_TIMESTAMP
+               )
+             )
+           )
          RETURNING id, user_id, issued_at::text, expires_at::text, revoked_at::text, impersonated_by`,
-        [id, userId, issuedAt, expiresAt, input.impersonatedBy ?? null],
+        [id, userId, issuedAt, expiresAt, input.impersonatedBy ?? null, input.impersonatorSessionId ?? null],
       );
       if (!result.rows[0]) {
         throw new Error('[EDOCASTI] Cannot create a session for a missing, inactive or locked user.');
