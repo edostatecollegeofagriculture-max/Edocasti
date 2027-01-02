@@ -1691,11 +1691,18 @@ export const AdminPortal: React.FC<Props> = ({ onOpenPrintModal, onOpenPageBuild
 
     setFeeStatusBusy(true);
     try {
+      const selectedFeeItem = selectedStudentLedger?.items.find(
+        (item: any) => String(item.id) === feeStatusForm.feeItemId
+      );
+      const obligationId = selectedFeeItem?.sourceType === 'OBLIGATION'
+        ? String(selectedFeeItem.sourceId || selectedFeeItem.id)
+        : undefined;
       await api.correctStudentFeeStatus(
         ledgerStudentId,
         feeStatusForm.feeItemId,
         feeStatusForm.status,
-        feeStatusForm.reason.trim()
+        feeStatusForm.reason.trim(),
+        obligationId
       );
 
       notify(
