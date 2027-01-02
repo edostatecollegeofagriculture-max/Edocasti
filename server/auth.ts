@@ -218,38 +218,7 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
   // Tokens issued through the PostgreSQL authentication flow are checked
   // against durable session state on every protected request.
   if (sessionId) {
-    if (!userId) {
-      return res.status(401).json({ success: false, message: 'Invalid authentication session.' });
-    }
-    let session;
-    let user;
-    try {
-      session = await postgresAuthRepository.findActiveSession(sessionId, userId);
-      if (session) user = await postgresUserCredentialRepository.findCredentialsById(userId);
-    } catch (error) {
-      console.error('[EDOCASTI] PostgreSQL authentication session lookup failed:', error instanceof Error ? error.message : 'Unknown error');
-      return res.status(503).json({ success: false, message: 'Authentication service is temporarily unavailable.' });
-    }
-    if (!session) {
-      return res.status(401).json({ success: false, message: 'Session is expired or has been revoked.' });
-    }
-    if (!user) {
-      return res.status(401).json({ success: false, message: 'User record not found.' });
-    }
-    if (!user.isActive) {
-      return res.status(403).json({ success: false, message: 'User account is deactivated. Contact administrator.' });
-    }
-    if (user.isLocked) {
-      return res.status(403).json({ success: false, message: 'User account is locked due to security policy.' });
-    }
-    const tokenImpersonator = typeof decoded.impersonatedBy === 'string' ? decoded.impersonatedBy : null;
-    if ((session.impersonatedBy || null) !== tokenImpersonator) {
-      return res.status(401).json({ success: false, message: 'Authentication session does not match its token.' });
-    }
-    req.user = user;
-    req.authSessionId = session.id;
-    req.impersonatedBy = tokenImpersonator || undefined;
-    return next();
+    return createPostgresSessionAuthMiddleware()(req, res, next);
   }
 
   // Transitional compatibility for existing tokens. New PostgreSQL-issued
