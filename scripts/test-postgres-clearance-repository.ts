@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   setPgPoolOverrideForTesting,
   type PgClientLike,
@@ -40,6 +42,17 @@ function createPool(respond: (sql: string, params: unknown[] | undefined) => Rec
 
 async function main() {
   try {
+    const migration = fs.readFileSync(path.resolve(process.cwd(), 'database/migrations/019_postgres_clearance_records_and_corrections.sql'), 'utf8');
+    const migrationRunner = fs.readFileSync(path.resolve(process.cwd(), 'server/services/migrations.ts'), 'utf8');
+    assert.match(migration, /ADD COLUMN IF NOT EXISTS admission_decision_status/);
+    assert.match(migration, /CREATE TABLE IF NOT EXISTS student_clearances/);
+    assert.match(migration, /CREATE TABLE IF NOT EXISTS fee_status_corrections/);
+    assert.match(migration, /CREATE TABLE IF NOT EXISTS ecasti_application_settings/);
+    assert.match(migration, /jsonb_array_elements/);
+    assert.match(migration, /ON CONFLICT \(id\) DO NOTHING/);
+    assert.doesNotMatch(migrationRunner, /'019_postgres_clearance_records_and_corrections'/);
+    console.log('[PASS] Clearance schema migration preserves JSONB snapshots and remains outside automatic migrations.');
+
     const repository = new PostgresClearanceRepository();
     const contextFixture = createPool((sql) => {
       if (sql.startsWith('SELECT S.ID AS STUDENT_ID')) return [contextRow];
