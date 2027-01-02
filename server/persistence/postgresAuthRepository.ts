@@ -108,7 +108,15 @@ export class PostgresAuthRepository {
          RETURNING id`,
         [sessionId, ownerId],
       );
-      return result.rows.length === 1;
+      if (result.rows.length !== 1) return false;
+      // Signing out the initiating administrator also closes every active
+      // impersonation session attributed to that administrator.
+      await tx.query(
+        `UPDATE auth_sessions SET revoked_at = CURRENT_TIMESTAMP
+         WHERE impersonated_by = $1 AND revoked_at IS NULL`,
+        [ownerId],
+      );
+      return true;
     });
   }
 
@@ -117,8 +125,8 @@ export class PostgresAuthRepository {
     return withPostgresTransaction(async (tx) => {
       const result = await tx.query(
         `UPDATE auth_sessions SET revoked_at = CURRENT_TIMESTAMP
-         WHERE user_id = $1 AND revoked_at IS NULL
-           AND ($2::text IS NULL OR id <> $2)
+         WHERE (user_id = $1 OR impersonated_by = $1) AND revoked_at IS NULL
+           AND (user_id <> $1 OR $2::text IS NULL OR id <> $2)
          RETURNING id`,
         [ownerId, exceptSessionId ? requiredText(exceptSessionId, 'session id') : null],
       );
@@ -153,7 +161,7 @@ export class PostgresAuthRepository {
       if (updated.rows.length !== 1) return false;
       await tx.query(
         `UPDATE auth_sessions SET revoked_at = CURRENT_TIMESTAMP
-         WHERE user_id = $1 AND revoked_at IS NULL`,
+         WHERE (user_id = $1 OR impersonated_by = $1) AND revoked_at IS NULL`,
         [userId],
       );
       return true;
