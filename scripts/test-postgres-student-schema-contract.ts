@@ -5,6 +5,8 @@ const migration = fs.readFileSync(new URL('../database/migrations/010_core_entit
 const authMigration = fs.readFileSync(new URL('../database/migrations/018_postgres_auth_sessions_and_reset_tokens.sql', import.meta.url), 'utf8');
 const studentRepository = fs.readFileSync(new URL('../server/persistence/postgresStudentRepository.ts', import.meta.url), 'utf8');
 const hostedApi = fs.readFileSync(new URL('../server/vercelApi.ts', import.meta.url), 'utf8');
+const feeMigration = fs.readFileSync(new URL('../database/migrations/001_fee_management_schema.sql', import.meta.url), 'utf8');
+const paystackMigration = fs.readFileSync(new URL('../database/migrations/017_paystack_provider_attempts.sql', import.meta.url), 'utf8');
 
 function tableBody(source: string, table: string): string {
   const match = source.match(new RegExp(`CREATE TABLE IF NOT EXISTS ${table} \\(([\\s\\S]*?)\\n\\);`, 'i'));
@@ -51,6 +53,29 @@ for (const column of [
   assert.ok(hostedApi.includes(`'${column}'`), `Hosted readiness check must require ${column}`);
 }
 console.log('[PASS] Hosted health readiness requirements cover the same student and auth columns defined by migrations 010 and 018.');
+
+const feeTables: Record<string, string[]> = {
+  student_fee_obligations: ['id', 'student_id', 'programme_id', 'session', 'level', 'fee_catalog_item_id', 'fee_name_snapshot', 'fee_category_snapshot', 'fee_type_snapshot', 'amount_due', 'amount_paid', 'balance', 'status', 'due_date', 'source', 'generated_at'],
+  student_payments: ['id', 'receipt_number', 'student_id', 'amount', 'method', 'recorded_at'],
+  student_payment_allocations: ['id', 'payment_id', 'obligation_id', 'fee_catalog_item_id', 'fee_name_snapshot', 'fee_category_snapshot', 'amount_allocated'],
+};
+for (const [table, columns] of Object.entries(feeTables)) {
+  const body = tableBody(feeMigration, table);
+  for (const column of columns) {
+    assert.match(body, new RegExp(`(^|\\n)\\s*${column}\\s`, 'i'), `${table}.${column} must exist in migration 001`);
+    assert.ok(hostedApi.includes(`'${column}'`), `Hosted readiness must include ${table}.${column}`);
+  }
+  assert.ok(hostedApi.includes(`table_name = '${table}'`), `Hosted readiness must inspect ${table}`);
+  console.log(`[PASS] Migration 001 and hosted readiness agree on ${table} columns.`);
+}
+const providerAttempts = tableBody(paystackMigration, 'payment_provider_attempts');
+for (const column of ['id', 'provider', 'provider_reference', 'status', 'student_id', 'obligation_id', 'amount', 'provider_transaction_id', 'payment_id', 'verified_at']) {
+  assert.match(providerAttempts, new RegExp(`(^|\\n)\\s*${column}\\s`, 'i'), `payment_provider_attempts.${column} must exist in migration 017`);
+  assert.ok(hostedApi.includes(`'${column}'`), `Hosted readiness must include payment_provider_attempts.${column}`);
+}
+assert.ok(hostedApi.includes("table_name = 'payment_provider_attempts'"));
+console.log('[PASS] Migration 017 and hosted readiness agree on Paystack provider-attempt columns.');
+
 
 for (const field of [
   's.id', 's.matric_number', 's.user_id', 'u.full_name',
