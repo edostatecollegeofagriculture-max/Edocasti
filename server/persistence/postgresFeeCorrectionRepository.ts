@@ -25,6 +25,13 @@ export interface ResetPostgresFeeObligationResult {
   abandonedPaymentReferences: string[];
 }
 
+function decimalCents(value: unknown, field: string): bigint {
+  const text = String(value ?? '');
+  const match = /^(0|[1-9]\\d*)(?:\\.(\\d{1,2}))?$/.exec(text);
+  if (!match) throw new Error(`[EDOCASTI] ${field} is not a valid exact decimal amount.`);
+  return BigInt(match[1]) * 100n + BigInt((match[2] || '').padEnd(2, '0') || '0');
+}
+
 function required(value: unknown, field: string, max = 191): string {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > max) {
     throw new Error(`[EDOCASTI] Fee reset requires a valid ${field}.`);
@@ -49,6 +56,20 @@ export async function resetPostgresFeeObligation(
   if (reason.length < 3) throw new Error('[EDOCASTI] Fee reset reason must contain at least three characters.');
 
   return withPostgresTransaction(async (tx) => {
+    // Match the settlement lock order (attempt first, obligation second) to
+    // avoid a reset/settlement deadlock when both operations race.
+    const pending = await tx.query(
+      `UPDATE payment_provider_attempts
+          SET status = 'ABANDONED'
+        WHERE provider = 'PAYSTACK'
+          AND student_id = $1
+          AND obligation_id = $2
+          AND status = 'PENDING'
+        RETURNING provider_reference`,
+      [studentId, obligationId],
+    );
+    const abandonedPaymentReferences = pending.rows.map((item) => String(item.provider_reference));
+
     const found = await tx.query(
       `SELECT id, student_id, fee_catalog_item_id, fee_name_snapshot,
               amount_due::text AS amount_due, amount_paid::text AS amount_paid,
@@ -75,11 +96,11 @@ export async function resetPostgresFeeObligation(
     const amountDue = String(row.amount_due ?? '');
     const amountPaid = String(row.amount_paid ?? '');
     const balance = String(row.balance ?? '');
-    if (!/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(amountDue) ||
-        !/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(amountPaid) ||
-        !/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(balance) ||
-        Number(amountDue) <= 0 || Number(amountPaid) < 0 || Number(balance) < 0 ||
-        Math.round((Number(amountPaid) + Number(balance)) * 100) !== Math.round(Number(amountDue) * 100)) {
+    const amountDueCents = decimalCents(amountDue, 'Fee amount due');
+    const amountPaidCents = decimalCents(amountPaid, 'Fee amount paid');
+    const balanceCents = decimalCents(balance, 'Fee balance');
+    if (amountDueCents <= 0n || amountPaidCents < 0n || balanceCents < 0n ||
+        amountPaidCents + balanceCents !== amountDueCents) {
       throw new Error('[EDOCASTI] Fee obligation amounts are inconsistent; no reset was applied.');
     }
     if (String(row.status) === 'UNPAID' && Number(amountPaid) === 0 && Number(balance) === Number(amountDue)) {
@@ -91,18 +112,6 @@ export async function resetPostgresFeeObligation(
 
     const correctedAt = new Date().toISOString();
     const correctionId = `fsc-${crypto.randomUUID()}`;
-    const pending = await tx.query(
-      `UPDATE payment_provider_attempts
-          SET status = 'ABANDONED'
-        WHERE provider = 'PAYSTACK'
-          AND student_id = $1
-          AND obligation_id = $2
-          AND status = 'PENDING'
-        RETURNING provider_reference`,
-      [studentId, obligationId],
-    );
-    const abandonedPaymentReferences = pending.rows.map((item) => String(item.provider_reference));
-
     const updated = await tx.query(
       `UPDATE student_fee_obligations
           SET amount_paid = 0,
@@ -115,10 +124,11 @@ export async function resetPostgresFeeObligation(
     );
     if (!updated.rows[0]) throw new Error('[EDOCASTI] Fee obligation changed during reset; transaction rolled back.');
 
+    const correctionFeeItemId = `obligation-${obligationId}`;
     const correction = {
       id: correctionId,
       studentId,
-      feeItemId,
+      feeItemId: correctionFeeItemId,
       obligationId,
       feeTitle: String(row.fee_name_snapshot),
       sourceType: 'OBLIGATION',
@@ -143,7 +153,7 @@ export async function resetPostgresFeeObligation(
       `INSERT INTO fee_status_corrections
         (id, student_id, fee_item_id, status, corrected_at, payload)
        VALUES ($1, $2, $3, 'UNPAID', $4::timestamptz, $5::jsonb)`,
-      [correctionId, studentId, feeItemId, correctedAt, JSON.stringify(correction)],
+      [correctionId, studentId, correctionFeeItemId, correctedAt, JSON.stringify(correction)],
     );
     await tx.query(
       `INSERT INTO fee_audit_logs
@@ -154,7 +164,7 @@ export async function resetPostgresFeeObligation(
         actorUserId,
         obligationId,
         JSON.stringify({
-          correctionId, studentId, feeItemId, obligationId,
+          correctionId, studentId, feeItemId: correctionFeeItemId, obligationId,
           previousStatus: String(row.status), newStatus: 'UNPAID',
           previousAmountPaid: Number(amountPaid), newAmountPaid: 0,
           previousBalance: Number(balance), newBalance: Number(amountDue),
