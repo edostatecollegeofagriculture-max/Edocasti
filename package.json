@@ -68,7 +68,8 @@
     "test:postgres-fee-correction-repository": "tsx scripts/test-postgres-fee-correction-repository.ts",
     "test:postgres-auth-repository": "tsx scripts/test-postgres-auth-repository.ts",
     "test:postgres-auth-http": "tsx scripts/test-postgres-auth-http.ts",
-    "test:postgres-impersonation": "tsx scripts/test-postgres-impersonation.ts"
+    "test:postgres-impersonation": "tsx scripts/test-postgres-impersonation.ts",
+    "test:postgres-fee-correction-neon-integration": "tsx scripts/test-postgres-fee-correction-neon-integration.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
