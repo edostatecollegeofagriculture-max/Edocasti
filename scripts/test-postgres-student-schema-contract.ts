@@ -34,6 +34,24 @@ for (const column of ['id', 'user_id', 'issued_at', 'expires_at', 'revoked_at', 
 }
 console.log('[PASS] Migration 018 defines the durable session columns required by hosted authentication.');
 
+for (const column of [
+  'matric_number', 'user_id', 'programme_id', 'department_id',
+  'school_id', 'level', 'session_admitted', 'academic_status',
+  'programmes.id', 'programmes.name',
+  'departments.id', 'departments.name',
+  'schools.id', 'schools.name',
+]) {
+  assert.ok(hostedApi.includes(`'${column}'`), `Hosted readiness check must require ${column}`);
+}
+for (const column of [
+  'password_hash', 'full_name', 'role', 'is_active', 'is_locked',
+  'failed_login_attempts', 'created_at', 'last_login',
+  'issued_at', 'expires_at', 'revoked_at', 'impersonated_by',
+]) {
+  assert.ok(hostedApi.includes(`'${column}'`), `Hosted readiness check must require ${column}`);
+}
+console.log('[PASS] Hosted health readiness requirements cover the same student and auth columns defined by migrations 010 and 018.');
+
 for (const field of [
   's.id', 's.matric_number', 's.user_id', 'u.full_name',
   's.programme_id', 'p.name AS programme_name',
