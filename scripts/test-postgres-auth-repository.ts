@@ -57,7 +57,8 @@ async function main() {
     assert.equal(created.id, 'jti-001');
     assert.ok(sessionFixture.statements.some((s) => s.sql.startsWith('INSERT INTO AUTH_SESSIONS')));
     assert.ok(sessionFixture.statements.some((s) => s.sql.includes('U.IS_ACTIVE = TRUE') && s.sql.includes('U.IS_LOCKED = FALSE')));
-    console.log('[PASS] Session creation is tied to an existing active, unlocked user.');
+    assert.ok(sessionFixture.statements.some((s) => s.sql.includes('ADMIN.ROLE = \'SUPER_ADMIN\'') && s.sql.includes('ADMIN_SESSION.ID = $6')));
+    console.log('[PASS] Session creation is tied to an active target and, for impersonation, an active Super Admin session.');
 
     const lookupFixture = fixture([[{
       id: 'jti-001', user_id: 'user-001', issued_at: '2027-01-01T00:00:00Z',
@@ -106,8 +107,8 @@ async function main() {
     assert.ok(consumeFixture.statements.some((entry) => entry.sql.includes('FOR UPDATE')));
     assert.ok(consumeFixture.statements.some((entry) => entry.sql.startsWith('UPDATE PASSWORD_RESET_TOKENS')));
     assert.ok(consumeFixture.statements.some((entry) => entry.sql.startsWith('UPDATE USERS')));
-    assert.ok(consumeFixture.statements.some((entry) => entry.sql.startsWith('UPDATE AUTH_SESSIONS')));
-    console.log('[PASS] Reset consumption, password update, lockout reset and session revocation execute in one transaction.');
+    assert.ok(consumeFixture.statements.some((entry) => entry.sql.includes('USER_ID = $1 OR IMPERSONATED_BY = $1')));
+    console.log('[PASS] Reset consumption, password update, lockout reset and impersonation-session revocation execute in one transaction.');
 
     const missingFixture = fixture([[]]);
     setPgPoolOverrideForTesting(missingFixture.pool);
@@ -130,8 +131,8 @@ async function main() {
       newPasswordHash: '$2b$10$new-password-hash',
     }), true);
     assert.ok(passwordChangeFixture.statements.some((entry) => entry.sql.startsWith('UPDATE USERS')));
-    assert.ok(passwordChangeFixture.statements.some((entry) => entry.sql.startsWith('UPDATE AUTH_SESSIONS')));
-    console.log('[PASS] Password changes use the observed hash and revoke all active sessions in one transaction.');
+    assert.ok(passwordChangeFixture.statements.some((entry) => entry.sql.includes('USER_ID = $1 OR IMPERSONATED_BY = $1')));
+    console.log('[PASS] Password changes use the observed hash and revoke all active sessions and impersonations in one transaction.');
 
     const stalePasswordFixture = fixture([[]]);
     setPgPoolOverrideForTesting(stalePasswordFixture.pool);
