@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 
 for (const key of [
   'DATABASE_URL', 'EDOCASTI_EXPECTED_DATABASE_HOST',
@@ -25,4 +26,13 @@ const login = invoke('POST', '/api/v1/auth/login');
 assert.equal(login.statusCode, 503);
 assert.equal(login.body.status, 'NOT_READY');
 
-console.log('Vercel API configuration guards passed: no Neon URL or JWT secret means no DB operation.');
+const hostedSource = fs.readFileSync(new URL('../server/vercelApi.ts', import.meta.url), 'utf8');
+assert.match(hostedSource, /postgresAuthRepository\.createSession/);
+assert.match(hostedSource, /postgresUserCredentialRepository\.findCredentialsByEmail/);
+assert.match(hostedSource, /API_ROUTE_NOT_MIGRATED/);
+assert.doesNotMatch(hostedSource, /from ['"].*\/db['"]/);
+assert.doesNotMatch(hostedSource, /runPendingMigrations|initializePersistentStore/);
+const functionSource = fs.readFileSync(new URL('../api/[...path].ts', import.meta.url), 'utf8');
+assert.match(functionSource, /handleVercelApi/);
+
+console.log('Vercel API checks passed: missing credentials fail closed; only isolated durable auth routes are wired; legacy state and migrations are excluded.');
