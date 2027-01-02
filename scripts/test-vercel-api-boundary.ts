@@ -50,4 +50,4 @@ assert.doesNotMatch(hostedSource, /runPendingMigrations|initializePersistentStor
 const functionSource = fs.readFileSync(new URL('../api/[...path].ts', import.meta.url), 'utf8');
 assert.match(functionSource, /handleVercelApi/);
 
-console.log('Vercel API checks passed: missing credentials fail closed; only isolated durable auth routes are wired; legacy state and migrations are excluded.');
+console.log('Vercel API checks passed: missing credentials fail closed; durable auth and the restricted read-only student route are wired; legacy state and migrations are excluded.');
