@@ -144,9 +144,10 @@ function main(): void {
         if (/^blob:/i.test(clean)) { blobUrlOccurrences++; return; }
 
         const isStoredName = fieldName === 'storedName';
-        const isFilename = /filename|fileName|originalName|storedName/i.test(fieldName) ||
+        const isFilenameField = /^(?:filename|fileName|originalName|storedName)$/i.test(fieldName);
+        const isFilename = isFilenameField ||
           (/(?:image|photo|signature|stamp|logo|document|file|path|url)/i.test(fieldName) && FILE_EXT.test(clean));
-        if (!isFilename || !FILE_EXT.test(clean)) return;
+        if (!isFilename || (!FILE_EXT.test(clean) && !isFilenameField)) return;
         const stats = entry(fieldPath);
         stats.occurrences++;
         candidateReferences++;
