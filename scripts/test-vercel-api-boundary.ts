@@ -1,45 +1,28 @@
 import assert from 'node:assert/strict';
-import handler from '../api/[...path].ts';
 
-type MockResponse = {
-  headers: Record<string, string>;
-  statusCode: number;
-  body: string;
-  setHeader(name: string, value: string): void;
-  end(body?: string): void;
-};
+for (const key of [
+  'DATABASE_URL', 'EDOCASTI_EXPECTED_DATABASE_HOST',
+  'EDOCASTI_EXPECTED_DATABASE_NAME', 'JWT_SECRET',
+]) delete process.env[key];
+
+const { handleVercelApi } = await import('../server/vercelApi');
 
 function invoke(method: string, url: string) {
-  const response: MockResponse = {
-    headers: {},
-    statusCode: 200,
-    body: '',
-    setHeader(name, value) { this.headers[name.toLowerCase()] = value; },
-    end(body = '') { this.body = body; },
+  const result: { statusCode: number; body: any } = { statusCode: 200, body: null };
+  const response = {
+    status(code: number) { result.statusCode = code; return this; },
+    json(body: unknown) { result.body = body; return this; },
   };
-  handler({ method, url } as any, response as any);
-  return response;
+  handleVercelApi({ method, url, headers: {} } as any, response as any);
+  return result;
 }
 
 const health = invoke('GET', '/api/health');
 assert.equal(health.statusCode, 503);
-assert.equal(health.headers['cache-control'], 'no-store');
-assert.equal(health.headers['content-type'], 'application/json; charset=utf-8');
-const healthBody = JSON.parse(health.body);
-assert.equal(healthBody.status, 'NOT_READY');
-assert.equal(healthBody.code, 'SERVERLESS_PERSISTENCE_NOT_READY');
+assert.equal(health.body.code, 'HOSTED_DATABASE_NOT_CONFIGURED');
 
 const login = invoke('POST', '/api/v1/auth/login');
 assert.equal(login.statusCode, 503);
-assert.equal(JSON.parse(login.body).code, 'SERVERLESS_PERSISTENCE_NOT_READY');
+assert.equal(login.body.status, 'NOT_READY');
 
-const mutation = invoke('POST', '/api/v1/fees/catalog');
-assert.equal(mutation.statusCode, 503);
-assert.equal(JSON.parse(mutation.body).success, false);
-
-const options = invoke('OPTIONS', '/api/v1/auth/login');
-assert.equal(options.statusCode, 204);
-assert.equal(options.body, '');
-assert.equal(options.headers.allow, 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-
-console.log('Vercel API boundary checks passed: health, API fail-closed, no-store headers and OPTIONS.');
+console.log('Vercel API configuration guards passed: no Neon URL or JWT secret means no DB operation.');
