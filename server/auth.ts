@@ -191,6 +191,18 @@ export function createPostgresSessionAuthMiddleware(
     if ((session.impersonatedBy || null) !== tokenImpersonator) {
       return res.status(401).json({ success: false, message: 'Authentication session does not match its token.' });
     }
+    if (tokenImpersonator) {
+      let impersonatingAdmin: Awaited<ReturnType<typeof credentialRepository.findCredentialsById>> = null;
+      try {
+        impersonatingAdmin = await credentialRepository.findCredentialsById(tokenImpersonator);
+      } catch (error) {
+        console.error('[EDOCASTI] PostgreSQL impersonator lookup failed:', error instanceof Error ? error.message : 'Unknown error');
+        return res.status(503).json({ success: false, message: 'Authentication service is temporarily unavailable.' });
+      }
+      if (!impersonatingAdmin || !impersonatingAdmin.isActive || impersonatingAdmin.isLocked || impersonatingAdmin.role !== 'SUPER_ADMIN') {
+        return res.status(401).json({ success: false, message: 'The administrator who initiated this impersonation is no longer authorized.' });
+      }
+    }
     req.user = user;
     req.authSessionId = session.id;
     req.impersonatedBy = tokenImpersonator || undefined;
