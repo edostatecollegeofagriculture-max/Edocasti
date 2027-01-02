@@ -4,7 +4,7 @@
 
 - Vercel can build and host the Vite frontend from `dist`.
 - Requests under `/api/*` reach a Vercel Node function. Durable authentication, the Super Admin read-only student summary and read-only fee-evidence routes are enabled; unmigrated routes receive an explicit JSON `503 API_ROUTE_NOT_MIGRATED` response.
-- The API boundary performs no database connections, schema migrations, provider requests, or data mutations.
+- The health, login, session, student-summary and fee-evidence routes may connect to Neon as needed. The health and student/fee reads use read-only transactions; login/session/password endpoints perform only their documented auth writes. The function never runs schema migrations or calls payment providers.
 - The existing Render API base URL is not removed or overwritten by this repository change.
 
 ## Why the API is intentionally blocked
@@ -68,7 +68,7 @@ The API boundary can be expanded only when each new route is demonstrably durabl
 Enabled route:
 - `GET /api/v1/students/:studentId/summary` — requires a durable authenticated session and `SUPER_ADMIN`; returns a minimal student summary from PostgreSQL. The route is read-only and all other roles are denied.
 
-The health check now verifies the required `students`, `users`, `programmes`, `departments`, `schools`, and `auth_sessions` columns. This check reads `information_schema` only. It does not create or alter schema. The student repository contract tests use mocked PostgreSQL connections; they do not prove that a particular Neon database has the expected core-table schema. Validate that schema against a dedicated disposable Neon project before using this route in a Preview deployment.
+The health check verifies required columns for `students`, `users`, `programmes`, `departments`, `schools`, `auth_sessions`, fee obligations, payments, payment allocations and Paystack provider attempts. This check reads `information_schema` only. It does not create or alter schema. Repository contract tests use mocked PostgreSQL connections; they do not prove that a particular Neon database has the expected schema. Validate it against a dedicated disposable Neon project before using these routes in a Preview deployment.
 
 No production environment variables, database schema, data, payment settings or deployment were changed.
 
