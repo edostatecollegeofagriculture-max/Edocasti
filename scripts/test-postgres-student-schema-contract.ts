@@ -9,7 +9,7 @@ const feeMigration = fs.readFileSync(new URL('../database/migrations/001_fee_man
 const paystackMigration = fs.readFileSync(new URL('../database/migrations/017_paystack_provider_attempts.sql', import.meta.url), 'utf8');
 
 function tableBody(source: string, table: string): string {
-  const match = source.match(new RegExp(`CREATE TABLE IF NOT EXISTS ${table} \\(([\\s\\S]*?)\\n\\);`, 'i'));
+  const match = source.match(new RegExp(`CREATE TABLE (?:IF NOT EXISTS )?${table} \\(([\\s\\S]*?)\\n\\);`, 'i'));
   assert.ok(match, `Expected CREATE TABLE for ${table}`);
   return match[1];
 }
