@@ -101,7 +101,7 @@ async function main() {
   const app = express();
   app.use(express.json());
   app.use('/api/v1/auth', createPostgresAuthRouter({ credentials, auth }));
-  const server = app.listen(0);
+  const server = app.listen(0, '127.0.0.1');
   await new Promise<void>((resolve) => server.once('listening', resolve));
   const address = server.address() as AddressInfo;
   const baseUrl = `http://127.0.0.1:${address.port}/api/v1/auth`;
