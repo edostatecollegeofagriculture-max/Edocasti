@@ -65,7 +65,7 @@ export function createPostgresAuthRouter(dependencies: PostgresAuthRouterDepende
     if (!identifier || !password) {
       return res.status(400).json({ success: false, message: 'Email and password are required.' });
     }
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(identifier)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
       return res.status(400).json({
         success: false,
         message: 'PostgreSQL authentication currently requires an email address; username login is not represented in this database schema.',
@@ -178,7 +178,7 @@ export function createPostgresAuthRouter(dependencies: PostgresAuthRouterDepende
 
   router.post('/forgot-password', async (req, res) => {
     const email = String(req.body?.email || '').trim().toLowerCase();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return res.status(400).json({ success: false, message: 'Please enter a valid email address.' });
     }
     try {
