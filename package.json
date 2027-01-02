@@ -79,7 +79,8 @@
     "audit:sqlite-admission-files:readonly": "tsx scripts/audit-sqlite-admission-files-readonly.ts",
     "diagnose:sqlite-missing-admission-files:readonly": "tsx scripts/diagnose-sqlite-missing-admission-files-readonly.ts",
     "audit:sqlite-all-media:readonly": "tsx scripts/audit-sqlite-all-media-availability-readonly.ts",
-    "manifest:sqlite-media:dry-run": "tsx scripts/build-sqlite-media-migration-manifest-dry-run.ts"
+    "manifest:sqlite-media:dry-run": "tsx scripts/build-sqlite-media-migration-manifest-dry-run.ts",
+    "recover:sqlite-missing-admission:readonly": "tsx scripts/recover-sqlite-missing-admission-files-audit-readonly.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
