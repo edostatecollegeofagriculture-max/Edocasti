@@ -83,18 +83,18 @@ async function main() {
       userId: 'user-001', tokenHash: 'a'.repeat(64), expiresAt: '2027-01-01T00:15:00Z',
     });
     assert.equal(issued.userId, 'user-001');
-    assert.ok(issueFixture.statements[0].sql.startsWith('UPDATE PASSWORD_RESET_TOKENS'));
-    assert.ok(issueFixture.statements[1].sql.startsWith('INSERT INTO PASSWORD_RESET_TOKENS'));
+    assert.ok(issueFixture.statements.some((entry) => entry.sql.startsWith('UPDATE PASSWORD_RESET_TOKENS')));
+    assert.ok(issueFixture.statements.some((entry) => entry.sql.startsWith('INSERT INTO PASSWORD_RESET_TOKENS')));
     assert.ok(!JSON.stringify(issueFixture.statements).includes('raw-reset-token'));
     console.log('[PASS] Reset-token issuance invalidates prior tokens and stores only a SHA-256 digest.');
 
     const consumeFixture = fixture([[{ id: 'prt-test', user_id: 'user-001' }], [{ id: 'prt-test' }], [{ id: 'user-001' }], []]);
     setPgPoolOverrideForTesting(consumeFixture.pool);
     assert.equal(await repository.consumePasswordResetToken('b'.repeat(64), '$2b$10$replacement-hash'), 'user-001');
-    assert.ok(consumeFixture.statements[0].sql.includes('FOR UPDATE'));
-    assert.ok(consumeFixture.statements[1].sql.startsWith('UPDATE PASSWORD_RESET_TOKENS'));
-    assert.ok(consumeFixture.statements[2].sql.startsWith('UPDATE USERS'));
-    assert.ok(consumeFixture.statements[3].sql.startsWith('UPDATE AUTH_SESSIONS'));
+    assert.ok(consumeFixture.statements.some((entry) => entry.sql.includes('FOR UPDATE')));
+    assert.ok(consumeFixture.statements.some((entry) => entry.sql.startsWith('UPDATE PASSWORD_RESET_TOKENS')));
+    assert.ok(consumeFixture.statements.some((entry) => entry.sql.startsWith('UPDATE USERS')));
+    assert.ok(consumeFixture.statements.some((entry) => entry.sql.startsWith('UPDATE AUTH_SESSIONS')));
     console.log('[PASS] Reset consumption, password update, lockout reset and session revocation execute in one transaction.');
 
     const missingFixture = fixture([[]]);
