@@ -3,7 +3,7 @@
 ## What this stage enables
 
 - Vercel can build and host the Vite frontend from `dist`.
-- Requests under `/api/*` reach a Vercel Node function and receive an explicit JSON `503 NOT_READY` response.
+- Requests under `/api/*` reach a Vercel Node function. Durable authentication and the Super Admin read-only student summary are enabled; unmigrated routes receive an explicit JSON `503 API_ROUTE_NOT_MIGRATED` response.
 - The API boundary performs no database connections, schema migrations, provider requests, or data mutations.
 - The existing Render API base URL is not removed or overwritten by this repository change.
 
@@ -11,7 +11,7 @@
 
 The current Express app still includes legacy routes backed by a whole-document application-state store. That model relies on process-local snapshots and is not safe to mount directly in Vercel serverless functions. A serverless function may be started more than once, run concurrently, and be discarded between requests.
 
-The PostgreSQL relational repositories are being introduced incrementally, but not all API routes have been migrated. Enabling the full Express router now could expose stale state, lose writes, or report success without durable persistence. The catch-all function therefore fails closed instead of pretending the API is ready.
+The PostgreSQL relational repositories are being introduced incrementally, but not all API routes have been migrated. Enabling the full Express router now could expose stale state, lose writes, or report success without durable persistence. The catch-all function therefore enables only the individually migrated routes and fails closed for everything else instead of pretending the full API is ready.
 
 ## Current status
 
