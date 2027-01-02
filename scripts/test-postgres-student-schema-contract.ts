@@ -77,4 +77,17 @@ assert.doesNotMatch(route, /userId: student\.userId/);
 assert.doesNotMatch(route, /dateOfBirth|emergencyContact|nextOfKin|passwordHash|phone:/i);
 console.log('[PASS] Hosted route is Super Admin-only and does not serialize internal user ID or sensitive student fields.');
 
+const neonCheck = fs.readFileSync(new URL('./test-postgres-student-schema-neon-readonly.ts', import.meta.url), 'utf8');
+assert.match(neonCheck, /edocasti_student_schema_test/);
+assert.match(neonCheck, /EDOCASTI_STUDENT_SCHEMA_NEON_TEST_DATABASE_URL/);
+assert.match(neonCheck, /DATABASE_URL is never used as a fallback/);
+assert.match(neonCheck, /default_transaction_read_only=on/);
+assert.match(neonCheck, /BEGIN/);
+assert.match(neonCheck, /ROLLBACK/);
+assert.match(neonCheck, /information_schema\.columns/);
+assert.match(neonCheck, /__edocasti_student_schema_probe_nonexistent__/);
+assert.match(neonCheck, /__EDOCASTI_SCHEMA_PROBE_NONEXISTENT__/);
+assert.doesNotMatch(neonCheck, /\\b(?:INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE)\\s/i);
+console.log('[PASS] Neon integration harness is isolated, read-only, uses synthetic probes, and contains no schema/data mutation statements.');
+
 console.log('RESULT: PostgreSQL student schema contract passed (migration/source inspection only; no database connection or SQL execution).');
