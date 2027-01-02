@@ -186,6 +186,12 @@ export async function createOrReusePostgresPaystackAttempt(
 
   try {
     await client.query('BEGIN');
+    // Serialize checkout creation with administrative resets for this exact
+    // obligation. The reset repository takes the same advisory lock first.
+    await client.query(
+      'SELECT pg_advisory_xact_lock(hashtext($1))',
+      [`fee-obligation:${params.obligationId}`]
+    );
     const existing = await findByIdempotencyKey(client, params.idempotencyKey, true);
     if (existing) {
       assertSameRequest(existing, params);
