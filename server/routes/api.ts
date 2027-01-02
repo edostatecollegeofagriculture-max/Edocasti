@@ -27,6 +27,8 @@ import {
   utcNowIso,
   verifyPassword,
 } from '../db';
+import { postgresAuthRepository } from '../persistence/postgresAuthRepository';
+import { postgresUserCredentialRepository } from '../persistence/postgresUserCredentialRepository';
 import {
   hasStudentPaidAcceptanceFee,
   resolveAcceptanceFeeAmount,
@@ -239,14 +241,26 @@ function sanitizeResultForStudent(state: Record<string, any>, r: Record<string, 
   };
 }
 
-function resolveOptionalUserFromReq(req: AuthenticatedRequest): Record<string, any> | null {
+async function resolveOptionalUserFromReq(req: AuthenticatedRequest): Promise<Record<string, any> | null> {
   const authHeader = String(req.headers.authorization || '');
   const queryToken = typeof req.query?.token === 'string' ? req.query.token : '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : queryToken;
   if (!token) return null;
   try {
     const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as jwt.JwtPayload;
-    const user = (db.getState().users || []).find((u: any) => u.id === decoded.sub);
+    const userId = typeof decoded.sub === 'string' ? decoded.sub : '';
+    const sessionId = typeof decoded.jti === 'string' ? decoded.jti : '';
+    if (sessionId) {
+      if (!userId) return null;
+      const session = await postgresAuthRepository.findActiveSession(sessionId, userId);
+      if (!session) return null;
+      const user = await postgresUserCredentialRepository.findCredentialsById(userId);
+      if (!user || !user.isActive || user.isLocked) return null;
+      const tokenImpersonator = typeof decoded.impersonatedBy === 'string' ? decoded.impersonatedBy : null;
+      if ((session.impersonatedBy || null) !== tokenImpersonator) return null;
+      return user;
+    }
+    const user = (db.getState().users || []).find((u: any) => u.id === userId);
     if (!user || user.isActive === false || user.isLocked) return null;
     return user;
   } catch {
@@ -3018,7 +3032,7 @@ function handleDocumentUploadPayload(
 
 apiRouter.post('/admissions/upload-guest-document', async (req: AuthenticatedRequest, res: Response) => {
   const state = db.getState();
-  const actor = resolveOptionalUserFromReq(req);
+  const actor = await resolveOptionalUserFromReq(req);
   const result = handleDocumentUploadPayload(state, req.body || {}, actor ? actor.id : 'guest');
   res.status(result.status); return await sendJsonAfterPersistence(res, result.payload);
 });
@@ -3044,7 +3058,7 @@ apiRouter.post(
   }
 );
 
-apiRouter.get('/admissions/documents/:docId', (req: AuthenticatedRequest, res: Response) => {
+apiRouter.get('/admissions/documents/:docId', async (req: AuthenticatedRequest, res: Response) => {
   const docId = String(req.params.docId || '').trim();
   if (!docId || !/^[a-zA-Z0-9_-]+$/.test(docId)) {
     return res.status(400).json({ success: false, message: 'Invalid document ID.' });
@@ -3137,7 +3151,7 @@ function countOLevelCreditsFromSitting(academicDetails: Record<string, any>) {
 apiRouter.post('/admissions/apply', async (req: AuthenticatedRequest, res: Response) => {
   const state = db.getState();
   const body = req.body || {};
-  let user = resolveOptionalUserFromReq(req);
+  let user = await resolveOptionalUserFromReq(req);
   let issuedToken: string | undefined;
   let createdApplicantUser = false;
 
