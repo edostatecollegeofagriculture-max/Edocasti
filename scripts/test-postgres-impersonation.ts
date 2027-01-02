@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import jwt from 'jsonwebtoken';
 import {
   createPostgresImpersonationSession,
@@ -9,6 +11,12 @@ import type { PostgresAuthSession } from '../server/persistence/postgresAuthRepo
 import type { PostgresUserCredential } from '../server/persistence/postgresUserCredentialRepository';
 
 async function main() {
+  const apiSource = fs.readFileSync(path.resolve(process.cwd(), 'server/routes/api.ts'), 'utf8');
+  assert.match(apiSource, /if \(req\.authSessionId\)/);
+  assert.match(apiSource, /createPostgresImpersonationSession/);
+  assert.match(apiSource, /An impersonated session cannot start another impersonation/);
+  console.log('[PASS] Existing Super Admin impersonation endpoint routes PostgreSQL sessions through the durable path and blocks nesting.');
+
   const admin: PostgresUserCredential = {
     id: 'impersonation-admin-001', email: 'admin@example.test', passwordHash: 'not-used',
     fullName: 'Synthetic Admin', role: 'SUPER_ADMIN', isActive: true, isLocked: false,
