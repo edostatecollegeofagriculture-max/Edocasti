@@ -1621,8 +1621,9 @@ apiRouter.post(
     if (req.authSessionId) {
       try {
         const result = await createPostgresImpersonationSession(
-          { id: String(actor.id), role: String(actor.role), email: String(actor.email || '') } as any,
+          { id: String(actor.id), role: String(actor.role), email: String(actor.email || '') },
           userId,
+          req.authSessionId,
           {
             credentials: postgresUserCredentialRepository,
             auth: postgresAuthRepository,
