@@ -145,6 +145,57 @@ export function generateToken(user: Record<string, any>, impersonatedBy?: string
   return jwt.sign(payload, JWT_SECRET, { algorithm: 'HS256', expiresIn: '8h' });
 }
 
+export function createPostgresSessionAuthMiddleware(
+  authRepository: Pick<typeof postgresAuthRepository, 'findActiveSession'> = postgresAuthRepository,
+  credentialRepository: Pick<typeof postgresUserCredentialRepository, 'findCredentialsById'> = postgresUserCredentialRepository,
+) {
+  return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+    if (!token) {
+      return res.status(401).json({ success: false, message: 'Authentication required. No token provided.' });
+    }
+    let decoded: jwt.JwtPayload;
+    try {
+      decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as jwt.JwtPayload;
+    } catch {
+      return res.status(401).json({ success: false, message: 'Invalid or expired token.' });
+    }
+    const userId = typeof decoded.sub === 'string' ? decoded.sub : '';
+    const sessionId = typeof decoded.jti === 'string' ? decoded.jti : '';
+    if (!userId || !sessionId) {
+      return res.status(401).json({ success: false, message: 'A durable PostgreSQL session is required.' });
+    }
+    try {
+      const session = await authRepository.findActiveSession(sessionId, userId);
+      if (!session) {
+        return res.status(401).json({ success: false, message: 'Session is expired or has been revoked.' });
+      }
+      const user = await credentialRepository.findCredentialsById(userId);
+      if (!user) {
+        return res.status(401).json({ success: false, message: 'User record not found.' });
+      }
+      if (!user.isActive) {
+        return res.status(403).json({ success: false, message: 'User account is deactivated. Contact administrator.' });
+      }
+      if (user.isLocked) {
+        return res.status(403).json({ success: false, message: 'User account is locked due to security policy.' });
+      }
+      const tokenImpersonator = typeof decoded.impersonatedBy === 'string' ? decoded.impersonatedBy : null;
+      if ((session.impersonatedBy || null) !== tokenImpersonator) {
+        return res.status(401).json({ success: false, message: 'Authentication session does not match its token.' });
+      }
+      req.user = user;
+      req.authSessionId = session.id;
+      req.impersonatedBy = tokenImpersonator || undefined;
+      return next();
+    } catch (error) {
+      console.error('[EDOCASTI] PostgreSQL authentication session lookup failed:', error instanceof Error ? error.message : 'Unknown error');
+      return res.status(503).json({ success: false, message: 'Authentication service is temporarily unavailable.' });
+    }
+  };
+}
+
 export async function authenticateToken(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
