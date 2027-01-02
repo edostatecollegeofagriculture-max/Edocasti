@@ -12,6 +12,7 @@ import { publicSettingsGuard } from './publicApiGuard';
 import { publicRequestRateLimit } from './requestRateLimit';
 import paystackRouter from './routes/paystack';
 import studentClearanceRouter from './routes/studentClearance';
+import postgresAuthRouter from './routes/postgresAuth';
 import {
   completePaystackTestMockCheckout,
   getPaystackTestMockCheckout,
@@ -222,6 +223,11 @@ export async function createApp(
   }
   
   app.use('/api/v1/paystack', paystackRouter);
+  // Opt-in while the wider PostgreSQL persistence migration is still in progress.
+  // Leave disabled by default; never infer readiness from the presence of Neon credentials.
+  if (process.env.EDOCASTI_POSTGRES_AUTH_ENABLED === 'true') {
+    app.use('/api/v1/auth', postgresAuthRouter);
+  }
   app.use('/api/v1/student/clearance', studentClearanceRouter);
   app.use('/api/v1/academic-progression', progressionRouter);
   app.use('/api/v1/documents-v2', documentsV2Router);
