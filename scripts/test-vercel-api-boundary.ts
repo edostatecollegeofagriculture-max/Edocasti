@@ -28,6 +28,8 @@ assert.equal(login.body.status, 'NOT_READY');
 
 const hostedSource = fs.readFileSync(new URL('../server/vercelApi.ts', import.meta.url), 'utf8');
 assert.match(hostedSource, /postgresAuthRepository\.createSession/);
+assert.match(hostedSource, /information_schema\.columns/);
+assert.match(hostedSource, /RELATIONAL_AUTH_SCHEMA_INCOMPLETE/);
 assert.match(hostedSource, /postgresUserCredentialRepository\.findCredentialsByEmail/);
 assert.match(hostedSource, /API_ROUTE_NOT_MIGRATED/);
 assert.doesNotMatch(hostedSource, /from ['"].*\/db['"]/);
