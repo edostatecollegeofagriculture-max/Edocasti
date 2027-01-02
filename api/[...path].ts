@@ -19,7 +19,7 @@ type VercelRequest = IncomingMessage & {
  * provider request, or data mutation.
  */
 export default function handler(req: VercelRequest, res: ServerResponse): void {
-  const pathname = (req.url || '/').split('?')[0].replace(/\\/+$/, '') || '/';
+  const pathname = (req.url || '/').split('?')[0].replace(/\/+$/, '') || '/';
   const isHealthCheck = pathname === '/api/health' || pathname === '/health';
 
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
