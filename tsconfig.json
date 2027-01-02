@@ -4,9 +4,6 @@
     "experimentalDecorators": true,
     "useDefineForClassFields": false,
     "module": "ESNext",
-    "types": [
-      "vite/client"
-    ],
     "lib": [
       "ES2022",
       "DOM",
@@ -27,6 +24,7 @@
     "noEmit": true
   },
   "include": [
+    "env.d.ts",
     "src/**/*.ts",
     "src/**/*.tsx",
     "vite.config.ts",
