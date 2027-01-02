@@ -521,7 +521,7 @@ studentClearanceRouter.post(
           ipAddress: clientIp(req),
         });
       }
-      return await sendJsonAfterPersistence(res, {
+      return await sendClearanceJson(res, {
         success: true,
         eligibility: evaluation,
         clearance: record,
@@ -567,7 +567,7 @@ studentClearanceRouter.get(
       const evaluation = await evaluateStudentClearance(state, req.user!);
       if (!evaluation.eligible) {
         res.status(409);
-        return await sendJsonAfterPersistence(res, {
+        return await sendClearanceJson(res, {
           success: false,
           code: 'CLEARANCE_NOT_ELIGIBLE',
           message: evaluation.message,
@@ -615,7 +615,7 @@ studentClearanceRouter.get(
           ipAddress: clientIp(req),
         });
       }
-      return await sendJsonAfterPersistence(res, {
+      return await sendClearanceJson(res, {
         success: true,
         form,
       });
