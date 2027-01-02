@@ -132,7 +132,9 @@ async function initializeClearancePayment(
     const postgresContext = db.getDatabaseAdapter() === 'postgres'
       ? await postgresClearanceRepository.findContextByUserId(req.user.id)
       : null;
-    const student = postgresContext?.student || studentForUser(state, req.user.id);
+    const student = db.getDatabaseAdapter() === 'postgres'
+      ? postgresContext?.student
+      : studentForUser(state, req.user.id);
     if (!student) {
       return res.status(404).json({
         success: false,
@@ -140,7 +142,9 @@ async function initializeClearancePayment(
         message: 'Student profile not found.',
       });
     }
-    const user = postgresContext?.user || userForStudent(state, student);
+    const user = db.getDatabaseAdapter() === 'postgres'
+      ? postgresContext?.user
+      : userForStudent(state, student);
     if (!user?.email) {
       return res.status(400).json({
         success: false,
