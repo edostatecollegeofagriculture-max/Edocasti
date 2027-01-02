@@ -50,6 +50,8 @@ async function main() {
     assert.match(migration, /CREATE TABLE IF NOT EXISTS ecasti_application_settings/);
     assert.match(migration, /jsonb_array_elements/);
     assert.match(migration, /ON CONFLICT \(id\) DO NOTHING/);
+    assert.match(migration, /NULLIF\(item\.record->>'correctedAt', ''\)::timestamptz/);
+    assert.doesNotMatch(migration, /COALESCE\(NULLIF\(item\.record->>'correctedAt'/, 'A missing correction timestamp must not be replaced with migration time.');
     assert.doesNotMatch(migrationRunner, /'019_postgres_clearance_records_and_corrections'/);
     console.log('[PASS] Clearance schema migration preserves JSONB snapshots and remains outside automatic migrations.');
 
