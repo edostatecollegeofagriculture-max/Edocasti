@@ -34,6 +34,7 @@ assert.match(hostedSource, /postgresUserCredentialRepository\.findCredentialsByE
 assert.match(hostedSource, /!user\.isActive \|\| user\.isLocked/);
 assert.match(hostedSource, /Keep the public response identical/);
 assert.doesNotMatch(hostedSource, /Account is deactivated|Account is locked/);
+assert.doesNotMatch(hostedSource, /Account locked after 5 failed attempts/);
 assert.match(hostedSource, /API_ROUTE_NOT_MIGRATED/);
 assert.doesNotMatch(hostedSource, /from ['"].*\/db['"]/);
 assert.doesNotMatch(hostedSource, /runPendingMigrations|initializePersistentStore/);
