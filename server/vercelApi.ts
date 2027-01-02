@@ -11,6 +11,7 @@ import { postgresStudentRepository } from './persistence/postgresStudentReposito
 type AuthRequest = Request & {
   authUser?: Awaited<ReturnType<typeof postgresUserCredentialRepository.findCredentialsById>>;
   authSessionId?: string;
+  authImpersonated?: boolean;
 };
 
 function runtimeConfigurationError(): string | null {
@@ -76,6 +77,7 @@ function requireSession(req: AuthRequest, res: Response, next: NextFunction) {
       }
       req.authUser = user;
       req.authSessionId = sessionId;
+      req.authImpersonated = Boolean(tokenImpersonator);
       return next();
     } catch {
       return res.status(503).json({ success: false, message: 'Authentication service is temporarily unavailable.' });
@@ -213,6 +215,9 @@ function createHostedApp() {
   // Broader staff/student access awaits a verified role matrix and ownership mapping.
   app.get('/api/v1/students/:studentId/summary', requireSession, async (req: AuthRequest, res) => {
     if (!req.authUser) return res.status(401).json({ success: false, message: 'Authentication required.' });
+    if (req.authImpersonated) {
+      return res.status(403).json({ success: false, message: 'Impersonation sessions cannot access student records.' });
+    }
     if (req.authUser.role !== 'SUPER_ADMIN') {
       return res.status(403).json({ success: false, message: 'You are not authorized to view this student summary.' });
     }
