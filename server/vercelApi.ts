@@ -55,8 +55,22 @@ function requireSession(req: AuthRequest, res: Response, next: NextFunction) {
       if (!session) return res.status(401).json({ success: false, message: 'Session is expired or revoked.' });
       const user = await postgresUserCredentialRepository.findCredentialsById(userId);
       if (!user || !user.isActive || user.isLocked) return res.status(403).json({ success: false, message: 'Account is unavailable.' });
-      if ((session.impersonatedBy || null) !== (typeof decoded.impersonatedBy === 'string' ? decoded.impersonatedBy : null)) {
+      const tokenImpersonator = typeof decoded.impersonatedBy === 'string' ? decoded.impersonatedBy : null;
+      const tokenImpersonatorSession = typeof decoded.impersonatorSessionId === 'string' ? decoded.impersonatorSessionId : null;
+      if ((session.impersonatedBy || null) !== tokenImpersonator) {
         return res.status(401).json({ success: false, message: 'Session identity does not match token.' });
+      }
+      if (tokenImpersonator) {
+        if (!tokenImpersonatorSession) return res.status(401).json({ success: false, message: 'The initiating administrator session is missing.' });
+        const [adminSession, admin] = await Promise.all([
+          postgresAuthRepository.findActiveSession(tokenImpersonatorSession, tokenImpersonator),
+          postgresUserCredentialRepository.findCredentialsById(tokenImpersonator),
+        ]);
+        if (!adminSession || !admin || !admin.isActive || admin.isLocked || admin.role !== 'SUPER_ADMIN') {
+          return res.status(401).json({ success: false, message: 'The administrator session that initiated this impersonation is no longer authorized.' });
+        }
+      } else if (tokenImpersonatorSession) {
+        return res.status(401).json({ success: false, message: 'Impersonation session claims are inconsistent.' });
       }
       req.authUser = user;
       req.authSessionId = sessionId;
