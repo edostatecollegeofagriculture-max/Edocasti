@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { getPgClient } from '../neon';
 import { db } from '../db';
 import { postgresStudentFeeEvidenceRepository, type PostgresStudentFeeEvidence } from '../persistence/postgresStudentFeeEvidenceRepository';
+import { postgresClearanceRepository } from '../persistence/postgresClearanceRepository';
 
 import {
   getStudentFeesPg,
@@ -66,6 +67,12 @@ export interface StudentClearanceEvaluation {
     | 'PAYMENT_REQUIRED'
     | 'PAYMENT_UNVERIFIED';
   clearanceRecord: Record<string, any> | null;
+  formContext?: {
+    user: Record<string, any>;
+    programme: Record<string, any>;
+    department: Record<string, any>;
+    settings: { currentSession: string | null; currentSemester: string | null };
+  };
 }
 
 export interface ClearanceFormData {
@@ -501,16 +508,25 @@ async function resolveRelationalAcceptanceFee(
           409
         );
       }
+      const obligationId = String(row.id);
+      const reset = await postgresClearanceRepository.findFeeStatusCorrection(
+        String(student.id),
+        ['acceptance-' + String(student.id), 'obligation-' + obligationId]
+      );
+      const resetApplies = String(reset?.status || reset?.newStatus || '').toUpperCase() === 'UNPAID';
+      const amountPaid = resetApplies ? 0 : money(row.amount_paid);
+      const balance = resetApplies ? obligationAmount : money(row.balance);
+      const obligationStatus = resetApplies ? 'UNPAID' : String(row.status || '').toUpperCase();
       return {
         feeCatalogItemId: String(row.catalog_id),
         feeName: String(row.catalog_name),
         feeCode: 'ACCEPTANCE_FEE',
         amount: obligationAmount,
-        obligationId: String(row.id),
+        obligationId,
         obligationAmountDue: obligationAmount,
-        obligationAmountPaid: money(row.amount_paid),
-        obligationBalance: money(row.balance),
-        obligationStatus: String(row.status || '').toUpperCase(),
+        obligationAmountPaid: amountPaid,
+        obligationBalance: balance,
+        obligationStatus,
         source: String(row.source || '').toUpperCase(),
       };
     } finally {
@@ -603,7 +619,10 @@ async function findVerifiedPayment(
   }
   if (adapter === 'postgres') {
     const evidence = await postgresStudentFeeEvidenceRepository.findByStudentId(String(student.id));
-    const reset = latestAcceptanceReset(state, student, resolution.obligationId);
+    const reset = await postgresClearanceRepository.findFeeStatusCorrection(
+      String(student.id),
+      ['acceptance-' + String(student.id), 'obligation-' + resolution.obligationId]
+    );
     return findPostgresVerifiedAcceptancePayment(evidence, student, resolution, reset);
   }
   if (adapter === 'mysql') {
@@ -709,35 +728,44 @@ export async function evaluateStudentClearance(
   state: Record<string, any>,
   user: Record<string, any>
 ): Promise<StudentClearanceEvaluation> {
-  const student = (state.students || []).find(
-    (item: any) => String(item.userId) === String(user.id)
-  );
-  if (!student) {
-    throw new ClearanceError(
-      'Student profile not found.',
-      'CLEARANCE_STUDENT_NOT_FOUND',
-      404
-    );
+  let evaluationState = state;
+  let student: Record<string, any> | undefined;
+  let application: Record<string, any> | undefined;
+  let formContext: StudentClearanceEvaluation['formContext'];
+
+  if (db.getDatabaseAdapter() === 'postgres') {
+    const context = await postgresClearanceRepository.findContextByUserId(String(user.id || ''));
+    if (!context) {
+      throw new ClearanceError('Student profile not found.', 'CLEARANCE_STUDENT_NOT_FOUND', 404);
+    }
+    student = context.student as Record<string, any>;
+    application = (context.application || {}) as Record<string, any>;
+    formContext = {
+      user: context.user as Record<string, any>,
+      programme: context.programme as Record<string, any>,
+      department: context.department as Record<string, any>,
+      settings: context.settings,
+    };
+    evaluationState = {
+      ...state,
+      studentClearances: context.clearanceRecord ? [context.clearanceRecord] : [],
+      feeStatusCorrections: context.latestFeeStatusCorrection ? [context.latestFeeStatusCorrection] : [],
+    };
+  } else {
+    student = (state.students || []).find((item: any) => String(item.userId) === String(user.id));
+    application = (state.applications || []).find((item: any) => String(item.userId) === String(user.id));
   }
-  const application = (state.applications || []).find(
-    (item: any) => String(item.userId) === String(user.id)
-  );
-  if (
-    !application ||
-    String(application.status || '').toUpperCase() !== 'ACCEPTED' ||
-    String(application.admissionDecisionStatus || '').toUpperCase() !== 'ADMITTED'
-  ) {
+
+  if (!student) {
+    throw new ClearanceError('Student profile not found.', 'CLEARANCE_STUDENT_NOT_FOUND', 404);
+  }
+  if (!application || String(application.status || '').toUpperCase() !== 'ACCEPTED' ||
+      String(application.admissionDecisionStatus || '').toUpperCase() !== 'ADMITTED') {
     return {
-      status: 'NOT_ACCEPTED',
-      eligible: false,
-      clearanceStatus: 'NOT_STARTED',
+      status: 'NOT_ACCEPTED', eligible: false, clearanceStatus: 'NOT_STARTED',
       message: 'This account is not linked to an accepted admission.',
-      student,
-      application: application || {},
-      acceptanceFee: null,
-      payment: null,
-      paymentStatus: 'PAYMENT_REQUIRED',
-      clearanceRecord: null,
+      student, application: application || {}, acceptanceFee: null, payment: null,
+      paymentStatus: 'PAYMENT_REQUIRED', clearanceRecord: null, formContext,
     };
   }
 
@@ -750,16 +778,9 @@ export async function evaluateStudentClearance(
   } catch (error) {
     if (error instanceof ClearanceError) {
       return {
-        status: 'INCOMPLETE_STUDENT',
-        eligible: false,
-        clearanceStatus: 'NOT_STARTED',
-        message: error.message,
-        student,
-        application,
-        acceptanceFee: null,
-        payment: null,
-        paymentStatus: 'PAYMENT_REQUIRED',
-        clearanceRecord: null,
+        status: 'INCOMPLETE_STUDENT', eligible: false, clearanceStatus: 'NOT_STARTED',
+        message: error.message, student, application, acceptanceFee: null, payment: null,
+        paymentStatus: 'PAYMENT_REQUIRED', clearanceRecord: null, formContext,
       };
     }
     throw error;
@@ -767,79 +788,53 @@ export async function evaluateStudentClearance(
 
   let resolution: AcceptanceFeeResolution;
   try {
-    resolution = await resolveAcceptanceFeeForStudent(state, student);
+    resolution = await resolveAcceptanceFeeForStudent(evaluationState, student);
   } catch (error) {
     if (error instanceof ClearanceError) {
       return {
-        status: 'CONFIGURATION_ERROR',
-        eligible: false,
-        clearanceStatus: 'NOT_STARTED',
-        message: error.message,
-        student,
-        application,
-        acceptanceFee: null,
-        payment: null,
-        paymentStatus: 'PAYMENT_REQUIRED',
-        clearanceRecord: null,
+        status: 'CONFIGURATION_ERROR', eligible: false, clearanceStatus: 'NOT_STARTED',
+        message: error.message, student, application, acceptanceFee: null, payment: null,
+        paymentStatus: 'PAYMENT_REQUIRED', clearanceRecord: null, formContext,
       };
     }
     throw error;
   }
 
-  const record = (state.studentClearances || []).find(
-    (item: any) => String(item.studentId) === String(student.id)
-  );
+  const record = db.getDatabaseAdapter() === 'postgres'
+    ? await postgresClearanceRepository.findClearanceRecord(String(student.id))
+    : (evaluationState.studentClearances || []).find((item: any) => String(item.studentId) === String(student!.id));
   if (record && text(record.status).toUpperCase() === 'REVOKED') {
     return {
-      status: 'PAYMENT_UNVERIFIED',
-      eligible: false,
-      clearanceStatus: 'REVOKED',
-      message: 'This clearance has been revoked.',
-      student,
-      application,
-      acceptanceFee: resolution,
-      payment: null,
-      paymentStatus: 'PAYMENT_UNVERIFIED',
-      clearanceRecord: record,
+      status: 'PAYMENT_UNVERIFIED', eligible: false, clearanceStatus: 'REVOKED',
+      message: 'This clearance has been revoked.', student, application,
+      acceptanceFee: resolution, payment: null, paymentStatus: 'PAYMENT_UNVERIFIED',
+      clearanceRecord: record, formContext,
     };
   }
 
-  const paid =
-    resolution.obligationBalance <= 0.001 &&
+  const paid = resolution.obligationBalance <= 0.001 &&
     resolution.obligationStatus === 'PAID' &&
     resolution.obligationAmountPaid >= resolution.amount - 0.001;
-  const payment = await findVerifiedPayment(state, student, resolution);
-
+  const payment = await findVerifiedPayment(evaluationState, student, resolution);
   if (!paid || !payment) {
     return {
       status: paid ? 'PAYMENT_UNVERIFIED' : 'PAYMENT_REQUIRED',
-      eligible: false,
-      clearanceStatus: 'PAYMENT_REQUIRED',
+      eligible: false, clearanceStatus: 'PAYMENT_REQUIRED',
       message: paid
         ? 'The acceptance-fee obligation is settled but server-verified payment evidence is unavailable.'
         : 'The acceptance fee is not fully paid and server-verified.',
-      student,
-      application,
-      acceptanceFee: resolution,
-      payment,
+      student, application, acceptanceFee: resolution, payment,
       paymentStatus: paid ? 'PAYMENT_UNVERIFIED' : 'PAYMENT_REQUIRED',
-      clearanceRecord: record || null,
+      clearanceRecord: record || null, formContext,
     };
   }
 
   return {
-    status: 'ELIGIBLE',
-    eligible: true,
-    clearanceStatus: record
-      ? (text(record.status).toUpperCase() === 'ISSUED' ? 'ISSUED' : 'ELIGIBLE')
-      : 'ELIGIBLE',
+    status: 'ELIGIBLE', eligible: true,
+    clearanceStatus: record ? (text(record.status).toUpperCase() === 'ISSUED' ? 'ISSUED' : 'ELIGIBLE') : 'ELIGIBLE',
     message: 'The student is eligible for post-admission clearance.',
-    student,
-    application,
-    acceptanceFee: resolution,
-    payment,
-    paymentStatus: 'PAID_AND_VERIFIED',
-    clearanceRecord: record || null,
+    student, application, acceptanceFee: resolution, payment,
+    paymentStatus: 'PAID_AND_VERIFIED', clearanceRecord: record || null, formContext,
   };
 }
 
@@ -897,13 +892,13 @@ export function buildClearanceFormData(
   }
   const student = evaluation.student;
   const application = evaluation.application;
-  const user = (state.users || []).find(
+  const user = evaluation.formContext?.user || (state.users || []).find(
     (item: any) => String(item.id) === String(student.userId)
   );
-  const programme = (state.programmes || []).find(
+  const programme = evaluation.formContext?.programme || (state.programmes || []).find(
     (item: any) => String(item.id) === String(student.programmeId)
   );
-  const department = (state.departments || []).find(
+  const department = evaluation.formContext?.department || (state.departments || []).find(
     (item: any) => String(item.id) === String(student.departmentId)
   );
   const fullName = requireText(
@@ -931,11 +926,11 @@ export function buildClearanceFormData(
     'Admission session'
   );
   const currentAcademicSession = requireText(
-    state.settings?.currentSession,
+    evaluation.formContext?.settings.currentSession || state.settings?.currentSession,
     'Current academic session'
   );
   const currentSemester = requireText(
-    state.settings?.currentSemester,
+    evaluation.formContext?.settings.currentSemester || state.settings?.currentSemester,
     'Current semester'
   );
   const clearanceReference = requireText(
