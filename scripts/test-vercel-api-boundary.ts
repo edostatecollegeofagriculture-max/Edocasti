@@ -46,6 +46,7 @@ assert.match(hostedSource, /req\.authUser\.role !== 'SUPER_ADMIN'/);
 assert.match(hostedSource, /req\.authImpersonated = Boolean\(tokenImpersonator\)/);
 assert.match(hostedSource, /if \(req\.authImpersonated\)/);
 assert.match(hostedSource, /Impersonation sessions cannot access student records/);
+assert.match(hostedSource, /Impersonation sessions cannot change account credentials/);
 assert.match(hostedSource, /Student records are temporarily unavailable/);
 assert.match(hostedSource, /API_ROUTE_NOT_MIGRATED/);
 assert.doesNotMatch(hostedSource, /from ['"].*\/db['"]/);
