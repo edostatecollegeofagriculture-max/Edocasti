@@ -266,6 +266,9 @@ function createHostedApp() {
   });
 
   app.post('/api/v1/auth/change-password', requireSession, async (req: AuthRequest, res) => {
+    if (req.authImpersonated) {
+      return res.status(403).json({ success: false, message: 'Impersonation sessions cannot change account credentials.' });
+    }
     const user = req.authUser;
     const currentPassword = String(req.body?.currentPassword || '');
     const newPassword = String(req.body?.newPassword || '');
