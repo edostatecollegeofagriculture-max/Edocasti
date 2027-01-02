@@ -7802,6 +7802,14 @@ apiRouter.put(
       });
     }
 
+    if (db.getDatabaseAdapter() === 'postgres') {
+      return res.status(503).json({
+        success: false,
+        code: 'POSTGRES_FEE_CORRECTION_REPOSITORY_REQUIRED',
+        message: 'Fee-status corrections are unavailable on PostgreSQL until the correction and obligation reset are handled in one transactional repository. No financial status was changed.',
+      });
+    }
+
     const state = db.getState();
     const student = (state.students || []).find(
       (s: any) => String(s.id) === studentId
