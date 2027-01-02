@@ -93,6 +93,7 @@ export async function createPostgresImpersonationSession(
       role: target.role,
       fullName: target.fullName,
       impersonatedBy: actor.id,
+      impersonatorSessionId: cleanActorSessionId,
     },
     JWT_SECRET,
     {
