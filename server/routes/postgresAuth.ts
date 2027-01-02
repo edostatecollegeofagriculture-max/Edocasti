@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import { Router, type RequestHandler } from 'express';
+import { Router, type NextFunction, type Response } from 'express';
 import {
   createPostgresSessionAuthMiddleware,
   JWT_SECRET,
@@ -30,7 +30,7 @@ type AuthRepository = Pick<
 export interface PostgresAuthRouterDependencies {
   credentials?: CredentialRepository;
   auth?: AuthRepository;
-  authenticate?: RequestHandler;
+  authenticate?: (req: AuthenticatedRequest, res: Response, next: NextFunction) => unknown;
 }
 
 function publicUser(user: Record<string, any>) {
