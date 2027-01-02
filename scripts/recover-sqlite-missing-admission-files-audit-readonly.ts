@@ -70,7 +70,7 @@ function scanJsonBackupFile(filePath:string,stored:Set<string>,original:Set<stri
   const seen=new Set<object>();
   const visit=(value:unknown):void=>{
    if(typeof value==='string'){
-    const normalized=value.trim().replace(/\\\\/g,'/');
+    const normalized=value.trim().replace(/\\/g,'/');
     const base=path.posix.basename(normalized).toLowerCase();
     if(stored.has(base))exactStoredNameMatches++;
     if(original.has(base))originalFilenameMatches++;
@@ -107,7 +107,7 @@ function main():void{
   const original=new Set(missing.map(x=>x.originalName?.toLowerCase()).filter((x):x is string=>Boolean(x)));
   const roots=discoverRoots().map(root=>scan(root,stored,original));
   const stateBackupFiles=fs.readdirSync(projectRoot,{withFileTypes:true})
-   .filter(e=>e.isFile()&&!e.isSymbolicLink()&&/^backup-ecasti-state-.*\\.json$/i.test(e.name))
+   .filter(e=>e.isFile()&&!e.isSymbolicLink()&&/^backup-ecasti-state-.*\.json$/i.test(e.name))
    .map(e=>scanJsonBackupFile(path.join(projectRoot,e.name),stored,original));
   roots.push(...stateBackupFiles);
   const exactTotals=roots.reduce((n,r)=>n+r.exactStoredNameMatches,0);
