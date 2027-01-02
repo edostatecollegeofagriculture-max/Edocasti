@@ -6,13 +6,15 @@ const root = process.cwd();
 const clearanceRoute = fs.readFileSync(path.join(root, 'server/routes/studentClearance.ts'), 'utf8');
 const apiRoute = fs.readFileSync(path.join(root, 'server/routes/api.ts'), 'utf8');
 
-const clearanceGuard = clearanceRoute.indexOf('studentClearanceRouter.use((req, res, next) =>');
-const endpointIndexes = [clearanceRoute.indexOf('studentClearanceRouter.post('), clearanceRoute.indexOf('studentClearanceRouter.get(')].filter((index) => index >= 0);
-assert.ok(clearanceGuard >= 0, 'clearance router must have a PostgreSQL state-fallback guard');
-assert.ok(endpointIndexes.length > 0 && Math.min(...endpointIndexes) > clearanceGuard, 'clearance guard must run before every clearance endpoint');
-assert.ok(clearanceRoute.slice(clearanceGuard, Math.min(...endpointIndexes)).includes("getDatabaseAdapter() !== 'postgres'"));
-assert.ok(clearanceRoute.slice(clearanceGuard, Math.min(...endpointIndexes)).includes('POSTGRES_CLEARANCE_REPOSITORY_REQUIRED'));
-console.log('[PASS] PostgreSQL clearance requests fail closed before state-backed route handlers.');
+assert.doesNotMatch(clearanceRoute, /POSTGRES_CLEARANCE_REPOSITORY_REQUIRED/,
+  'the temporary blanket clearance guard must be removed after relational route integration');
+assert.match(clearanceRoute, /postgresClearanceRepository\.findContextByUserId/);
+assert.match(clearanceRoute, /postgresClearanceRepository\.saveClearanceRecord/);
+assert.match(clearanceRoute, /createOrReusePostgresPaystackAttempt/);
+assert.match(clearanceRoute, /function sendClearanceJson/);
+assert.doesNotMatch(clearanceRoute, /const state = db\.getState\(\);/,
+  'PostgreSQL route handlers must not initialize or read the process-local application state');
+console.log('[PASS] PostgreSQL clearance routes use relational context, durable records, Paystack attempts and no global state fallback.');
 
 const correctionRoute = apiRoute.indexOf("'/finance/students/:studentId/fee-items/:feeItemId/status-correction'");
 assert.ok(correctionRoute >= 0, 'fee status correction route must exist');
