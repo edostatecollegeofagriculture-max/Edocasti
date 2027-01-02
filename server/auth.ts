@@ -166,8 +166,8 @@ export function createPostgresSessionAuthMiddleware(
     if (!userId || !sessionId) {
       return res.status(401).json({ success: false, message: 'A durable PostgreSQL session is required.' });
     }
-    let session;
-    let user;
+    let session: Awaited<ReturnType<typeof authRepository.findActiveSession>>;
+    let user: Awaited<ReturnType<typeof credentialRepository.findCredentialsById>>;
     try {
       session = await authRepository.findActiveSession(sessionId, userId);
       if (session) user = await credentialRepository.findCredentialsById(userId);
