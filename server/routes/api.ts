@@ -3070,7 +3070,7 @@ apiRouter.get('/admissions/documents/:docId', async (req: AuthenticatedRequest, 
   }
 
   const draftToken = String(req.query.draftToken || req.headers['x-draft-token'] || '');
-  const actor = resolveOptionalUserFromReq(req);
+  const actor = await resolveOptionalUserFromReq(req);
   const draftAuthorized = Boolean(draftToken && record.draftToken && draftToken === record.draftToken);
 
   if (!actor && !draftAuthorized) {
@@ -9170,7 +9170,7 @@ apiRouter.post(
   async (req: AuthenticatedRequest, res: Response) => {
     const state = db.getState();
     const body = req.body || {};
-    const actor = resolveOptionalUserFromReq(req);
+    const actor = await resolveOptionalUserFromReq(req);
     const level = String(body.level || '');
     const email = String(body.email || actor?.email || '').trim().toLowerCase();
     if (!['Basic', 'ND', 'HND'].includes(level)) {
