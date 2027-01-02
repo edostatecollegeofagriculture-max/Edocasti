@@ -31,7 +31,7 @@ function getConfig() {
   assert.ok(['postgres:', 'postgresql:'].includes(parsed.protocol), 'Only PostgreSQL URLs are accepted.');
   assert.ok(parsed.hostname.endsWith('.neon.tech'), 'Only Neon PostgreSQL is accepted.');
   assert.equal(parsed.hostname.toLowerCase(), expectedHost, 'Neon hostname does not match the expected host.');
-  assert.equal(decodeURIComponent(parsed.pathname.replace(/^\\//, '')), DATABASE_NAME, 'Unexpected database name.');
+  assert.equal(decodeURIComponent(parsed.pathname.startsWith('/') ? parsed.pathname.slice(1) : parsed.pathname), DATABASE_NAME, 'Unexpected database name.');
   assert.equal(decodeURIComponent(parsed.username), expectedUser, 'Database role does not match expected role.');
   assert.ok(parsed.password, 'Dedicated test URL must include its password.');
   for (const key of parsed.searchParams.keys()) {
