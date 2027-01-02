@@ -18,7 +18,7 @@ The PostgreSQL relational repositories are being introduced incrementally, but n
 | Layer | Status |
 |---|---|
 | Vercel static frontend build | Configured |
-| Vercel API function boundary | Present; isolated PostgreSQL auth endpoints only |
+| Vercel API function boundary | Isolated PostgreSQL auth endpoints plus Super Admin read-only student summary |
 | Relational PostgreSQL foundations | Partial; durable login/session/logout/password-change endpoints wired; remaining routes blocked |
 | Cloudinary signed upload integration | Not yet implemented |
 | Production DB configuration or migration | Not performed |
@@ -37,13 +37,15 @@ The PostgreSQL relational repositories are being introduced incrementally, but n
 The Vercel function now invokes a separate Express application in `server/vercelApi.ts`. It deliberately does not import `server/app.ts`, `server/db.ts`, the legacy JSON/SQLite/MySQL state engine, or the startup migration runner.
 
 Enabled routes:
-- `GET /api/health` — checks the configured Neon connection, database identity, and required users/auth_sessions columns without running migrations.
+- `GET /api/health` — checks the configured Neon connection, database identity, and required auth/student relational columns without running migrations.
 - `POST /api/v1/auth/login` — email/password authentication, existing five-attempt lockout, durable session creation.
 - `GET /api/v1/auth/me` — validates the JWT and durable session on each request, including the initiating Super Admin session for impersonation.
 - `POST /api/v1/auth/logout` — revokes the durable session.
 - `POST /api/v1/auth/change-password` — changes the password and revokes existing sessions.
 
-The first read-only student route is now enabled: `GET /api/v1/students/:studentId/summary`. It requires a live durable session and the exact `SUPER_ADMIN` role, returns only the approved student summary fields, and uses the PostgreSQL student repository in a read-only transaction. It does not return the linked user ID, credentials, contact details, date of birth, payment data or fee records. Other staff roles and student self-service are intentionally not enabled until the role matrix and ownership mapping are verified.\n\nAll other `/api/*` routes return `503 API_ROUTE_NOT_MIGRATED`. Applicant registration, profile updates, password-reset delivery, fee workflows, academic records, document operations and payment routes remain disabled on this Vercel API until separately migrated and tested.
+The first read-only student route is now enabled: `GET /api/v1/students/:studentId/summary`. It requires a live durable session and the exact `SUPER_ADMIN` role, returns only the approved student summary fields, and uses the PostgreSQL student repository in a read-only transaction. It does not return the linked user ID, credentials, contact details, date of birth, payment data or fee records. Other staff roles and student self-service are intentionally not enabled until the role matrix and ownership mapping are verified.
+
+All other `/api/*` routes return `503 API_ROUTE_NOT_MIGRATED`. Applicant registration, profile updates, password-reset delivery, fee workflows, academic records, document operations and payment routes remain disabled on this Vercel API until separately migrated and tested.
 
 The runtime refuses to start API operations unless:
 - `DATABASE_URL` is a PostgreSQL URL on a `.neon.tech` host;
