@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import type { Dirent } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -87,7 +88,7 @@ function countUploadTreeMatches(targetNames: Set<string>): {
   const pending = [uploadsRoot];
   while (pending.length) {
     const directory = pending.pop()!;
-    let entries: fs.Dirent[];
+    let entries: Dirent[];
     try {
       entries = fs.readdirSync(directory, { withFileTypes: true });
     } catch {
