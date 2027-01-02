@@ -77,7 +77,8 @@
     "inventory:sqlite-neon:readonly": "tsx scripts/inventory-sqlite-neon-fields-readonly.ts",
     "inventory:sqlite-media:readonly": "tsx scripts/inventory-sqlite-media-references-readonly.ts",
     "audit:sqlite-admission-files:readonly": "tsx scripts/audit-sqlite-admission-files-readonly.ts",
-    "diagnose:sqlite-missing-admission-files:readonly": "tsx scripts/diagnose-sqlite-missing-admission-files-readonly.ts"
+    "diagnose:sqlite-missing-admission-files:readonly": "tsx scripts/diagnose-sqlite-missing-admission-files-readonly.ts",
+    "audit:sqlite-all-media:readonly": "tsx scripts/audit-sqlite-all-media-availability-readonly.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
