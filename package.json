@@ -73,7 +73,8 @@
     "test:vercel-api-boundary": "tsx scripts/test-vercel-api-boundary.ts",
     "test:postgres-student-schema-contract": "tsx scripts/test-postgres-student-schema-contract.ts",
     "test:postgres-student-schema-neon-readonly": "tsx scripts/test-postgres-student-schema-neon-readonly.ts",
-    "preflight:sqlite-neon:readonly": "tsx scripts/preflight-sqlite-neon-migration-readonly.ts"
+    "preflight:sqlite-neon:readonly": "tsx scripts/preflight-sqlite-neon-migration-readonly.ts",
+    "inventory:sqlite-neon:readonly": "tsx scripts/inventory-sqlite-neon-fields-readonly.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
