@@ -126,6 +126,40 @@ export class PostgresAuthRepository {
     });
   }
 
+  /**
+   * Changes a password only if the previously verified hash is still current.
+   * Revokes every active session in the same transaction.
+   */
+  async changePassword(input: {
+    userId: string;
+    observedPasswordHash: string;
+    newPasswordHash: string;
+  }): Promise<boolean> {
+    const userId = requiredText(input.userId, 'password-change user id');
+    const observedHash = requiredText(input.observedPasswordHash, 'observed password hash');
+    const newHash = requiredText(input.newPasswordHash, 'new password hash');
+    return withPostgresTransaction(async (tx) => {
+      const updated = await tx.query(
+        `UPDATE users
+         SET password_hash = $3,
+             failed_login_attempts = 0,
+             is_locked = FALSE
+         WHERE id = $1
+           AND password_hash = $2
+           AND is_active = TRUE
+         RETURNING id`,
+        [userId, observedHash, newHash],
+      );
+      if (updated.rows.length !== 1) return false;
+      await tx.query(
+        `UPDATE auth_sessions SET revoked_at = CURRENT_TIMESTAMP
+         WHERE user_id = $1 AND revoked_at IS NULL`,
+        [userId],
+      );
+      return true;
+    });
+  }
+
   async issuePasswordResetToken(input: {
     userId: string;
     tokenHash: string;
