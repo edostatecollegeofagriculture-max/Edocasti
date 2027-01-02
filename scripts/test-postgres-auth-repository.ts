@@ -69,11 +69,23 @@ async function main() {
     assert.ok(lookupFixture.statements.some((s) => s.sql.includes('S.REVOKED_AT IS NULL') && s.sql.includes('S.EXPIRES_AT > CURRENT_TIMESTAMP')));
     console.log('[PASS] Session lookup is read-only and rejects revoked/expired/inactive/locked accounts in SQL.');
 
-    const revokeFixture = fixture([[]]);
+    const revokeFixture = fixture([[], [{ id: 'jti-001' }], []]);
     setPgPoolOverrideForTesting(revokeFixture.pool);
     assert.equal(await repository.revokeSession('jti-001', 'user-001'), false);
     assert.ok(revokeFixture.statements.some((s) => s.sql.startsWith('UPDATE AUTH_SESSIONS')));
     console.log('[PASS] Session revocation is owner-scoped and idempotent.');
+
+    const adminLogoutFixture = fixture([[{ id: 'admin-session' }], []]);
+    setPgPoolOverrideForTesting(adminLogoutFixture.pool);
+    assert.equal(await repository.revokeSession('admin-session', 'admin-001'), true);
+    assert.ok(adminLogoutFixture.statements.some((s) => s.sql.includes('WHERE IMPERSONATED_BY = $1')));
+    console.log('[PASS] Logging out the initiating administrator also revokes their active impersonation sessions.');
+
+    const revokeAllFixture = fixture([[{ id: 'admin-session' }, { id: 'target-session' }]]);
+    setPgPoolOverrideForTesting(revokeAllFixture.pool);
+    assert.equal(await repository.revokeAllSessions('admin-001'), 2);
+    assert.ok(revokeAllFixture.statements.some((s) => s.sql.includes('USER_ID = $1 OR IMPERSONATED_BY = $1')));
+    console.log('[PASS] Bulk session revocation includes sessions created through administrator impersonation.');
 
     const issueFixture = fixture([[], [{
       id: 'prt-test', user_id: 'user-001', expires_at: '2027-01-01T00:15:00Z',
