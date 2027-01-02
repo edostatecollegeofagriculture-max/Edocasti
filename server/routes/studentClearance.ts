@@ -60,6 +60,17 @@ function clientIp(req: AuthenticatedRequest): string {
   return String(raw).split(',')[0].trim();
 }
 
+async function sendClearanceJson(
+  res: Response,
+  body: unknown,
+  statusCode?: number,
+): Promise<Response> {
+  if (db.getDatabaseAdapter() === 'postgres') {
+    return res.status(statusCode ?? res.statusCode).json(body);
+  }
+  return sendJsonAfterPersistence(res, body, statusCode);
+}
+
 function sendClearanceError(res: Response, error: unknown) {
   if (error instanceof ClearanceError) {
     return res.status(error.statusCode).json({
@@ -128,7 +139,7 @@ async function initializeClearancePayment(
       });
     }
 
-    const state = db.getState();
+    const state = db.getDatabaseAdapter() === 'postgres' ? {} : db.getState();
     const postgresContext = db.getDatabaseAdapter() === 'postgres'
       ? await postgresClearanceRepository.findContextByUserId(req.user.id)
       : null;
@@ -464,7 +475,7 @@ studentClearanceRouter.post(
               ? 409
               : 409;
         res.status(status);
-        return await sendJsonAfterPersistence(res, {
+        return await sendClearanceJson(res, {
           success: false,
           code: evaluation.status,
           message: evaluation.message,
@@ -676,7 +687,7 @@ studentClearanceRouter.get(
           ipAddress: clientIp(req),
         });
       }
-      await db.flushPendingWrites();
+      if (db.getDatabaseAdapter() !== 'postgres') await db.flushPendingWrites();
 
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader(
