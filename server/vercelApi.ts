@@ -6,6 +6,7 @@ import { isPostgresConfigured, testPostgresConnection } from './neon';
 import { withPostgresTransaction } from './persistence/postgresTransaction';
 import { postgresAuthRepository } from './persistence/postgresAuthRepository';
 import { postgresUserCredentialRepository } from './persistence/postgresUserCredentialRepository';
+import { postgresStudentRepository } from './persistence/postgresStudentRepository';
 
 type AuthRequest = Request & {
   authUser?: Awaited<ReturnType<typeof postgresUserCredentialRepository.findCredentialsById>>;
@@ -188,6 +189,42 @@ function createHostedApp() {
       return res.json({ success: true, token, user: publicUser({ ...user, lastLogin: now.toISOString() }) });
     } catch {
       return res.status(503).json({ success: false, message: 'Authentication service is temporarily unavailable.' });
+    }
+  });
+
+  // First hosted student-data slice: deliberately Super Admin-only and read-only.
+  // Broader staff/student access awaits a verified role matrix and ownership mapping.
+  app.get('/api/v1/students/:studentId/summary', requireSession, async (req: AuthRequest, res) => {
+    if (!req.authUser) return res.status(401).json({ success: false, message: 'Authentication required.' });
+    if (req.authUser.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ success: false, message: 'You are not authorized to view this student summary.' });
+    }
+    const studentId = String(req.params.studentId || '').trim();
+    if (!studentId || studentId.length > 128) {
+      return res.status(400).json({ success: false, message: 'A valid student ID is required.' });
+    }
+    try {
+      const student = await postgresStudentRepository.findById(studentId);
+      if (!student) return res.status(404).json({ success: false, message: 'Student record not found.' });
+      return res.json({
+        success: true,
+        student: {
+          id: student.id,
+          matricNumber: student.matricNumber,
+          fullName: student.fullName,
+          programmeId: student.programmeId,
+          programmeName: student.programmeName,
+          departmentId: student.departmentId,
+          departmentName: student.departmentName,
+          schoolId: student.schoolId,
+          schoolName: student.schoolName,
+          level: student.level,
+          sessionAdmitted: student.sessionAdmitted,
+          academicStatus: student.academicStatus,
+        },
+      });
+    } catch {
+      return res.status(503).json({ success: false, message: 'Student records are temporarily unavailable.' });
     }
   });
 
