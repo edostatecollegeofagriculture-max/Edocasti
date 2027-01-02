@@ -73,7 +73,7 @@ BEGIN
       item.record->>'studentId',
       item.record->>'feeItemId',
       item.record->>'status',
-      COALESCE(NULLIF(item.record->>'correctedAt', '')::timestamptz, NOW()),
+      NULLIF(item.record->>'correctedAt', '')::timestamptz,
       item.record
     FROM ecasti_application_state AS envelope
     CROSS JOIN LATERAL jsonb_array_elements(
