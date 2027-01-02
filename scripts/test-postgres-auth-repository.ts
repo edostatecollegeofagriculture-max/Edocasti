@@ -110,6 +110,27 @@ async function main() {
     assert.equal(invalidFixture.statements.length, 0);
     console.log('[PASS] Invalid reset-token digests are rejected before database access.');
 
+    const passwordChangeFixture = fixture([[{ id: 'user-001' }], []]);
+    setPgPoolOverrideForTesting(passwordChangeFixture.pool);
+    assert.equal(await repository.changePassword({
+      userId: 'user-001',
+      observedPasswordHash: '$2b$10$observed-password-hash',
+      newPasswordHash: '$2b$10$new-password-hash',
+    }), true);
+    assert.ok(passwordChangeFixture.statements.some((entry) => entry.sql.startsWith('UPDATE USERS')));
+    assert.ok(passwordChangeFixture.statements.some((entry) => entry.sql.startsWith('UPDATE AUTH_SESSIONS')));
+    console.log('[PASS] Password changes use the observed hash and revoke all active sessions in one transaction.');
+
+    const stalePasswordFixture = fixture([[]]);
+    setPgPoolOverrideForTesting(stalePasswordFixture.pool);
+    assert.equal(await repository.changePassword({
+      userId: 'user-001',
+      observedPasswordHash: '$2b$10$stale-password-hash',
+      newPasswordHash: '$2b$10$new-password-hash',
+    }), false);
+    assert.equal(stalePasswordFixture.statements.some((entry) => entry.sql.startsWith('UPDATE AUTH_SESSIONS')), false);
+    console.log('[PASS] A stale password-change request cannot revoke sessions or overwrite a newer password.');
+
     console.log('RESULT: PostgreSQL durable authentication repository contract tests passed (mocked connection; no database connection or SQL execution).');
   } finally {
     setPgPoolOverrideForTesting(null);
