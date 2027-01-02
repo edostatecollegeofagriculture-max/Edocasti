@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
 import { createPostgresAuthRouter } from '../server/routes/postgresAuth';
@@ -187,7 +186,6 @@ async function main() {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     resetTokens.clear();
     sessions.clear();
-    crypto.randomBytes(1);
   }
 }
 
